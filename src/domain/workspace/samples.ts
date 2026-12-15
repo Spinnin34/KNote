@@ -37,7 +37,7 @@ export const samplePages: WorkspacePage[] = [
   ] },
   { id: 'page-tasks', title: 'Objetivos de octubre', type: 'tasks', parentId: 'folder-personal', content: 'Pequeños pasos para un mes con foco.', favorite: false, createdAt: now - 2 * dayMs, updatedAt: now - 2 * dayMs, entries: [
     { id: 'goal-1', title: 'Terminar la primera versión de KNote', status: 'En curso', done: false, tag: 'KNote' },
-    { id: 'goal-2', title: 'Reservar tiempo para leer', status: 'En curso', done: true, tag: 'Personal' },
+    { id: 'goal-2', title: 'Reservar tiempo para leer', status: 'Hecho', done: true, tag: 'Personal' },
     { id: 'goal-3', title: 'Probar una idea con usuarios', status: 'Por hacer', done: false, tag: 'BiteCraft' },
   ] },
 ];

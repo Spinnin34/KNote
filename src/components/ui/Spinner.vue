@@ -21,7 +21,7 @@ const rawProps = withDefaults(
     theme?: ThemeInput;
   }>(),
   {
-    label: "Loading",
+    label: "Cargando",
     labelPosition: "hidden",
     color: "info",
     speed: "normal",

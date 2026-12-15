@@ -166,6 +166,9 @@ export function codeBlockText(block: HTMLElement): string {
   const canonical = !block.childElementCount
     || (block.childNodes.length === 1 && code?.tagName === 'CODE' && code.childElementCount === 0);
   if (canonical) return block.textContent ?? '';
+  // A final <br> only makes a trailing blank line reachable; it is not part of the code.
+  const holder = block.childNodes.length === 1 && code?.tagName === 'CODE' ? code : block;
+  if (holder.lastChild?.nodeName === 'BR' && holder.childElementCount === 1) return holder.textContent ?? '';
   if (!block.textContent && block.querySelectorAll('br').length === 1) return '';
   if (block.isConnected) return block.innerText;
   const copy = block.cloneNode(true) as HTMLElement;
@@ -353,7 +356,7 @@ function sanitizeElement(node: HTMLElement, children: string): string {
   if (tag === 'DETAILS') return `<details${node.hasAttribute('open') ? ' open' : ''}${node.classList.contains('knote-pdf-reference') ? ' class="knote-pdf-reference"' : ''}>${children}</details>`;
   if (tag === 'PRE') {
     const code = codeBlockText(node as HTMLElement);
-    return `<pre data-language="${safeLanguage(node.getAttribute('data-language'))}" data-empty="${!code.trim()}"><code>${escapeHtml(code) || '<br>'}</code></pre>`;
+    return `<pre data-language="${safeLanguage(node.getAttribute('data-language'))}" data-empty="${!code.trim()}"><code>${escapeHtml(code)}${!code || code.endsWith('\n') ? '<br>' : ''}</code></pre>`;
   }
   if (tag === 'OL') {
     const start = node.getAttribute('start');

@@ -18,6 +18,11 @@ import { CALL_OUT_ICONS, EMPTY_TABLE, LANGUAGE_IDS, LANGUAGES, RICH_PREFIX, TABL
 import { refreshDocumentOutline } from '@/components/block-editor/outline';
 import { blankElement, createBlock, createTaskCheckbox, isColumnBlockId } from '@/components/block-editor/block-factory';
 import { blockFromListItem, convertListItemsToList, listItemContent, mergeAdjacentLists, replaceSelectedListItems } from '@/components/block-editor/list-transformations';
+import {
+  cleanGeneratedStyles, deleteAcrossLines, isAtom, isCaretAtEnd, isCaretAtStart, isCaretOnTrailingBlankLine, isEmptyLine, joinLists,
+  liftOut, lineAt, lineEnd, lineStart, linesIn, mergeLines, removeBlock, repairStructure, trimTrailingBreaks, type CaretPoint,
+} from '@/components/block-editor/editing';
+import { clipboardBlocks, insertBlocks, plainTextBlocks } from '@/components/block-editor/paste';
 import { captureDocumentSelection, createDocumentHistory, restoreDocumentSelection } from '@/components/block-editor/history';
 import { getBlockImage, retainBlockImage, saveBlockImage } from '@/lib/block-images';
 
@@ -29,6 +34,7 @@ const toolbar = ref<HTMLElement | null>(null);
 const shell = ref<HTMLElement | null>(null);
 const linkDraft = ref('https://');
 const linkEditorOpen = ref(false);
+const linkInvalid = ref(false);
 const selectionOpen = ref(false);
 const selectedBold = ref(false);
 const selectedItalic = ref(false);
@@ -101,6 +107,7 @@ const imageUploading = ref(false);
 interface BlockPointerDragState { pointerId: number; block: HTMLElement; startX: number; startY: number }
 let blockPointerDrag: BlockPointerDragState | null = null;
 let suppressBlockClickUntil = 0;
+let dismissedSlashBlock: HTMLElement | null = null;
 let dropPlaceholder: HTMLElement | null = null;
 let blockDragPreview: HTMLElement | null = null;
 let dropAnchorTarget: HTMLElement | null = null;
@@ -364,6 +371,8 @@ function bookmarkEditorSelection(root: HTMLElement): () => void {
     selection.addRange(restored);
   };
 }
+// Blocks the caret cannot leave with the keyboard alone when nothing follows them.
+const exitableBlock = 'pre, dl, details, figure, hr, blockquote, .knote-toc, .knote-callout, .knote-table-block, .knote-preview-columns, .knote-equation';
 const editorContainers = '.knote-preview-column, details > div';
 const plainEditorDiv = 'div:not(.knote-toc, .knote-callout, .knote-table-block, .knote-preview-columns, .knote-equation)';
 const inlineEditorNode = 'a, span, strong, b, em, i, u, s, del, strike, code, mark, img, br';
@@ -395,9 +404,11 @@ function normalizeEditorDom(root: HTMLElement): void {
       }
       if (!container.firstElementChild) container.append(blankElement('p'));
     }
+    cleanGeneratedStyles(root);
+    repairStructure(root);
     root.querySelectorAll<HTMLElement>('.knote-callout').forEach((callout) => {
       let body = callout.querySelector<HTMLElement>(':scope > p');
-      if (!body) { body = blankElement('p'); callout.append(body); }
+      if (!body) { body = blankElement('p'); callout.querySelector(':scope > .knote-callout-icon')?.after(body); if (!body.parentNode) callout.prepend(body); }
       callout.dataset.empty = String(!body.textContent?.trim());
     });
     root.querySelectorAll<HTMLElement>('pre').forEach((code) => { code.dataset.empty = String(!code.textContent?.trim()); });
@@ -408,7 +419,11 @@ function normalizeEditorDom(root: HTMLElement): void {
       if (!summary) { summary = document.createElement('summary'); details.prepend(summary); }
       if (!summary.childNodes.length) summary.append(document.createElement('br'));
     });
-    root.querySelectorAll<HTMLElement>('figure.knote-image-block').forEach((figure) => { if (!figure.querySelector('img')) figure.remove(); });
+    root.querySelectorAll<HTMLElement>('figure.knote-image-block').forEach((figure) => {
+      if (!figure.querySelector('img')) { figure.remove(); return; }
+      const caption = figure.querySelector('figcaption');
+      if (caption) caption.dataset.empty = String(!hasVisibleEditorText(caption.textContent));
+    });
     root.querySelectorAll<HTMLElement>('ul, ol').forEach((list) => { if (!list.querySelector(':scope > li')) list.remove(); });
   } finally {
     restoreSelection();
@@ -676,14 +691,15 @@ function insertBlockAt(anchor: HTMLElement | null, id: string): void {
   if (target instanceof HTMLLIElement && target.parentElement && ['UL', 'OL'].includes(target.parentElement.tagName)) target = target.parentElement;
   if (target && !root.contains(target)) target = null;
   const block = createBlock(id);
-  const trailing = block.matches('hr, .knote-toc') ? blankElement('p') : null;
+  const following = target ? target.nextElementSibling : null;
+  const trailing = block.matches('hr, .knote-toc') || (!following && block.matches(exitableBlock)) ? blankElement('p') : null;
   if (target?.parentNode) {
     if (isBlankParagraph(target)) target.replaceWith(...(trailing ? [block, trailing] : [block]));
     else target.after(...(trailing ? [block, trailing] : [block]));
   } else root.append(...(trailing ? [block, trailing] : [block]));
   if (id === 'block:table') mountTableBlocks(root);
   insertionAnchor.value = null;
-  const caretTarget = trailing || block.querySelector<HTMLElement>(':scope > dd') || block;
+  const caretTarget = (block.matches('hr, .knote-toc') && trailing) || block.querySelector<HTMLElement>(':scope > dd') || block;
   placeCaretAtEnd(caretTarget);
   emitDocument();
   scheduleSelectionUpdate();
@@ -732,7 +748,7 @@ function rememberBlockContextTarget(): void {
   contextTargetBlock.value = hoveredBlock.value;
 }
 function deleteContextTargetBlock(): void {
-  const block = contextTargetBlock.value;
+  const block = contextTargetBlock.value ?? hoveredBlock.value;
   const root = rootElement();
   if (!block || !root?.contains(block) || !block.parentElement) return;
   const parent = block.parentElement;
@@ -750,9 +766,8 @@ function deleteContextTargetBlock(): void {
   const focusTarget = candidate && root.contains(candidate)
     ? candidate
     : (() => {
-      const paragraph = document.createElement('p');
-      paragraph.append(document.createElement('br'));
-      root.append(paragraph);
+      const paragraph = blankElement('p');
+      (root.contains(parent) && parent.matches(editorContainers) ? parent : root).append(paragraph);
       return paragraph;
     })();
   contextTargetBlock.value = null;
@@ -819,6 +834,7 @@ function closeInsertMenu(restoreFocus = false): void {
   if (!editor.value?.contains(menu.anchor)) return;
   if (menu.source === 'slash') {
     menu.anchor.textContent = '/' + query;
+    dismissedSlashBlock = menu.anchor;
     emitDocument();
   }
   if (restoreFocus) placeCaretAtEnd(menu.anchor);
@@ -1332,9 +1348,41 @@ function wrapSelected(tag: string, attributes: Record<string, string> = {}): voi
     const end = range.endContainer === node ? range.endOffset : node.length;
     if (start < end) segments.push({ node, start, end });
   }
+  const editable = root;
+  const formatted = ({ node }: { node: Text }): HTMLElement | null => {
+    if (tag === 'span') return null;
+    const match = node.parentElement?.closest<HTMLElement>(tag);
+    return match && editable.contains(match) ? match : null;
+  };
+  // Applying the same format to text that already has it removes it, like bold and italic do.
+  if ((tag === 'code' || tag === 'mark') && segments.length && segments.every(formatted)) {
+    const nodes = segments.map(({ node, start, end }) => {
+      const selected = end < node.length ? (node.splitText(end), node) : node;
+      return start ? selected.splitText(start) : selected;
+    });
+    for (const node of nodes) {
+      let wrapper = formatted({ node });
+      while (wrapper) { liftOut(node, wrapper); wrapper = formatted({ node }); }
+    }
+    const next = document.createRange();
+    next.setStart(nodes[0], 0);
+    next.setEnd(nodes[nodes.length - 1], nodes[nodes.length - 1].length);
+    savedRange = next;
+    restoreSelection();
+    emitDocument();
+    scheduleSelectionUpdate();
+    return;
+  }
   const wrappers: HTMLElement[] = [];
-  for (const { node, start, end } of segments) {
-    if (tag === 'a' && node.parentElement?.closest('a')) continue;
+  for (const segment of segments) {
+    const { node, start, end } = segment;
+    if (formatted(segment)) continue;
+    const sized = tag === 'span' ? node.parentElement : null;
+    if (sized?.tagName === 'SPAN' && sized.style.length === 1 && sized.style.fontSize && start === 0 && end === node.length && sized.childNodes.length === 1) {
+      for (const [key, value] of Object.entries(attributes)) sized.setAttribute(key, value);
+      wrappers.push(sized);
+      continue;
+    }
     const selected = document.createRange();
     selected.setStart(node, start);
     selected.setEnd(node, end);
@@ -1410,12 +1458,20 @@ function safeLinkUrl(value: string): string | null {
 }
 function applyLink(): void {
   const url = safeLinkUrl(linkDraft.value);
-  if (!url) { linkDraft.value = ''; return; }
+  const removing = !linkDraft.value.trim();
+  if (!url && !removing) { linkInvalid.value = true; return; }
   const range = restoreSelection();
   if (!range) return;
   const selectedAnchor = range.startContainer instanceof Element
     ? range.startContainer.closest('a')
     : range.startContainer.parentElement?.closest('a');
+  if (!url) {
+    if (selectedAnchor && rootElement()?.contains(selectedAnchor)) selectedAnchor.replaceWith(...Array.from(selectedAnchor.childNodes));
+    linkEditorOpen.value = false;
+    emitDocument();
+    scheduleSelectionUpdate();
+    return;
+  }
   if (selectedAnchor && range.endContainer && selectedAnchor.contains(range.endContainer)) {
     selectedAnchor.setAttribute('href', url);
     rememberSelection();
@@ -1437,6 +1493,7 @@ function startLinkEdit(): void {
     ? selection.anchorNode.closest('a')
     : selection?.anchorNode?.parentElement?.closest('a');
   linkDraft.value = anchor?.getAttribute('href') || 'https://';
+  linkInvalid.value = false;
   linkEditorOpen.value = true;
   void nextTick(() => document.getElementById(`block-link-${props.pageId}`)?.focus());
 }
@@ -1555,15 +1612,15 @@ function changeTextBlockTag(block: HTMLElement, tag: string): HTMLElement {
   block.replaceWith(...lines);
   return lines[0];
 }
-function applyBlock(id: string): void {
+function applyBlock(id: string, caretAtStart = false): HTMLElement | null {
   const root = rootElement();
-  if (!root) return;
-  if (id === 'block:highlight' && savedRange && !savedRange.collapsed) { wrapSelected('mark'); return; }
+  if (!root) return null;
+  if (id === 'block:highlight' && savedRange && !savedRange.collapsed) { wrapSelected('mark'); return null; }
   const targets = getSelectedBlocks();
-  if (!targets.length || !canApplyBlock(id, targets)) return;
+  if (!targets.length || !canApplyBlock(id, targets)) return null;
   history.remember(captureDocumentSelection(root));
-  if (id === 'block:image') { requestImageInsertion(targets[0]); return; }
-  if (id === 'block:table') { convertBlocksToTable(targets); return; }
+  if (id === 'block:image') { requestImageInsertion(targets[0]); return null; }
+  if (id === 'block:table') { convertBlocksToTable(targets); return null; }
   let focusTarget: HTMLElement | null = null;
   const heading = /^block:heading([1-4])$/.exec(id);
   const listItems = targets.filter((target): target is HTMLLIElement => target instanceof HTMLLIElement);
@@ -1573,7 +1630,7 @@ function applyBlock(id: string): void {
     } else if (id === 'block:divider') {
       const lastList = listItems[listItems.length - 1].parentElement;
       if (lastList) insertBlockAt(lastList, id);
-      return;
+      return null;
     } else if (id === 'block:paragraph' || heading || id === 'block:quote' || id === 'block:callout-icon' || id === 'block:callout-plain' || id === 'block:code' || id === 'block:toggle' || id === 'block:equation' || isColumnBlockId(id)) {
       focusTarget = replaceSelectedListItems(listItems, (selected) => selected.flatMap((item) => blockFromListItem(id, item)));
     }
@@ -1588,11 +1645,11 @@ function applyBlock(id: string): void {
       focusTarget = listItems[0];
     }
     if (focusTarget) {
-      placeCaretAtEnd(focusTarget);
+      placeCaretAtEnd(focusTarget, caretAtStart);
       emitDocument();
       scheduleSelectionUpdate();
     }
-    return;
+    return focusTarget;
   }
   if (id === 'block:paragraph') {
     targets.forEach((node) => {
@@ -1607,7 +1664,7 @@ function applyBlock(id: string): void {
         focusTarget ??= paragraphs[0];
       } else if (node.matches('pre, .knote-equation')) {
         const paragraph = document.createElement('p');
-        paragraph.textContent = node.innerText;
+        paragraph.append(...textWithBreaks(node.matches('pre') ? codeBlockText(node) : node.innerText));
         node.replaceWith(paragraph);
         focusTarget ??= paragraph;
       } else {
@@ -1673,13 +1730,14 @@ function applyBlock(id: string): void {
   } else if (id === 'block:highlight') {
     targets.forEach((node) => { const mark = document.createElement('mark'); mark.innerHTML = node.innerHTML; node.replaceChildren(mark); focusTarget ??= node; });
   } else if (id === 'block:code') {
-    targets.forEach((node) => {
-      const pre = document.createElement('pre');
-      pre.dataset.language = 'plaintext';
-      const code = document.createElement('code'); code.textContent = node.innerText;
-      pre.append(code); node.replaceWith(pre);
-      focusTarget ??= pre;
-    });
+    const pre = document.createElement('pre');
+    pre.dataset.language = 'plaintext';
+    const code = document.createElement('code');
+    code.textContent = targets.map((node) => node.matches('pre') ? codeBlockText(node) : node.innerText).join('\n');
+    pre.append(code);
+    targets[0].before(pre);
+    targets.forEach((node) => node.remove());
+    focusTarget = pre;
   } else if (id === 'block:divider') {
     const divider = document.createElement('hr');
     const paragraph = blankElement('p');
@@ -1688,13 +1746,14 @@ function applyBlock(id: string): void {
     else last.after(divider, paragraph);
     focusTarget = paragraph;
   } else if (id === 'block:toggle') {
-    targets.forEach((node) => {
-      const details = document.createElement('details');
-      const summary = document.createElement('summary'); summary.textContent = 'Mostrar contenido';
-      const body = document.createElement('div'); body.append(node.cloneNode(true));
-      details.append(summary, body); node.replaceWith(details);
-      focusTarget ??= details;
-    });
+    const details = document.createElement('details');
+    details.open = true;
+    const summary = document.createElement('summary'); summary.textContent = 'Mostrar contenido';
+    const body = document.createElement('div');
+    targets[0].before(details);
+    body.append(...targets);
+    details.append(summary, body);
+    focusTarget = details;
   } else if (id === 'block:equation' || isColumnBlockId(id)) {
     const replacement = createBlock(id);
     if (id === 'block:equation') replacement.textContent = targets.map((node) => node.innerText).join('\n');
@@ -1705,10 +1764,14 @@ function applyBlock(id: string): void {
     targets[0].before(replacement);
     targets.forEach((node) => node.remove());
     focusTarget = replacement;
-  } else return;
-  placeCaretAtEnd(focusTarget);
+  } else return null;
+  placeCaretAtEnd(focusTarget, caretAtStart);
   emitDocument();
   scheduleSelectionUpdate();
+  return focusTarget;
+}
+function textWithBreaks(text: string): Node[] {
+  return text.split('\n').flatMap((line, index) => index ? [document.createElement('br'), document.createTextNode(line)] : [document.createTextNode(line)]);
 }
 function replaceTag(node: HTMLElement, tag: string): HTMLElement {
   if (node.tagName.toLowerCase() === tag) return node;
@@ -1792,7 +1855,8 @@ function openSlashMenuFromCaret(): boolean {
   prefix.selectNodeContents(block);
   prefix.setEnd(range.startContainer, range.startOffset);
   const match = /^\/([^\s/]*)$/.exec(prefix.toString());
-  if (!match) return false;
+  if (!match) { dismissedSlashBlock = null; return false; }
+  if (dismissedSlashBlock === block) return false;
 
   const commandRange = document.createRange();
   commandRange.setStart(block, 0);
@@ -1813,19 +1877,15 @@ function applyTypedBlockShortcut(): boolean {
   if (!root || !selection?.rangeCount) return false;
   const range = selection.getRangeAt(0);
   if (!range.collapsed || !root.contains(range.startContainer)) return false;
-  const block = textBlockAt(range.startContainer);
-  if (!block || block.tagName !== 'P' || !block.parentElement?.matches('.knote-block-editor, ' + editorContainers)) return false;
-
-  const suffix = document.createRange();
-  suffix.selectNodeContents(block);
-  suffix.setStart(range.startContainer, range.startOffset);
-  if (suffix.toString()) return false;
+  const block = lineAt(root, range.startContainer);
+  const item = block?.tagName === 'LI' && !block.hasAttribute('data-task');
+  if (!block || (!item && (block.tagName !== 'P' || !block.parentElement?.matches('.knote-block-editor, ' + editorContainers)))) return false;
 
   const prefix = document.createRange();
   prefix.selectNodeContents(block);
   prefix.setEnd(range.startContainer, range.startOffset);
   const marker = prefix.toString();
-  const match = /^(#{1,4}|[-*+]|>|\d+\.|(?:[-*+]\s*)?\[\s*\])\s$/.exec(marker);
+  const match = (item ? /^(\[[\sxX]?\])\s$/ : /^(#{1,4}|[-*+]|>|\d{1,9}\.|(?:[-*+]\s*)?\[[\sxX]?\])\s$/).exec(marker);
   if (!match) return false;
 
   const token = match[1];
@@ -1835,18 +1895,30 @@ function applyTypedBlockShortcut(): boolean {
       ? 'block:quote'
       : /^\d+\.$/.test(token)
         ? 'block:numbered'
-        : /^\[\s*\]$/.test(token) || /^[-*+]\s+\[\s*\]$/.test(token)
-          ? 'block:task'
-          : 'block:bullet';
+        : token.endsWith(']') ? 'block:task' : 'block:bullet';
 
-  block.replaceChildren(document.createElement('br'));
+  prefix.deleteContents();
+  if (!block.textContent && !block.querySelector('br, img')) block.prepend(document.createElement('br'));
   const caret = document.createRange();
-  caret.selectNodeContents(block);
-  caret.collapse(false);
+  caret.setStart(block, 0);
+  caret.collapse(true);
   selection.removeAllRanges();
   selection.addRange(caret);
   savedRange = caret.cloneRange();
-  applyBlock(blockId);
+  savedSelectedBlocks = [];
+  const result = applyBlock(blockId, true);
+  const start = Number.parseInt(token, 10);
+  if (result instanceof HTMLOListElement && result.children.length === 1 && start > 1) {
+    result.start = start;
+    emitDocument();
+  }
+  const checkbox = /x/i.test(token) ? lineAt(root, window.getSelection()?.anchorNode ?? null)?.querySelector<HTMLInputElement>(':scope > input') : null;
+  if (checkbox?.parentElement) {
+    checkbox.checked = true;
+    checkbox.toggleAttribute('checked', true);
+    checkbox.parentElement.dataset.task = 'true';
+    emitDocument();
+  }
   return true;
 }
 function handleEditorInput(event?: InputEvent): void {
@@ -1874,15 +1946,9 @@ function startComposition(): void {
   if (editor.value) history.remember(captureDocumentSelection(editor.value));
   composing = true;
 }
-function changeListIndent(item: HTMLLIElement, outdent: boolean): boolean {
-  const root = rootElement();
+function moveListItem(item: HTMLLIElement, outdent: boolean): boolean {
   const list = item.parentElement;
-  if (!root || !list || !['UL', 'OL'].includes(list.tagName)) return false;
-  const selection = window.getSelection();
-  const anchor = selection?.anchorNode;
-  const focus = selection?.focusNode;
-  const anchorOffset = selection?.anchorOffset ?? 0;
-  const focusOffset = selection?.focusOffset ?? 0;
+  if (!list || !['UL', 'OL'].includes(list.tagName)) return false;
 
   if (outdent) {
     const parentItem = list.parentElement;
@@ -1909,11 +1975,23 @@ function changeListIndent(item: HTMLLIElement, outdent: boolean): boolean {
     }
     nestedList.append(item);
   }
+  return true;
+}
+function changeListIndent(items: HTMLLIElement[], outdent: boolean): boolean {
+  const root = rootElement();
+  if (!root) return false;
+  const selection = window.getSelection();
+  const anchor = selection?.anchorNode;
+  const focus = selection?.focusNode;
+  const anchorOffset = selection?.anchorOffset ?? 0;
+  const focusOffset = selection?.focusOffset ?? 0;
+  history.remember(captureDocumentSelection(root));
+  if (!items.map((item) => moveListItem(item, outdent)).includes(true)) return false;
 
-  if (selection && anchor && focus && item.contains(anchor) && item.contains(focus)) {
+  if (selection && anchor && focus && root.contains(anchor) && root.contains(focus)) {
     selection.setBaseAndExtent(anchor, anchorOffset, focus, focusOffset);
     rememberSelection();
-  } else placeCaretAtEnd(item);
+  } else placeCaretAtEnd(items[0]);
   emitDocument();
   scheduleSelectionUpdate();
   return true;
@@ -1948,8 +2026,29 @@ function insertCodeText(block: HTMLElement, range: Range, text: string): void {
   const node = document.createTextNode(source.slice(0, before) + text + source.slice(end));
   const code = document.createElement('code');
   code.append(node);
+  if (node.data.endsWith('\n')) code.append(document.createElement('br'));
   block.replaceChildren(code);
   window.getSelection()?.collapse(node, before + text.length);
+  rememberSelection();
+  emitDocument();
+}
+function indentCode(block: HTMLElement, range: Range, outdent: boolean): void {
+  const source = codeBlockText(block);
+  const { collapsed } = range;
+  const start = caretLineText(block, range, 'before').length;
+  const end = start + range.toString().length;
+  const first = source.lastIndexOf('\n', start - 1) + 1;
+  const lines = source.slice(first, end).split('\n');
+  const tail = source.slice(end);
+  const changed = lines.map((line) => outdent ? line.replace(/^(?: {1,4}|\t)/, '') : `    ${line}`);
+  const text = changed.join('\n');
+  const code = document.createElement('code');
+  const node = document.createTextNode(source.slice(0, first) + text + tail);
+  code.append(node);
+  block.replaceChildren(code);
+  const nextStart = Math.max(first, start + changed[0].length - lines[0].length);
+  const nextEnd = Math.max(nextStart, first + text.length);
+  window.getSelection()?.setBaseAndExtent(node, nextStart, node, collapsed ? nextStart : nextEnd);
   rememberSelection();
   emitDocument();
 }
@@ -1962,6 +2061,185 @@ function insertAfterBlock(block: HTMLElement): HTMLElement {
   scheduleSelectionUpdate();
   return paragraph;
 }
+function setCaret([node, offset]: CaretPoint): void {
+  const root = rootElement();
+  if (!root) return;
+  root.focus({ preventScroll: true });
+  window.getSelection()?.collapse(node, offset);
+  rememberSelection();
+}
+function commitEdit(caret: CaretPoint | null): void {
+  if (caret) setCaret(caret);
+  emitDocument();
+  scheduleSelectionUpdate();
+}
+/** Removes a selection that covers more than one block. Native deletion is kept inside a single one. */
+function deleteCrossBlockSelection(): boolean {
+  const root = rootElement();
+  const selection = window.getSelection();
+  if (!root || !selection?.rangeCount) return false;
+  const range = selection.getRangeAt(0);
+  if (range.collapsed || !root.contains(range.startContainer) || !root.contains(range.endContainer)) return false;
+  history.remember(captureDocumentSelection(root));
+  const caret = deleteAcrossLines(root, range);
+  if (!caret) return false;
+  commitEdit(caret);
+  return true;
+}
+/** Places the caret at the edge of a neighbouring block whose content must not be merged. */
+function enterBlock(block: HTMLElement, side: 'start' | 'end'): void {
+  if (block.matches('.knote-table-block')) {
+    const cells = block.querySelectorAll<HTMLElement>('[data-table-row]');
+    const cell = side === 'start' ? cells[0] : cells[cells.length - 1];
+    if (!cell) return;
+    cell.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    range.collapse(side === 'start');
+    window.getSelection()?.removeAllRanges();
+    window.getSelection()?.addRange(range);
+    return;
+  }
+  const lines = block.matches('details:not([open])') ? linesIn(block).slice(0, 1) : linesIn(block);
+  const line = side === 'start' ? lines[0] : lines.at(-1);
+  if (line) setCaret(side === 'start' ? lineStart(line) : lineEnd(line));
+}
+const separateBlock = 'pre, details, figure, .knote-equation, .knote-preview-columns, .knote-table-block';
+
+function deleteBackwardAtBlockStart(): boolean {
+  const root = rootElement();
+  const selection = window.getSelection();
+  if (!root || !selection?.rangeCount || !selection.isCollapsed) return false;
+  let { startContainer: node, startOffset: offset } = selection.getRangeAt(0);
+  if (!root.contains(node)) return false;
+  if (node === root) {
+    const child = root.childNodes[offset] ?? root.childNodes[offset - 1];
+    const line = child instanceof HTMLElement ? linesIn(child).at(-1) : null;
+    if (!line) return false;
+    [node, offset] = lineEnd(line);
+  }
+  const line = lineAt(root, node);
+  if (!line || !isCaretAtStart(line, [node, offset])) return false;
+  history.remember(captureDocumentSelection(root));
+
+  const item = line.closest<HTMLLIElement>('li');
+  const isFirstInItem = item && root.contains(item) && (line === item || item.querySelector('p, h1, h2, h3, h4') === line);
+  if (item && isFirstInItem) {
+    if (item.parentElement?.parentElement?.tagName === 'LI') { changeListIndent([item], true); return true; }
+    const paragraph = replaceSelectedListItems([item], (items) => items.flatMap((entry) => blockFromListItem('block:paragraph', entry)));
+    if (!paragraph) return false;
+    if (!paragraph.childNodes.length) paragraph.append(document.createElement('br'));
+    commitEdit(lineStart(paragraph));
+    return true;
+  }
+  if (line.matches('h1, h2, h3, h4')) { commitEdit(lineStart(replaceTag(line, 'p'))); return true; }
+  if (line.matches('pre, .knote-equation')) {
+    const paragraph = document.createElement('p');
+    paragraph.append(...textWithBreaks(line.matches('pre') ? codeBlockText(line) : line.innerText));
+    if (!paragraph.textContent) paragraph.replaceChildren(document.createElement('br'));
+    line.replaceWith(paragraph);
+    commitEdit([paragraph, 0]);
+    return true;
+  }
+  if (line.matches('summary')) {
+    const details = line.parentElement as HTMLElement;
+    const paragraph = replaceTag(line, 'p');
+    const body = details.querySelector<HTMLElement>(':scope > div');
+    const content = Array.from(body?.childNodes ?? []).filter((child) => !(child instanceof HTMLElement && isBlankParagraph(child)));
+    details.replaceWith(paragraph, ...content);
+    commitEdit(lineStart(paragraph));
+    return true;
+  }
+  if (line.matches('figcaption')) return true;
+
+  const quote = line.closest<HTMLElement>('blockquote, .knote-callout');
+  if (quote && root.contains(quote) && linesIn(quote)[0] === line) {
+    commitEdit(lineStart(changeTextBlockTag(quote, 'p')));
+    return true;
+  }
+  const definition = line.closest<HTMLElement>('dl');
+  if (definition && linesIn(definition)[0] === line) {
+    if (linesIn(definition).every(isEmptyLine)) {
+      const paragraph = blankElement('p');
+      definition.replaceWith(paragraph);
+      commitEdit([paragraph, 0]);
+    }
+    return true;
+  }
+
+  const previous = line.previousElementSibling as HTMLElement | null;
+  const next = line.nextElementSibling;
+  const empty = isEmptyLine(line);
+  if (!previous) {
+    const container = line.parentElement;
+    if (container?.matches('details > div')) {
+      const summary = container.parentElement?.querySelector<HTMLElement>(':scope > summary');
+      if (empty && next) line.remove();
+      commitEdit(summary ? lineEnd(summary) : null);
+    } else if (empty && next instanceof HTMLElement) {
+      line.remove();
+      emitDocument();
+      enterBlock(next, 'start');
+    }
+    return true;
+  }
+  if (previous.matches('.knote-table-block') || previous.matches(separateBlock)) {
+    if (empty) { line.remove(); emitDocument(); }
+    enterBlock(previous, 'end');
+    return true;
+  }
+  if (isAtom(previous)) {
+    previous.remove();
+    commitEdit(lineStart(line));
+    return true;
+  }
+  const target = linesIn(previous).at(-1);
+  if (!target) return false;
+  const caret = mergeLines(target, line);
+  joinLists(previous, previous.nextElementSibling === next ? next : null);
+  commitEdit(caret);
+  return true;
+}
+function deleteForwardAtBlockEnd(): boolean {
+  const root = rootElement();
+  const selection = window.getSelection();
+  if (!root || !selection?.rangeCount || !selection.isCollapsed) return false;
+  const { startContainer, startOffset } = selection.getRangeAt(0);
+  const line = lineAt(root, startContainer);
+  if (!line || !isCaretAtEnd(line, [startContainer, startOffset])) return false;
+  history.remember(captureDocumentSelection(root));
+  const empty = isEmptyLine(line);
+  const sibling = line.tagName === 'LI' ? null : line.nextElementSibling as HTMLElement | null;
+  if (sibling && isAtom(sibling) && !sibling.matches('.knote-table-block')) {
+    sibling.remove();
+    commitEdit(null);
+    return true;
+  }
+  if (sibling?.matches(separateBlock)) {
+    if (empty && line.matches('p')) { line.remove(); emitDocument(); enterBlock(sibling, 'start'); }
+    return true;
+  }
+  const lines = linesIn(root);
+  const next = lines[lines.indexOf(line) + 1];
+  const container = (element: HTMLElement) => element.closest(editorContainers + ', details, figure, pre, .knote-equation') ?? root;
+  if (!next || container(next) !== container(line)) return true;
+  // Anything that sits between both lines, such as a table after a list, stays in place.
+  const between = document.createRange();
+  between.setStartAfter(line);
+  between.setEndBefore(next);
+  if (!line.contains(next) && between.cloneContents().querySelector('hr, figure, .knote-table-block, .knote-toc, .knote-preview-columns')) return true;
+  if (line.matches('pre, .knote-equation, summary, figcaption') || next.matches('pre, .knote-equation, summary, figcaption')) return true;
+  const list = line.closest('ul, ol');
+  const caret = mergeLines(line, next);
+  if (list?.isConnected) joinLists(list, list.nextElementSibling);
+  commitEdit(caret);
+  return true;
+}
+function leaveBlock(line: HTMLElement, block: HTMLElement): void {
+  if (line !== block && isEmptyLine(line) && linesIn(block).length > 1) removeBlock(line);
+  else trimTrailingBreaks(line);
+  insertAfterBlock(block);
+}
 function handleEditorKeydown(event: KeyboardEvent): void {
   if (event.isComposing || composing || event.defaultPrevented) return;
   if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
@@ -1971,51 +2249,20 @@ function handleEditorKeydown(event: KeyboardEvent): void {
     moveBlockByKeyboard(event.key === 'ArrowUp' ? -1 : 1, block);
     return;
   }
-  if (event.key === 'Backspace') {
+  if (event.key === 'Backspace' || event.key === 'Delete') {
+    if (deleteCrossBlockSelection() || (event.key === 'Backspace' ? deleteBackwardAtBlockStart() : deleteForwardAtBlockEnd())) event.preventDefault();
+    return;
+  }
+  if (event.key === 'ArrowDown' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
     const root = rootElement();
     const selection = window.getSelection();
-    if (!root || !selection?.rangeCount || !selection.getRangeAt(0).collapsed || !root.contains(selection.anchorNode)) return;
-    const anchor = selection.anchorNode instanceof HTMLElement ? selection.anchorNode : selection.anchorNode?.parentElement;
-    const adjacent = selection.anchorNode === root
-      ? root.childNodes.item(selection.anchorOffset) ?? root.childNodes.item(selection.anchorOffset - 1)
-      : null;
-    const adjacentList = adjacent instanceof HTMLElement && ['UL', 'OL'].includes(adjacent.tagName) ? adjacent : null;
-    const item = anchor?.closest('li') ?? adjacentList?.querySelector(':scope > li:last-child');
-    if (item instanceof HTMLLIElement && root.contains(item) && item.parentElement && ['UL', 'OL'].includes(item.parentElement.tagName)) {
-      const list = item.parentElement;
-      const hasNestedItems = Boolean(item.querySelector(':scope > ul li, :scope > ol li'));
-      const content = Array.from(item.childNodes).filter((node) => !(node instanceof HTMLInputElement) && node.nodeName !== 'BR' && !(node instanceof HTMLElement && ['UL', 'OL'].includes(node.tagName)));
-      const empty = !content.some((node) => hasVisibleEditorText(node.textContent)) && !hasNestedItems;
-      const range = selection.getRangeAt(0);
-      const atStart = !hasVisibleEditorText(caretLineText(item, range, 'before'));
-      if (empty && atStart) {
-        event.preventDefault();
-        if (list.parentElement instanceof HTMLLIElement) {
-          changeListIndent(item, true);
-          return;
-        }
-        item.remove();
-        const paragraph = blankElement('p');
-        if (!list.querySelector(':scope > li')) list.replaceWith(paragraph);
-        else list.after(paragraph);
-        placeCaretAtEnd(paragraph);
-        emitDocument();
-        scheduleSelectionUpdate();
-        return;
-      }
-    }
-    const paragraph = anchor?.closest('p');
-    const previous = paragraph?.previousElementSibling;
-    if (paragraph instanceof HTMLElement && root.contains(paragraph) && isBlankParagraph(paragraph) && previous instanceof HTMLElement && ['UL', 'OL'].includes(previous.tagName)) {
-      const lastItem = previous.querySelector(':scope > li:last-child');
-      if (lastItem instanceof HTMLLIElement) {
-        event.preventDefault();
-        paragraph.remove();
-        placeCaretAtEnd(lastItem);
-        emitDocument();
-        scheduleSelectionUpdate();
-        return;
-      }
+    const last = root?.lastElementChild;
+    const line = root && selection?.isCollapsed ? lineAt(root, selection.anchorNode) : null;
+    if (last instanceof HTMLElement && line && selection?.anchorNode && last.contains(line) && last.matches(exitableBlock)
+      && (linesIn(last).at(-1) === line || last.matches('details:not([open])'))
+      && isCaretAtEnd(line, [selection.anchorNode, selection.anchorOffset])) {
+      event.preventDefault();
+      insertAfterBlock(last);
     }
     return;
   }
@@ -2024,17 +2271,29 @@ function handleEditorKeydown(event: KeyboardEvent): void {
     const selection = window.getSelection();
     const anchor = selection?.anchorNode instanceof HTMLElement ? selection.anchorNode : selection?.anchorNode?.parentElement;
     if (!root || !selection?.rangeCount || !anchor || !root.contains(anchor)) return;
+    if (deleteCrossBlockSelection()) {
+      // The rest of the key press now acts on a plain caret, exactly like a fresh Enter.
+      event.preventDefault();
+      const retry = new KeyboardEvent('keydown', { key: 'Enter', shiftKey: event.shiftKey, cancelable: true });
+      handleEditorKeydown(retry);
+      if (!retry.defaultPrevented) document.execCommand(event.shiftKey ? 'insertLineBreak' : 'insertParagraph');
+      return;
+    }
     const range = selection.getRangeAt(0);
+    const currentLine = lineAt(root, range.startContainer);
+    const onBlankLastLine = !event.shiftKey && range.collapsed && currentLine && isCaretAtEnd(currentLine, [range.startContainer, range.startOffset])
+      && (isEmptyLine(currentLine) || isCaretOnTrailingBlankLine(currentLine, [range.startContainer, range.startOffset]));
 
     const summary = anchor.closest('summary');
     if (summary instanceof HTMLElement && root.contains(summary)) {
       event.preventDefault();
       const details = summary.closest('details');
+      if (details && (event.ctrlKey || event.metaKey)) { details.open = !details.open; return; }
       const body = details?.querySelector<HTMLElement>(':scope > div');
       if (details) details.open = true;
       if (body) {
         if (!body.firstElementChild) body.append(blankElement('p'));
-        placeCaretAtEnd(body.firstElementChild as HTMLElement);
+        placeCaretAtEnd(body.firstElementChild as HTMLElement, true);
       } else insertAfterBlock(summary);
       return;
     }
@@ -2070,13 +2329,12 @@ function handleEditorKeydown(event: KeyboardEvent): void {
       if (empty) {
         const parentItem = list.parentElement instanceof HTMLLIElement ? list.parentElement : null;
         if (parentItem) {
-          changeListIndent(item, true);
+          changeListIndent([item], true);
           return;
         }
-        item.remove();
-        const paragraph = blankElement('p');
-        if (!list.querySelector(':scope > li')) list.replaceWith(paragraph);
-        else list.after(paragraph);
+        const paragraph = replaceSelectedListItems([item], () => [blankElement('p')]);
+        // The blank item disappears, so the numbering after it continues without a gap.
+        if (paragraph?.nextElementSibling instanceof HTMLOListElement && list.tagName === 'OL') paragraph.nextElementSibling.start -= 1;
         placeCaretAtEnd(paragraph);
       } else {
         if (!range.collapsed) { range.deleteContents(); range.collapse(true); }
@@ -2101,22 +2359,26 @@ function handleEditorKeydown(event: KeyboardEvent): void {
       return;
     }
 
-    const callout = anchor.closest('.knote-callout');
-    const quote = anchor.closest('blockquote');
-    const emptyQuoteLine = anchor.closest('blockquote p');
-    const calloutLine = anchor.closest('.knote-callout > p');
-    if (callout instanceof HTMLElement && calloutLine instanceof HTMLElement && calloutLine.contains(range.endContainer)) {
-      event.preventDefault();
-      if (!event.shiftKey && (event.ctrlKey || event.metaKey || isBlankParagraph(calloutLine))) insertAfterBlock(callout);
-      else {
+    const wrapper = currentLine?.closest<HTMLElement>('blockquote, .knote-callout');
+    if (wrapper && currentLine && root.contains(wrapper) && currentLine.contains(range.endContainer)) {
+      const isLast = linesIn(wrapper).at(-1) === currentLine;
+      if (!event.shiftKey && (event.ctrlKey || event.metaKey || (onBlankLastLine && isLast))) {
+        event.preventDefault();
+        leaveBlock(currentLine, wrapper);
+        return;
+      }
+      if (currentLine === wrapper || currentLine.matches('.knote-callout > p')) {
+        event.preventDefault();
         insertSoftBreak(range);
         emitDocument();
+        scheduleSelectionUpdate();
+        return;
       }
-      return;
     }
-    if (!event.shiftKey && quote instanceof HTMLElement && root.contains(quote) && (!quote.textContent?.trim() || (emptyQuoteLine instanceof HTMLElement && isBlankParagraph(emptyQuoteLine)))) {
+    const definition = currentLine?.closest<HTMLElement>('dl');
+    if (definition && currentLine && onBlankLastLine && linesIn(definition).at(-1) === currentLine) {
       event.preventDefault();
-      insertAfterBlock(quote);
+      leaveBlock(currentLine, definition);
       return;
     }
 
@@ -2129,32 +2391,48 @@ function handleEditorKeydown(event: KeyboardEvent): void {
       return;
     }
 
-    const detailsBody = anchor.closest('details > div');
-    if (!event.shiftKey && detailsBody instanceof HTMLElement && root.contains(detailsBody) && !detailsBody.textContent?.trim()) {
+    const detailsBody = anchor.closest<HTMLElement>('details > div');
+    const details = detailsBody?.parentElement;
+    if (onBlankLastLine && detailsBody && details && root.contains(details) && currentLine?.parentElement === detailsBody && detailsBody.lastElementChild === currentLine) {
       event.preventDefault();
-      event.preventDefault();
-      const details = detailsBody.closest('details');
-      if (details instanceof HTMLElement) insertAfterBlock(details);
+      leaveBlock(currentLine, details);
       return;
     }
   }
-  if (event.key === 'Tab') {
+  if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
     const root = rootElement();
     const selection = window.getSelection();
-    if (!root || !selection?.rangeCount || !selection.getRangeAt(0).collapsed || !root.contains(selection.anchorNode)) return;
-    const anchor = selection.anchorNode instanceof HTMLElement ? selection.anchorNode : selection.anchorNode?.parentElement;
+    if (!root || !selection?.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return;
+    const anchor = range.startContainer instanceof HTMLElement ? range.startContainer : range.startContainer.parentElement;
     const codeBlock = anchor?.closest('pre');
-    if (!event.shiftKey && codeBlock instanceof HTMLElement && root.contains(codeBlock)) {
+    if (codeBlock instanceof HTMLElement && root.contains(codeBlock) && codeBlock.contains(range.endContainer)) {
       event.preventDefault();
-      insertCodeText(codeBlock, selection.getRangeAt(0), '    ');
+      if (event.shiftKey || !range.collapsed) indentCode(codeBlock, range, event.shiftKey);
+      else insertCodeText(codeBlock, range, '    ');
       return;
     }
-    const item = anchor?.closest('li');
-    if (item && root.contains(item) && changeListIndent(item, event.shiftKey)) event.preventDefault();
+    const items = range.collapsed
+      ? [anchor?.closest('li')]
+      : resolveSelectedBlocks(root, range).flatMap((block) => block.matches('ul, ol') ? Array.from(block.children) : [block]);
+    const selected = items.filter((item): item is HTMLLIElement => item instanceof HTMLLIElement && root.contains(item));
+    if (!selected.length) return;
+    // Keep the focus in the list even when the item cannot move any further.
+    event.preventDefault();
+    changeListIndent(selected, event.shiftKey);
     return;
   }
   if ((event.ctrlKey || event.metaKey) && !event.shiftKey) {
     const key = event.key.toLowerCase();
+    const root = rootElement();
+    if (key === 'a' && !event.altKey && root && [root.firstElementChild, root.lastElementChild].some((block) => block?.matches('[contenteditable="false"]'))) {
+      // Chrome cannot select past a table placed at the edge of the document.
+      event.preventDefault();
+      window.getSelection()?.setBaseAndExtent(root, 0, root, root.childNodes.length);
+      scheduleSelectionUpdate();
+      return;
+    }
     const command = key === 'b' ? 'bold' : key === 'i' ? 'italic' : key === 'u' ? 'underline' : null;
     if (command) {
       event.preventDefault();
@@ -2178,8 +2456,17 @@ function handleEditorBeforeInput(event: InputEvent): void {
     }
     return;
   }
-  if (event.inputType !== 'deleteContentBackward') return;
-  const fallback = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
+  if (event.inputType === 'insertText' || (event.inputType.startsWith('delete') && event.cancelable)) {
+    const deleted = deleteCrossBlockSelection();
+    if (event.inputType === 'insertText' && deleted && event.data && event.cancelable) {
+      event.preventDefault();
+      document.execCommand('insertText', false, event.data);
+      return;
+    }
+    if (deleted) { event.preventDefault(); return; }
+  }
+  if (event.inputType !== 'deleteContentBackward' && event.inputType !== 'deleteContentForward') return;
+  const fallback = new KeyboardEvent('keydown', { key: event.inputType === 'deleteContentBackward' ? 'Backspace' : 'Delete', cancelable: true });
   handleEditorKeydown(fallback);
   if (fallback.defaultPrevented) event.preventDefault();
 }
@@ -2244,42 +2531,43 @@ function handlePaste(event: ClipboardEvent): void {
       if (text) insertCodeText(textOnly, range, text);
       return;
     }
-    if (text && !document.execCommand('insertText', false, text)) insertFragmentAtSelection(document.createTextNode(text));
+    if (textOnly.matches('.knote-equation')) {
+      const fragment = document.createDocumentFragment();
+      fragment.append(...textWithBreaks(text.replace(/\n$/, '')));
+      if (text) insertFragmentAtSelection(fragment);
+    } else if (text && !document.execCommand('insertText', false, text)) insertFragmentAtSelection(document.createTextNode(text));
     emitDocument();
     return;
   }
-  if (/^(?:https?:\/\/|www\.)[^\s]+$/i.test(plainText)) {
-    const url = safeLinkUrl(plainText);
-    if (url) {
-      const link = document.createElement('a');
-      link.href = url;
-      link.textContent = plainText;
-      insertFragmentAtSelection(link);
-      emitDocument();
-      return;
-    }
+  const insideLink = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest('a');
+  const url = !insideLink && /^(?:https?:\/\/|www\.)[^\s]+$/i.test(plainText) ? safeLinkUrl(plainText) : null;
+  const sameLine = lineAt(root, range.startContainer) === lineAt(root, range.endContainer);
+  if (url && !range.collapsed && sameLine && range.toString().trim()) {
+    wrapSelected('a', { href: url });
+    return;
   }
-  const html = clipboard.getData('text/html');
-  let inserted = false;
-  if (html) {
-    const parsed = new DOMParser().parseFromString(html, 'text/html');
-    const clean = sanitizeNodes(Array.from(parsed.body.childNodes));
-    if (clean) {
-      inserted = document.execCommand('insertHTML', false, clean);
-    }
+  let blocks: Node[] = [];
+  if (url) blocks = [Object.assign(document.createElement('a'), { href: url, textContent: plainText })];
+  else {
+    const html = clipboard.getData('text/html');
+    if (html) blocks = clipboardBlocks(html);
+    if (!blocks.length && plainTextValue) blocks = plainTextBlocks(plainTextValue);
   }
-  if (!inserted) {
-    if (!plainTextValue) return;
-    const template = document.createElement('template');
-    for (const line of plainTextValue.split(/\r?\n/)) {
-      const paragraph = document.createElement('p');
-      if (line) paragraph.textContent = line;
-      else paragraph.append(document.createElement('br'));
-      template.content.append(paragraph);
+  if (!blocks.length) return;
+  if (!deleteCrossBlockSelection()) range.deleteContents();
+  const caretRange = window.getSelection()?.getRangeAt(0) ?? range;
+  let line = lineAt(root, caretRange.startContainer);
+  if (!line) {
+    const child = caretRange.startContainer === root ? root.childNodes[caretRange.startOffset] : null;
+    if (child instanceof HTMLElement && child.matches('p')) line = child;
+    else {
+      line = blankElement('p');
+      root.insertBefore(line, child ?? null);
     }
-    if (!document.execCommand('insertHTML', false, template.innerHTML)) insertFragmentAtSelection(document.createTextNode(plainTextValue));
+    caretRange.setStart(line, 0);
+    caretRange.collapse(true);
   }
-  emitDocument();
+  commitEdit(insertBlocks(caretRange, line, blocks));
   void hydrateImageAssets(root);
 }
 function handleEditorClick(event: MouseEvent): void {
@@ -2295,6 +2583,13 @@ function handleEditorClick(event: MouseEvent): void {
     showComponentSettings(target);
     return;
   }
+  const root = rootElement();
+  const last = root?.lastElementChild;
+  if (root && target === root && last instanceof HTMLElement && event.clientY > last.getBoundingClientRect().bottom && window.getSelection()?.isCollapsed !== false) {
+    if (!last.matches('p, h1, h2, h3, h4')) insertAfterBlock(last);
+    else placeCaretAtEnd(last);
+    return;
+  }
   updateHoveredBlockFromSelection();
   const checkbox = target instanceof HTMLInputElement && target.type === 'checkbox' ? target : null;
   if (checkbox) {
@@ -2305,6 +2600,12 @@ function handleEditorClick(event: MouseEvent): void {
     }
     emitDocument();
     return;
+  }
+  const summary = target.closest('summary');
+  if (summary && root?.contains(summary)) {
+    // The title is editable text: only the arrow in its left margin folds the block.
+    const textStart = summary.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(summary).paddingLeft);
+    if (event.clientX >= textStart) event.preventDefault();
   }
   const link = target.closest('a');
   if (link instanceof HTMLAnchorElement) {
@@ -2611,7 +2912,8 @@ onBeforeUnmount(() => {
       ><template #empty>No se encontraron formatos.</template></CommandMenu>
     </div>
     <div v-if="linkEditorOpen" class="knote-link-editor" :style="{ '--knote-link-left': toolbarPosition.left, '--knote-link-top': toolbarPosition.top }" @keydown.esc="handleCommandEscape($event, cancelLinkEdit)">
-      <input :id="`block-link-${pageId}`" v-model="linkDraft" type="url" aria-label="Dirección del enlace" placeholder="https://…" @keydown.enter.stop.prevent="applyLink" />
+      <input :id="`block-link-${pageId}`" v-model="linkDraft" type="url" aria-label="Dirección del enlace" placeholder="https://…" :aria-invalid="linkInvalid" :title="linkInvalid ? 'Escribe una dirección válida' : undefined" @input="linkInvalid = false" @keydown.enter.stop.prevent="applyLink" />
+      <span v-if="linkInvalid" class="knote-link-error" role="alert">Dirección no válida</span>
       <Button variant="glass" color="neutral" size="sm" @pointerdown.prevent @click="applyLink">Aplicar</Button>
       <Button variant="soft" color="neutral" size="sm" @pointerdown.prevent @click="cancelLinkEdit">Cancelar</Button>
     </div>

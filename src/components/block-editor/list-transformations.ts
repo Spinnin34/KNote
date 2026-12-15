@@ -85,7 +85,7 @@ export function blockFromListItem(id: string, item: HTMLLIElement): HTMLElement[
   if (id === 'block:callout-icon' || id === 'block:callout-plain') {
     const callout = createBlock(id);
     const contentBlock = callout.querySelector('p');
-    if (contentBlock) cloneContent().forEach((node) => contentBlock.append(node));
+    if (contentBlock && content.length) contentBlock.replaceChildren(...cloneContent());
     nestedLists.forEach((list) => callout.append(list.cloneNode(true)));
     return [callout];
   }
@@ -116,7 +116,9 @@ export function blockFromListItem(id: string, item: HTMLLIElement): HTMLElement[
   if (isColumnBlockId(id)) {
     const columns = createBlock(id);
     const firstColumn = columns.querySelector('.knote-preview-column');
-    if (firstColumn) firstColumn.replaceChildren(...cloneContent(), ...nestedLists.map((list) => list.cloneNode(true)));
+    const paragraph = blankElement('p');
+    if (content.length) paragraph.replaceChildren(...cloneContent());
+    if (firstColumn) firstColumn.replaceChildren(paragraph, ...nestedLists.map((list) => list.cloneNode(true)));
     return [columns];
   }
   return [];

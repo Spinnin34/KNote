@@ -42,7 +42,7 @@ const rawProps = withDefaults(
     contained: false,
     dismissible: true,
     showHandle: false,
-    closeLabel: "Close drawer",
+    closeLabel: "Cerrar panel",
   },
 );
 const { props, theme } = useResolvedThemeProps(

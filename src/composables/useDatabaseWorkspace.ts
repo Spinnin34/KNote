@@ -208,7 +208,7 @@ function appendSubtask(page: WorkspacePage, parent: PageEntry, title: string, st
     notify('Límite de subtareas alcanzado', 'Cada tarea admite hasta 100 subtareas directas.', 'warning');
     return false;
   }
-  parent.subtasks = [...entrySubtasks(parent), { id: makeId(), title, status, done: false }];
+  parent.subtasks = [...entrySubtasks(parent), { id: makeId(), title, status, done: status === 'Hecho' }];
   collapsedTableEntries.value = collapsedTableEntries.value.filter((id) => id !== parent.id);
   touchPage(page);
   return true;
@@ -235,7 +235,7 @@ function addTableEntry(page: WorkspacePage): void {
   const title = newTableEntryTitle.value.trim();
   if (!title) return;
   const status = databaseStatusFilter.value === 'Todas' ? 'Por hacer' : databaseStatusFilter.value;
-  const entry: PageEntry = { id: makeId(), title, status, content: '', subtasks: [] };
+  const entry: PageEntry = { id: makeId(), title, status, done: status === 'Hecho', content: '', subtasks: [] };
   page.entries.push(entry);
   newTableEntryTitle.value = '';
   touchPage(page);
@@ -261,16 +261,18 @@ function handleDatabaseProperty(selection: MenuSelection): void {
 function entrySubtasks(entry: PageEntry): PageSubtask[] {
   return entry.subtasks ?? [];
 }
-function entryDescription(entry: PageEntry): string {
+function entryDescription(entry: Pick<PageEntry, 'content'>): string {
   return (entry.content || '')
     .replace(/^knote-rich-v1:/, '')
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/<\/(?:p|div|li|h[1-6])\s*>/gi, ' ')
     .replace(/<[^>]*>/g, ' ')
     .replace(/&nbsp;|&#160;/gi, ' ')
-    .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/gi, '&')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -370,9 +372,14 @@ function updateEntryDueFromPicker(page: WorkspacePage, entry: PageEntry, value: 
   const dateValue = `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
   updateEntryDue(page, entry, dateValue);
 }
+// Checklists read `done` and boards read `status`; both describe the same thing.
+function applyStatus(entry: PageEntry, status: BoardStatus): void {
+  entry.status = status;
+  entry.done = status === 'Hecho';
+}
 function setEntryStatus(page: WorkspacePage, entry: PageEntry, value: string | readonly string[] | undefined): void {
   if (typeof value !== 'string' || !BOARD_STATUSES.includes(value as BoardStatus)) return;
-  entry.status = value as BoardStatus;
+  applyStatus(entry, value as BoardStatus);
   touchPage(page);
 }
 function setEntryPriority(page: WorkspacePage, entry: PageEntry, value: string | readonly string[] | undefined): void {
@@ -415,7 +422,8 @@ function setDetailSubtaskTitle(subtaskId: string, value: string): void {
 function setDetailSubtaskDone(subtaskId: string, done: boolean): void {
   const subtask = detailEntry.value ? entrySubtasks(detailEntry.value).find((item) => item.id === subtaskId) : undefined;
   if (!subtask) return;
-  subtask.done = done;
+  if (done) applyStatus(subtask, 'Hecho');
+  else applyStatus(subtask, subtask.status === 'Hecho' ? 'Por hacer' : subtask.status);
   touchDetailEntry();
 }
 function setDetailPriority(value: string | readonly string[] | undefined): void {
@@ -427,7 +435,7 @@ function setDetailPriority(value: string | readonly string[] | undefined): void 
 }
 function setDetailStatus(value: string | readonly string[] | undefined): void {
   if (!detailEntry.value || typeof value !== 'string' || !BOARD_STATUSES.includes(value as BoardStatus)) return;
-  detailEntry.value.status = value as BoardStatus;
+  applyStatus(detailEntry.value, value as BoardStatus);
   touchDetailEntry();
 }
 function handleBoardDragStart(entry: PageEntry, event: DragEvent): void {
@@ -457,7 +465,7 @@ function dropBoardEntry(status: BoardStatus, event: DragEvent, target?: PageEntr
   if (fromIndex < 0) return;
   const [moving] = page.entries.splice(fromIndex, 1);
   if (!moving) return;
-  moving.status = status;
+  applyStatus(moving, status);
   const targetIndex = target ? page.entries.findIndex((entry) => entry.id === target.id) : -1;
   if (targetIndex >= 0 && target) {
     const targetElement = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-entry-id]');

@@ -10,6 +10,8 @@ body { overflow-x: hidden; }
   outline-offset: 1px;
 }
 
+/* The panel clips the ring, and the caret already marks the only field in the palette. */
+[data-balsa="command-list"] input:focus-visible { outline: none !important; }
 .knote-canvas { padding: 1.75rem 1.25rem 2.1rem; }
 .knote-home-heading { margin-bottom: .2rem; }
 .knote-home-heading .knote-page-glyph { min-height: 1.45rem; }
@@ -146,7 +148,10 @@ button[id^="page-icon-"][id$="-trigger"]:hover { transform: scale(1.06); backgro
 .knote-block-editor mark { border-radius: .18em; background: color-mix(in oklab, var(--balsa-role-accent) 30%, transparent); color: var(--balsa-role-foreground); }
 .knote-block-editor a { color: var(--balsa-role-accent); text-decoration: underline; text-underline-offset: .15em; }
 .knote-block-editor details { margin: .65rem 0; padding: .55rem .75rem; border: 1px solid var(--balsa-role-border); border-radius: .7rem; background: color-mix(in oklab, var(--balsa-role-surface) 72%, transparent); }
-.knote-block-editor summary { font-weight: 600; list-style: none; }
+.knote-block-editor summary { position: relative; padding-left: 1.5rem; font-weight: 600; list-style: none; }
+.knote-block-editor summary::-webkit-details-marker { display: none; }
+.knote-block-editor summary::before { position: absolute; top: .5lh; left: .35rem; width: .42rem; height: .42rem; border: solid var(--balsa-role-secondary); border-width: 0 1.5px 1.5px 0; content: ""; cursor: pointer; transform: translateY(-50%) rotate(-45deg); }
+.knote-block-editor details[open] > summary::before { transform: translateY(-65%) rotate(45deg); }
 .knote-block-editor .knote-equation { padding: .65rem; color: var(--balsa-role-accent); font-family: var(--balsa-font-mono, ui-monospace, monospace); text-align: center; }
 .knote-block-editor .knote-preview-columns { display: grid; grid-template-columns: var(--knote-column-tracks, repeat(var(--knote-columns, 2), minmax(0, 1fr))); gap: .7rem; }
 .knote-block-editor .knote-preview-column { min-width: 0; padding: .55rem; border-radius: .65rem; background: color-mix(in oklab, var(--balsa-role-surface) 42%, transparent); }
@@ -156,6 +161,8 @@ button[id^="page-icon-"][id$="-trigger"]:hover { transform: scale(1.06); backgro
 .knote-format-menu > button { min-height: 1.9rem; padding-inline: .5rem; }
 .knote-link-editor { position: fixed; z-index: 151; display: flex; align-items: center; gap: .35rem; padding: .35rem; border: 1px solid var(--balsa-role-border); border-radius: .7rem; background: var(--balsa-role-surface); box-shadow: 0 10px 30px color-mix(in oklab, var(--balsa-role-background) 55%, transparent); width: min(23rem, calc(100vw - 1rem)); left: clamp(.5rem, var(--knote-link-left), max(.5rem, 100vw - 23.5rem)); top: min(calc(var(--knote-link-top) + 3rem), calc(100dvh - 3.5rem)); }
 .knote-link-editor input { flex: 1; min-width: 0; min-height: 2rem; padding: .3rem .5rem; border: 1px solid var(--balsa-role-border); border-radius: .45rem; background: var(--balsa-role-background); color: var(--balsa-role-foreground); outline: none; }
+.knote-link-editor input[aria-invalid="true"] { border-color: var(--balsa-role-destructive); }
+.knote-link-error { color: var(--balsa-role-destructive); font-size: .72rem; }
 .knote-link-editor input:focus { border-color: color-mix(in oklab, var(--balsa-role-accent) 60%, transparent); }
 [data-balsa="menu-list"] { z-index: 180 !important; max-height: none !important; overflow: visible !important; border-color: color-mix(in oklab, var(--balsa-role-foreground) 15%, transparent) !important; background: color-mix(in oklab, var(--balsa-role-surface) 98%, var(--balsa-role-background)) !important; box-shadow: 0 18px 55px color-mix(in oklab, var(--balsa-role-background) 68%, transparent) !important; backdrop-filter: blur(22px) saturate(140%); }
 [data-balsa="menu-list"] [role="menuitem"], [data-balsa="menu-list"] [role="menuitemradio"], [data-balsa="menu-list"] [role="menuitemcheckbox"] { min-height: 2.1rem; border-radius: .5rem; }
@@ -188,6 +195,7 @@ button[id^="page-icon-"][id$="-trigger"]:hover { transform: scale(1.06); backgro
 .knote-canvas--calendar { width: min(100%, 72rem); }
 .knote-home-heading .knote-page-glyph { min-height: 2.5rem; }
 .knote-home-heading .knote-page-glyph svg { width: 2.1rem; height: 2.1rem; }
+.knote-home-heading { margin-bottom: 1.4rem; }
 .knote-home-heading h1 { margin: .65rem 0 .35rem; font-size: clamp(2.25rem, 4vw, 3.15rem); }
 .knote-home-heading > p { font-size: .92rem; }
 .knote-home-welcome h2 { font-size: 1.35rem; }
@@ -195,8 +203,9 @@ button[id^="page-icon-"][id$="-trigger"]:hover { transform: scale(1.06); backgro
 .knote-stat-line { min-height: 2.7rem; gap: 1.2rem; }
 .knote-stat-line strong { font-size: 1.22rem; }
 .knote-stat-line span { font-size: .82rem; }
-.knote-dashboard-grid { gap: 1.1rem; }
-.knote-dashboard-primary, .knote-dashboard-secondary { gap: .9rem; }
+.knote-home-dashboard { gap: 1rem; }
+.knote-dashboard-grid { gap: 1.4rem; }
+.knote-dashboard-primary, .knote-dashboard-secondary { gap: 1.4rem; }
 .knote-dashboard-grid .knote-section-heading h2 { font-size: 1.18rem; }
 .knote-dashboard-grid .knote-overline { font-size: .63rem; }
 .knote-dashboard-grid .knote-today-list [data-balsa="checkbox"] label { font-size: .88rem; }

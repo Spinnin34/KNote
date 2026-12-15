@@ -211,7 +211,7 @@ onBeforeUnmount(() => {
       @click="handleTriggerClick"
       @keydown="handleTriggerKeydown"
     >
-      <slot name="trigger">Open menu</slot>
+      <slot name="trigger">Abrir menú</slot>
     </button>
 
     <Teleport to="body" :disabled="props.contained">

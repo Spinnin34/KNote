@@ -33,7 +33,7 @@ const rawProps = withDefaults(
   {
     color: "primary",
     dismissible: true,
-    closeLabel: "Dismiss notification",
+    closeLabel: "Descartar aviso",
   },
 );
 const { props, theme } = useResolvedThemeProps(

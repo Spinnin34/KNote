@@ -51,7 +51,7 @@ const rawProps = withDefaults(
     collapsible: "rail",
     width: "18rem",
     railWidth: "4.5rem",
-    mobileBreakpointLabel: "Open navigation",
+    mobileBreakpointLabel: "Abrir navegación",
     shortcut: "b",
   },
 );
@@ -121,7 +121,7 @@ function activate(item: SidebarItem): void {
   emit("select", item);
 }
 function handleShortcut(event: KeyboardEvent): void {
-  if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== props.shortcut.toLowerCase()) return;
+  if (event.defaultPrevented || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== props.shortcut.toLowerCase()) return;
   event.preventDefault();
   toggleCollapsed();
 }

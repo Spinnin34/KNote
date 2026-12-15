@@ -37,12 +37,12 @@ const rawProps = withDefaults(defineProps<{
 }>(), {
   mode: "single",
   locale: "en-US",
-  placeholder: "Choose a date",
-  clearLabel: "Clear date",
+  placeholder: "Elige una fecha",
+  clearLabel: "Quitar fecha",
   required: false,
   disabled: false,
   status: "default",
-  statusMessage: "Choose a valid date.",
+  statusMessage: "Elige una fecha válida.",
   clearable: true,
 });
 const { props, theme } = useResolvedThemeProps(

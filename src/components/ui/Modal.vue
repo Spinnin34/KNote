@@ -32,7 +32,7 @@ const rawProps = withDefaults(
     presentation: "dialog",
     color: "primary",
     contained: false,
-    closeLabel: "Close modal",
+    closeLabel: "Cerrar",
   },
 );
 const { props, theme } = useResolvedThemeProps(
@@ -45,6 +45,7 @@ const { props, theme } = useResolvedThemeProps(
 const model = defineModel<boolean>({ default: false });
 const attrs = useAttrs();
 const themeAnchor = ref<HTMLElement | null>(null);
+const body = ref<HTMLElement | null>(null);
 const portalPresentation = computed(() =>
   theme.presentationForPortal(themeAnchor.value)
 );
@@ -213,6 +214,17 @@ function closeModal(): void {
   model.value = false;
 }
 
+/** A dialog that opens on a text field is there to be typed into, so the caret starts in it. */
+function focusInitialElement(): void {
+  const dialog = document.getElementById(props.id);
+  const first = body.value?.querySelector<HTMLElement>(
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  );
+  const typable = first instanceof HTMLTextAreaElement
+    || (first instanceof HTMLInputElement && ["text", "search", "url", "email", "password"].includes(first.type));
+  (typable && !first.readOnly ? first : dialog)?.focus();
+}
+
 function handleKeydown(event: KeyboardEvent): void {
   if (event.key === "Escape" && model.value) {
     closeModal();
@@ -307,7 +319,7 @@ watch(model, async (isOpen) => {
 
   if (isOpen) {
     await nextTick();
-    document.getElementById(props.id)?.focus();
+    focusInitialElement();
   } else {
     await nextTick();
     if (returnFocusElement?.isConnected) returnFocusElement.focus();
@@ -423,7 +435,7 @@ onBeforeUnmount(() => {
             </p>
           </header>
 
-          <div :class="bodyClasses">
+          <div ref="body" :class="bodyClasses">
             <slot />
           </div>
 

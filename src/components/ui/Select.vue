@@ -126,7 +126,7 @@ const triggerText = computed(
   () => {
     const labels = selectedOptions.value.map((option) => option.label);
     if (labels.length) return labels.join(", ");
-    return props.placeholder ?? "Select an option";
+    return props.placeholder ?? "Elige una opción";
   },
 );
 const activeDescendant = computed(() =>

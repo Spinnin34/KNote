@@ -121,6 +121,7 @@ const createParentId = ref<string | null>(null);
 const quickCapture = ref('');
 const commandOpen = ref(false);
 const commandQuery = ref('');
+watch(commandOpen, (open) => { if (open) commandQuery.value = ''; });
 const selectedDate = ref<CalendarModelValue>(new Date());
 const toasts = ref<readonly ToastItem[]>([]);
 const shareDialogOpen = ref(false);
@@ -258,7 +259,9 @@ function pageChildren(parentId: string): WorkspacePage[] {
   return sortedPages.value.filter((page) => page.parentId === parentId);
 }
 function sidebarItemsFor(parentId: string | null): SidebarGroup['items'] {
-  return sortedPages.value.filter((page) => page.parentId === parentId).map((page) => {
+  // Pages whose folder no longer exists stay reachable from the root.
+  return sortedPages.value.filter((page) => page.parentId === parentId
+    || (parentId === null && !pages.value.some((candidate) => candidate.id === page.parentId))).map((page) => {
     const children = sidebarItemsFor(page.id);
     return {
       id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: page.iconColor,
@@ -319,10 +322,10 @@ const detailEntryMenuItems = computed<readonly MenuItem[]>(() => [
   { id: 'delete-entry', label: 'Eliminar tarea', icon: Trash2, destructive: true },
 ]);
 const commandGroups = computed(() => [
-  { id: 'pages', label: 'Páginas', items: recentPages.value.map((page) => ({
+  { id: 'pages', label: 'Páginas', items: commandOpen.value ? sortedPages.value.map((page) => ({
     id: 'page:' + page.id, label: page.title || 'Sin título',
-    keywords: [pageTypeLabel(page.type), page.content.slice(0, 60)], icon: pageIcon(page),
-  })) },
+    keywords: [pageTypeLabel(page.type), page.type === 'code' ? page.content : entryDescription(page)], icon: pageIcon(page),
+  })) : [] },
   { id: 'create', label: 'Crear', items: [
     { id: 'new:doc', label: 'Nuevo documento', keywords: ['página', 'nota'], icon: FileText },
     { id: 'new:code', label: 'Nuevo editor Python', keywords: ['código', 'python', 'script', 'programar'], icon: Code2 },
@@ -516,7 +519,7 @@ function saveEntry(close?: () => void): void {
     existing.priority = selectedPriority;
     existing.due = entryDue.value.trim() || undefined;
     if (page.type === 'tasks') existing.done = Boolean(existing.done);
-    else existing.status = entryStatus.value;
+    else { existing.status = entryStatus.value; existing.done = entryStatus.value === 'Hecho'; }
   } else {
     page.entries.unshift({
       id: makeId(), title, tag: tags[0], tags, priority: selectedPriority,
@@ -588,7 +591,7 @@ function deleteCurrentPage(): void {
   if (!page) return;
   const removedIds = descendantIds(page.id);
   const count = removedIds.size;
-  if (!window.confirm('¿Eliminar “' + page.title + '” y ' + (count > 1 ? (count - 1) + ' páginas dentro de la carpeta' : 'esta página') + '?')) return;
+  if (!window.confirm('¿Eliminar “' + (page.title || 'Sin título') + '”' + (count > 1 ? ' y ' + (count === 2 ? 'la página que contiene' : 'las ' + (count - 1) + ' páginas que contiene') : '') + '?')) return;
   pages.value = pages.value.filter((item) => !removedIds.has(item.id));
   setActive('home');
   persist();

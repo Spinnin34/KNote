@@ -188,7 +188,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
 .knote-table-component-tools {
   display: flex; width: 100%; align-items: center; gap: .35rem; margin-bottom: .35rem;
 }
-.knote-table-component-tools > span { margin-inline-end: auto; color: var(--balsa-role-muted-foreground); font-size: .78rem; }
+.knote-table-component-tools > span:first-child { margin-inline-end: auto; color: var(--balsa-role-muted-foreground); font-size: .78rem; }
 .knote-table-component-tools [data-balsa="button"] { white-space: nowrap; }
 .knote-table-block [data-balsa="table"] { width: 100%; max-width: 100%; }
 .knote-table-block .knote-editable-table table { width: 100%; }
@@ -209,7 +209,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
   background: color-mix(in oklab, var(--balsa-role-surface) 55%, transparent); -webkit-user-drag: none; user-select: none;
 }
 .knote-block-editor figure.knote-image-block figcaption { min-height: 1.25rem; margin-top: .35rem; color: var(--balsa-role-secondary); font-size: .72rem; text-align: center; }
-.knote-block-editor figure.knote-image-block figcaption:empty::before { content: attr(data-placeholder); opacity: .65; }
+.knote-block-editor figure.knote-image-block figcaption:is(:empty, [data-empty="true"])::before { content: attr(data-placeholder); opacity: .65; }
 .knote-block-editor [data-empty="true"] { position: relative; }
 .knote-block-editor .knote-callout[data-empty="true"] > p::before { color: var(--balsa-role-secondary); content: "Escribe una nota…"; pointer-events: none; }
 .knote-block-editor pre[data-empty="true"]::after { position: absolute; top: .78rem; right: .85rem; color: var(--balsa-role-secondary); content: "Escribe código…"; font: 500 .68rem/1.4 var(--balsa-font-body, ui-sans-serif, system-ui, sans-serif); pointer-events: none; }

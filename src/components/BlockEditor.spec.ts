@@ -35,3 +35,49 @@ it('converts a selected list item into a table and preserves both list segments 
     wrapper.unmount();
   }
 });
+
+function mountEditor(html: string) {
+  const wrapper = mount(BlockEditor, {
+    attachTo: document.body,
+    props: { pageId: 'keys', modelValue: 'knote-rich-v1:' + html },
+  });
+  const editor = wrapper.get<HTMLElement>('.knote-block-editor');
+  editor.element.focus();
+  return { wrapper, editor };
+}
+function caretIn(node: Node, offset: number): void {
+  window.getSelection()?.collapse(node, offset);
+}
+
+it.each([
+  ['joins a paragraph with the previous one', '<p>uno</p><p>dos</p>', 'p:last-child', 'Backspace', 0, '<p>unodos</p>'],
+  ['turns a heading back into text first', '<p>uno</p><h2>dos</h2>', 'h2', 'Backspace', 0, '<p>uno</p><p>dos</p>'],
+  ['pulls the next block up with Delete', '<p>uno</p><p>dos</p>', 'p', 'Delete', 3, '<p>unodos</p>'],
+])('%s', async (_name, html, selector, key, offset, expected) => {
+  const { wrapper, editor } = mountEditor(html);
+  try {
+    caretIn(editor.get(selector).element.firstChild as Node, offset);
+    await editor.trigger('keydown', { key });
+    expect(wrapper.emitted<[string]>('update:modelValue')?.at(-1)?.[0]).toBe('knote-rich-v1:' + expected);
+  } finally {
+    wrapper.unmount();
+  }
+});
+
+it('edits a toggle title without folding it, and folds it from its arrow', async () => {
+  const { wrapper, editor } = mountEditor('<details open=""><summary>Título</summary><div><p>x</p></div></details>');
+  try {
+    const summary = editor.get<HTMLElement>('summary').element;
+    vi.spyOn(summary, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 0, 300, 24));
+    summary.style.paddingLeft = '24px';
+    const click = (clientX: number) => {
+      const event = new MouseEvent('click', { bubbles: true, cancelable: true, clientX });
+      summary.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(click(160)).toBe(true);
+    expect(click(108)).toBe(false);
+  } finally {
+    wrapper.unmount();
+  }
+});

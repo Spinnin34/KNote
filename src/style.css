@@ -40,7 +40,6 @@
 * { box-sizing: border-box; }
 body { min-width: 320px; min-height: 100vh; margin: 0; background: var(--ink); }
 button, input, textarea { font: inherit; }
-button { color: inherit; }
 button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
 ::selection { background: rgba(130, 199, 187, .25); color: #f4fffc; }
 .app-shell { min-height: 100vh; }

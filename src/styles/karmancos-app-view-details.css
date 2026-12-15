@@ -226,7 +226,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-block-editor pre { overflow-wrap: normal; tab-size: 4; }
 .knote-block-editor summary { display: list-item; cursor: text; }
 .knote-block-editor summary::marker { color: var(--balsa-role-accent); }
-.knote-block-editor details > div { margin-top: .45rem; padding-inline-start: .9rem; }
+.knote-block-editor details > div { margin-top: .45rem; padding-inline-start: 1.5rem; }
 .knote-block-editor .knote-preview-column { border-inline-start: 1px solid var(--balsa-role-border); border-radius: 0; background: none; }
 
 @media (max-width: 680px) {

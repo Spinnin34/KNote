@@ -218,9 +218,9 @@ watch(() => props.month, (month) => {
     :style="theme.explicitPresentation.value?.style"
   >
     <header class="mb-balsa-lg flex items-center justify-between gap-balsa-md">
-      <Button shape="fab" size="sm" variant="outline" :prefix-icon="ChevronLeft" aria-label="Previous month" :disabled="props.disabled || !canChangeMonth(-1)" @click="changeMonth(-1)" />
+      <Button shape="fab" size="sm" variant="outline" :prefix-icon="ChevronLeft" aria-label="Mes anterior" :disabled="props.disabled || !canChangeMonth(-1)" @click="changeMonth(-1)" />
       <p class="text-sm font-semibold">{{ monthFormatter.format(visibleMonth) }}</p>
-      <Button shape="fab" size="sm" variant="outline" :prefix-icon="ChevronRight" aria-label="Next month" :disabled="props.disabled || !canChangeMonth(1)" @click="changeMonth(1)" />
+      <Button shape="fab" size="sm" variant="outline" :prefix-icon="ChevronRight" aria-label="Mes siguiente" :disabled="props.disabled || !canChangeMonth(1)" @click="changeMonth(1)" />
     </header>
     <div :class="monthsClasses">
       <div v-for="displayedMonth in displayedMonths" :key="dateKey(displayedMonth)">
