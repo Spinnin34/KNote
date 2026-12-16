@@ -15,9 +15,9 @@ describe('cloud API security helpers', () => {
     expect(requireSameOrigin(mutationRequest({ origin: 'https://knote.test', 'sec-fetch-site': 'same-origin' }))).toBeNull();
   });
 
-  it('requires an authenticated server session and marks cloud responses private', () => {
+  it('requires an authenticated server session and marks cloud responses private', async () => {
     vi.stubEnv('KNOTE_SESSION_SECRET', '');
-    expect(authenticatedProfile(new Request('https://knote.test/api/workspace'))).toMatchObject({ status: 401 });
+    expect(await authenticatedProfile(new Request('https://knote.test/api/workspace'))).toMatchObject({ status: 401 });
 
     const response = cloudResponse({ ok: true });
     expect(response.headers.get('Cache-Control')).toContain('no-store');

@@ -24,7 +24,7 @@ function localKarmancosAuth() {
         const host = request.headers.host ?? 'localhost:5173';
         const protocol = request.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
         const requestUrl = new URL(request.url ?? '/', `${protocol}://${host}`);
-        const authRoute = ['/auth/login', '/auth/callback', '/auth/session', '/auth/logout'].includes(requestUrl.pathname);
+        const authRoute = ['/auth/login', '/auth/callback', '/auth/session', '/auth/logout', '/auth/backchannel-logout'].includes(requestUrl.pathname);
         const cloudRoute = requestUrl.pathname.startsWith('/api/workspace')
           || requestUrl.pathname.startsWith('/api/conflicts/')
           || requestUrl.pathname.startsWith('/api/shares/')

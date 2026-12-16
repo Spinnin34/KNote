@@ -19,8 +19,8 @@ export function cloudError(message: string, status: number): Response {
   return cloudResponse({ error: message }, status);
 }
 
-export function authenticatedProfile(request: Request): KarmancosProfile | Response {
-  const profile = getAuthenticatedProfile(request);
+export async function authenticatedProfile(request: Request): Promise<KarmancosProfile | Response> {
+  const profile = await getAuthenticatedProfile(request);
   return profile ?? cloudError('Inicia sesión para continuar.', 401);
 }
 

@@ -53,6 +53,7 @@
     "@lucide/vue": "^1.52.0",
     "@tauri-apps/api": "^2.12.1",
     "codemirror": "^6.0.2",
+    "jose": "^6.3.1",
     "lucide": "^1.52.0",
     "mongodb": "^7.9.0",
     "openid-client": "^6.8.8",

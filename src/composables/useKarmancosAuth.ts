@@ -57,13 +57,10 @@ function profileFromResponse(value: unknown): KarmancosProfile | null {
   };
 }
 
-function consumeAuthError(): void {
-  const url = new URL(window.location.href);
-  const code = url.searchParams.get('authError');
-  if (!code) return;
-
+function showAuthError(code: string): void {
   const messages: Record<string, string> = {
     configuration: 'El inicio de sesión todavía no está configurado en el servidor.',
+    denied: 'Has cancelado el acceso. KNote sigue funcionando en este dispositivo.',
     provider: 'Karmancos ID rechazó el inicio de sesión. Comprueba que la URL de retorno esté registrada exactamente para este cliente.',
     credentials: 'Karmancos ID rechazó las credenciales. Comprueba que el ID y el secreto pertenezcan al mismo cliente confidencial y estén actualizados en Vercel.',
     grant: 'Karmancos ID rechazó el código de acceso. Inicia sesión de nuevo y, si persiste, revisa la configuración del callback.',
@@ -72,6 +69,13 @@ function consumeAuthError(): void {
   };
   errorCode.value = code;
   errorMessage.value = messages[code] ?? messages.provider;
+}
+
+function consumeAuthError(): void {
+  const url = new URL(window.location.href);
+  const code = url.searchParams.get('authError');
+  if (!code) return;
+  showAuthError(code);
   url.searchParams.delete('authError');
   window.history.replaceState(window.history.state, document.title, `${url.pathname}${url.search}${url.hash}`);
 }
@@ -109,6 +113,38 @@ async function initialize(): Promise<void> {
   return initialization;
 }
 
+const POPUP_WIDTH = 460;
+const POPUP_HEIGHT = 720;
+let channel: BroadcastChannel | null = null;
+let chooseAccount = false;
+
+function openSignInWindow(url: string): boolean {
+  if (typeof BroadcastChannel !== 'function') return false;
+  const left = Math.round(window.screenX + Math.max(0, (window.outerWidth - POPUP_WIDTH) / 2));
+  const top = Math.round(window.screenY + Math.max(0, (window.outerHeight - POPUP_HEIGHT) / 2.5));
+  if (!window.open(url, 'knote-auth', `popup,width=${POPUP_WIDTH},height=${POPUP_HEIGHT},left=${left},top=${top}`)) return false;
+
+  channel?.close();
+  channel = new BroadcastChannel('knote-auth');
+  channel.onmessage = (event: MessageEvent<{ error?: unknown }>) => {
+    channel?.close();
+    channel = null;
+    const error = event.data?.error;
+    if (typeof error === 'string') {
+      status.value = 'ready';
+      showAuthError(error);
+      return;
+    }
+    // Starting over loads the account's workspace the same way as opening KNote already signed in.
+    window.location.reload();
+  };
+  // KNote is isolated and cannot know whether the window was closed, so coming back here enables the button again.
+  window.addEventListener('focus', () => {
+    window.setTimeout(() => { if (status.value === 'signing-in') status.value = 'ready'; }, 600);
+  }, { once: true });
+  return true;
+}
+
 function signIn(): void {
   errorMessage.value = '';
   errorCode.value = null;
@@ -121,7 +157,8 @@ function signIn(): void {
 
   status.value = 'signing-in';
   const returnTo = `${window.location.pathname}${window.location.search}${window.location.hash}`;
-  window.location.assign(`/auth/login?returnTo=${encodeURIComponent(returnTo || '/')}`);
+  const query = new URLSearchParams({ returnTo: returnTo || '/', ...(chooseAccount ? { prompt: 'select_account' } : {}) });
+  if (!openSignInWindow(`/auth/login?${query}&display=popup`)) window.location.assign(`/auth/login?${query}`);
 }
 
 async function signOut(): Promise<void> {
@@ -140,6 +177,7 @@ async function signOut(): Promise<void> {
       body: '{}',
     });
     if (!response.ok) throw new Error('No se pudo cerrar la sesión.');
+    chooseAccount = true;
     profile.value = null;
     status.value = configured.value ? 'signed-out' : 'unconfigured';
   } catch {

@@ -48,7 +48,7 @@ describe('MongoDB initialization', () => {
     await expect(getDatabase()).resolves.toBe(db);
     await expect(getDatabase()).resolves.toBe(db);
     expect(mongo.connect).toHaveBeenCalledTimes(2);
-    expect(mongo.createIndex).toHaveBeenCalledTimes(7);
+    expect(mongo.createIndex).toHaveBeenCalledTimes(8);
   });
 
   it('retries index setup without replacing an established connection', async () => {
@@ -59,7 +59,7 @@ describe('MongoDB initialization', () => {
     await Promise.all([getDatabase(), getDatabase()]);
 
     expect(mongo.connect).toHaveBeenCalledOnce();
-    expect(mongo.createIndex).toHaveBeenCalledTimes(14);
+    expect(mongo.createIndex).toHaveBeenCalledTimes(16);
     expect(mongo.close).not.toHaveBeenCalled();
   });
 });

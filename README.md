@@ -29,7 +29,11 @@ Configura en `.env.local` para desarrollo y en `/home/container/.env` para produ
 - `KNOTE_SESSION_SECRET`: clave independiente, aleatoria y de al menos 32 caracteres para cifrar las cookies de sesión.
 - `KARMANCOSID_REDIRECT_URI`: callback exacto. En producción es `https://knote.karmancos.space/auth/callback`; en desarrollo local usa `http://localhost:5173/auth/callback`.
 
-Registra en Karmancos ID la URL de retorno exacta y el origen web de cada entorno: `https://knote.karmancos.space/auth/callback` con `https://knote.karmancos.space` en producción; `http://localhost:5173/auth/callback` con `http://localhost:5173` durante desarrollo local. La cuenta conectada muestra su foto, nombre de usuario, nombre y apellidos dentro de **Mi espacio · Personal**. En la web, al iniciar sesión, KNote sincroniza páginas, tareas, preferencias y vistas con MongoDB Atlas. Los cambios se guardan primero en una cola local y se reintentan si se pierde la conexión. Al encontrar datos tanto en este dispositivo como en la cuenta, puedes fusionarlos o usar la nube; los datos locales se conservan. Todavía no se procesa el callback de backchannel logout.
+Registra en Karmancos ID la URL de retorno exacta y el origen web de cada entorno: `https://knote.karmancos.space/auth/callback` con `https://knote.karmancos.space` en producción; `http://localhost:5173/auth/callback` con `http://localhost:5173` durante desarrollo local. La cuenta conectada muestra su foto, nombre de usuario, nombre y apellidos dentro de **Mi espacio · Personal**. En la web, al iniciar sesión, KNote sincroniza páginas, tareas, preferencias y vistas con MongoDB Atlas. Los cambios se guardan primero en una cola local y se reintentan si se pierde la conexión. Al encontrar datos tanto en este dispositivo como en la cuenta, puedes fusionarlos o usar la nube; los datos locales se conservan.
+
+El botón **Iniciar sesión** abre una ventana pequeña y KNote sigue abierto detrás. Al terminar, la ventana avisa por `BroadcastChannel` y se cierra; si el navegador la bloquea, el acceso continúa en la página completa.
+
+Para que al cerrar sesión en Karmancos ID también se cierre en KNote, registra `https://knote.karmancos.space/auth/backchannel-logout` como dirección de aviso en la aplicación KNote de la consola de Karmancos ID. KNote comprueba la firma del aviso y guarda en MongoDB (`session_revocations`) desde cuándo dejan de valer las sesiones de esa persona.
 
 ## Despliegue en Pterodactyl
 

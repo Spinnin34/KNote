@@ -56,7 +56,7 @@ function jsonHeaders(): HeadersInit {
 
 export async function getShare(request: Request, pageId: string): Promise<Response> {
   if (request.method !== 'GET') return cloudError('Método no permitido.', 405);
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   try {
     const shares = (await getDatabase()).collection<ShareDocument>('shares');
@@ -73,7 +73,7 @@ export async function publishPage(request: Request, pageId: string): Promise<Res
   if (request.method !== 'POST') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   try {
     const db = await getDatabase();
@@ -101,7 +101,7 @@ export async function unpublishPage(request: Request, pageId: string): Promise<R
   if (request.method !== 'DELETE') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   try {
     await (await getDatabase()).collection<ShareDocument>('shares').updateOne(
@@ -152,7 +152,7 @@ async function streamPrivateAsset(request: Request, asset: AssetDocument, header
 
 export async function getPrivateAsset(request: Request, assetId: string): Promise<Response> {
   if (!['GET', 'HEAD'].includes(request.method)) return cloudError('Método no permitido.', 405);
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   if (!assetIdIsValid(assetId)) return cloudError('Imagen no disponible.', 404);
   try {
@@ -190,7 +190,7 @@ export async function checkAssets(request: Request): Promise<Response> {
   if (request.method !== 'POST') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   const body = await readJson(request);
   if (isResponse(body)) return body;
@@ -205,7 +205,7 @@ export async function handleAssetUpload(request: Request): Promise<Response> {
   if (request.method !== 'POST') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   const assetId = new URL(request.url).searchParams.get('id');
   if (!assetIdIsValid(assetId) || !request.body) return cloudError('Imagen no válida.', 400);

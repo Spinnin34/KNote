@@ -60,6 +60,8 @@ export async function getDatabase(): Promise<Db> {
       db.collection('conflicts').createIndex({ fingerprint: 1 }, { unique: true, partialFilterExpression: { fingerprint: { $type: 'string' } } }),
       db.collection('shares').createIndex({ tokenHash: 1 }, { unique: true }),
       db.collection('shares').createIndex({ owner: 1, pageId: 1 }, { unique: true }),
+      // Cookies last seven days; an older revocation has nothing left to block.
+      db.collection('session_revocations').createIndex({ updatedAt: 1 }, { expireAfterSeconds: 8 * 24 * 60 * 60 }),
       db.collection('assets').createIndex({ owner: 1, assetId: 1 }, { unique: true }),
     ]);
     const failure = results.find((result) => result.status === 'rejected');

@@ -108,7 +108,7 @@ async function workspacePayload(owner: string) {
 
 export async function getWorkspace(request: Request): Promise<Response> {
   if (request.method !== 'GET') return cloudError('Método no permitido.', 405);
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   try { return cloudResponse(await workspacePayload(profile.subject)); }
   catch (error) {
@@ -121,7 +121,7 @@ export async function savePage(request: Request, pageId: string): Promise<Respon
   if (request.method !== 'PUT') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   const body = await readJson(request);
   if (isResponse(body)) return body;
@@ -162,7 +162,7 @@ export async function deletePage(request: Request, pageId: string): Promise<Resp
   if (request.method !== 'DELETE') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   const body = await readJson(request);
   if (isResponse(body)) return body;
@@ -198,7 +198,7 @@ export async function saveWorkspaceState(request: Request): Promise<Response> {
   if (request.method !== 'PUT') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   const body = await readJson(request);
   if (isResponse(body)) return body;
@@ -238,7 +238,7 @@ export async function mergeLocalWorkspace(request: Request): Promise<Response> {
   if (request.method !== 'POST') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   const body = await readJson(request);
   if (isResponse(body)) return body;
@@ -328,7 +328,7 @@ export async function resolveConflict(request: Request, conflictId: string): Pro
   if (request.method !== 'POST') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
-  const profile = authenticatedProfile(request);
+  const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   const body = await readJson(request);
   if (isResponse(body)) return body;

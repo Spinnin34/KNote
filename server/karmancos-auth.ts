@@ -5,13 +5,16 @@ import {
   randomBytes,
   timingSafeEqual,
 } from 'node:crypto';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import * as oidc from 'openid-client';
+import { isSessionRevoked, revokeSessions } from './session-revocation.js';
 
 const SESSION_COOKIE = 'knote_session';
 const TRANSACTION_COOKIE = 'knote_oidc_transaction';
 const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60;
 const TRANSACTION_TTL_SECONDS = 10 * 60;
 const MAX_COOKIE_VALUE_LENGTH = 3_600;
+const BACKCHANNEL_LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
 const PRODUCTION_CALLBACK = 'https://knote.karmancos.space/auth/callback';
 const LOCAL_CALLBACK = 'http://localhost:5173/auth/callback';
 
@@ -41,10 +44,13 @@ interface OidcTransaction extends CookieEnvelope {
   nonce: string;
   codeVerifier: string;
   returnTo: string;
+  popup?: boolean;
 }
 
 interface KNoteSession extends CookieEnvelope {
   profile: KarmancosProfile;
+  /** Missing in cookies issued before remote sign-out existed. */
+  issuedAt?: number;
 }
 
 interface RuntimeEnvironment {
@@ -63,6 +69,8 @@ let cachedConfiguration: {
   key: string;
   promise: Promise<oidc.Configuration>;
 } | undefined;
+
+let cachedKeys: { uri: string; resolve: ReturnType<typeof createRemoteJWKSet> } | undefined;
 
 function environment(): RuntimeEnvironment {
   return process.env as RuntimeEnvironment;
@@ -212,6 +220,18 @@ function safeReturnPath(value: string | null, origin: string): string {
   }
 }
 
+/** Ends a sign-in: back to the page that asked, or a small page that tells it and closes the window. */
+function finishSignIn(settings: RuntimeSettings, transaction: OidcTransaction, cookies: string[], error?: string): Response {
+  if (!transaction.popup) return redirect(appRedirect(settings, transaction.returnTo, error), cookies, error ? 302 : 303);
+  // KNote runs isolated, so the two windows cannot see each other; a same-origin channel still reaches both.
+  const script = `const channel=new BroadcastChannel('knote-auth');channel.postMessage(${JSON.stringify({ error: error ?? null })});channel.close();setTimeout(()=>window.close(),50);`;
+  const nonce = randomBytes(16).toString('base64');
+  const headers = baseHeaders('text/html; charset=utf-8');
+  headers.set('Content-Security-Policy', `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; frame-ancestors 'none'; base-uri 'none'`);
+  for (const cookie of cookies) headers.append('Set-Cookie', cookie);
+  return new Response(`<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>KNote</title><style nonce="${nonce}">:root{color-scheme:light dark}body{display:grid;min-height:90vh;margin:0;place-items:center;font:16px system-ui;text-align:center}</style><p>${error ? 'No se pudo iniciar sesión.' : 'Sesión iniciada.'} Ya puedes cerrar esta ventana.</p><script nonce="${nonce}">${script}</script></html>`, { headers });
+}
+
 function appRedirect(settings: RuntimeSettings, returnTo: string, error?: string): string {
   const url = new URL(returnTo, settings.redirectUri.origin);
   if (error) url.searchParams.set('authError', error);
@@ -284,13 +304,15 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 /** Returns the authenticated KNote identity from the encrypted, HttpOnly cookie. */
-export function getAuthenticatedProfile(request: Request): KarmancosProfile | null {
+export async function getAuthenticatedProfile(request: Request): Promise<KarmancosProfile | null> {
   try {
     const settings = getRuntimeSettings();
     const value = readCookie(request, SESSION_COOKIE);
     const session = value ? unseal<KNoteSession>(value, settings.sessionSecret, 'session') : null;
     const profile = session?.profile;
-    return profile && typeof profile.subject === 'string' && profile.subject.length > 0 ? profile : null;
+    if (!session || !profile || typeof profile.subject !== 'string' || !profile.subject) return null;
+    const issuedAt = session.issuedAt ?? session.expiresAt - SESSION_TTL_SECONDS;
+    return await isSessionRevoked(profile.subject, issuedAt) ? null : profile;
   } catch {
     return null;
   }
@@ -302,7 +324,7 @@ export async function handleSession(request: Request): Promise<Response> {
 
   try {
     getRuntimeSettings();
-    return jsonResponse({ configured: true, profile: getAuthenticatedProfile(request) });
+    return jsonResponse({ configured: true, profile: await getAuthenticatedProfile(request) });
   } catch {
     return jsonResponse({ configured: false, profile: null });
   }
@@ -311,6 +333,8 @@ export async function handleSession(request: Request): Promise<Response> {
 export async function handleLogin(request: Request): Promise<Response> {
   if (request.method !== 'GET') return jsonResponse({ error: 'Método no permitido.' }, 405);
 
+  const parameters = new URL(request.url).searchParams;
+  const popup = parameters.get('display') === 'popup';
   let settings: RuntimeSettings;
   try {
     settings = getRuntimeSettings();
@@ -324,12 +348,13 @@ export async function handleLogin(request: Request): Promise<Response> {
     const nonce = oidc.randomNonce();
     const codeVerifier = oidc.randomPKCECodeVerifier();
     const codeChallenge = await oidc.calculatePKCECodeChallenge(codeVerifier);
-    const returnTo = safeReturnPath(new URL(request.url).searchParams.get('returnTo'), settings.redirectUri.origin);
+    const returnTo = safeReturnPath(parameters.get('returnTo'), settings.redirectUri.origin);
     const transaction: OidcTransaction = {
       state,
       nonce,
       codeVerifier,
       returnTo,
+      popup,
       expiresAt: Math.floor(Date.now() / 1000) + TRANSACTION_TTL_SECONDS,
     };
     const authorizationUrl = oidc.buildAuthorizationUrl(configuration, {
@@ -340,6 +365,9 @@ export async function handleLogin(request: Request): Promise<Response> {
       nonce,
       code_challenge: codeChallenge,
       code_challenge_method: 'S256',
+      ...(popup ? { display: 'popup' } : {}),
+      // After leaving KNote, coming back should let people pick another account.
+      ...(parameters.get('prompt') === 'select_account' ? { prompt: 'select_account' } : {}),
     });
     return redirect(authorizationUrl.href, [
       cookieHeader(request, TRANSACTION_COOKIE, seal(transaction, settings.sessionSecret, 'transaction'), TRANSACTION_TTL_SECONDS),
@@ -373,7 +401,8 @@ export async function handleCallback(request: Request): Promise<Response> {
     return redirect(appRedirect(settings, '/', 'state'), [clearTransaction], 302);
   }
   if (callbackUrl.searchParams.has('error')) {
-    return redirect(appRedirect(settings, transaction.returnTo, 'provider'), [clearTransaction], 302);
+    const denied = callbackUrl.searchParams.get('error') === 'access_denied';
+    return finishSignIn(settings, transaction, [clearTransaction], denied ? 'denied' : 'provider');
   }
 
   try {
@@ -401,25 +430,23 @@ export async function handleCallback(request: Request): Promise<Response> {
     }
 
     const profile = mapProfile({ ...idTokenClaims, ...userInfoClaims });
-    let sessionValue = seal<KNoteSession>({
-      profile,
-      expiresAt: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
-    }, settings.sessionSecret, 'session');
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const expiresAt = issuedAt + SESSION_TTL_SECONDS;
+    let sessionValue = seal<KNoteSession>({ profile, issuedAt, expiresAt }, settings.sessionSecret, 'session');
     if (sessionValue.length > MAX_COOKIE_VALUE_LENGTH) {
       sessionValue = seal<KNoteSession>({
-        profile: { ...profile, picture: null },
-        expiresAt: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+        profile: { ...profile, picture: null }, issuedAt, expiresAt,
       }, settings.sessionSecret, 'session');
     }
     if (sessionValue.length > MAX_COOKIE_VALUE_LENGTH) throw new Error('El perfil supera el tamaño de sesión permitido.');
 
-    return redirect(appRedirect(settings, transaction.returnTo), [
+    return finishSignIn(settings, transaction, [
       clearTransaction,
       cookieHeader(request, SESSION_COOKIE, sessionValue, SESSION_TTL_SECONDS),
     ]);
   } catch (error) {
     logCallbackFailure(error);
-    return redirect(appRedirect(settings, transaction.returnTo, callbackFailureCode(error)), [clearTransaction], 302);
+    return finishSignIn(settings, transaction, [clearTransaction], callbackFailureCode(error));
   }
 }
 
@@ -443,6 +470,41 @@ export async function handleLogout(request: Request): Promise<Response> {
   headers.append('Set-Cookie', clearCookie(request, SESSION_COOKIE));
   headers.append('Set-Cookie', clearCookie(request, TRANSACTION_COOKIE));
   return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+}
+
+/** Karmancos ID calls this when someone signs out there, so their open KNote sessions end too. */
+export async function handleBackchannelLogout(request: Request): Promise<Response> {
+  if (request.method !== 'POST') return jsonResponse({ error: 'Método no permitido.' }, 405);
+  if (Number(request.headers.get('content-length') ?? 0) > 16_384) return jsonResponse({ error: 'invalid_request' }, 413);
+
+  let subject: string;
+  let issuedAt: number;
+  try {
+    const settings = getRuntimeSettings();
+    const token = new URLSearchParams((await request.text()).slice(0, 16_384)).get('logout_token');
+    const jwksUri = (await oidcConfiguration(settings)).serverMetadata().jwks_uri;
+    if (!token || !jwksUri) return jsonResponse({ error: 'invalid_request' }, 400);
+    if (cachedKeys?.uri !== jwksUri) cachedKeys = { uri: jwksUri, resolve: createRemoteJWKSet(new URL(jwksUri)) };
+    const { payload } = await jwtVerify(token, cachedKeys.resolve, {
+      issuer: settings.issuer, audience: settings.clientId, algorithms: ['RS256'], requiredClaims: ['sub', 'iat', 'exp', 'jti'], maxTokenAge: '5m', clockTolerance: 30,
+    });
+    const events = payload.events;
+    // A nonce would make this an ID token being passed off as a sign-out.
+    if (!events || typeof events !== 'object' || !(BACKCHANNEL_LOGOUT_EVENT in events) || 'nonce' in payload || !payload.sub || !payload.iat) {
+      return jsonResponse({ error: 'invalid_request' }, 400);
+    }
+    subject = payload.sub;
+    issuedAt = payload.iat;
+  } catch (error) {
+    console.error('[Karmancos ID] Logout token rejected', { errorType: error instanceof Error ? error.name : 'UnknownError' });
+    return jsonResponse({ error: 'invalid_request' }, 400);
+  }
+  try {
+    await revokeSessions(subject, issuedAt);
+  } catch {
+    return jsonResponse({ error: 'temporarily_unavailable' }, 503);
+  }
+  return new Response(null, { status: 200, headers: baseHeaders() });
 }
 
 function constantTimeEqual(left: string, right: string): boolean {
@@ -479,6 +541,9 @@ export async function handleAuthRequest(request: Request, route: string): Promis
     case '/auth/logout':
     case '/api/auth/logout':
       return handleLogout(request);
+    case '/auth/backchannel-logout':
+    case '/api/auth/backchannel-logout':
+      return handleBackchannelLogout(request);
     default:
       return jsonResponse({ error: 'Ruta no encontrada.' }, 404);
   }
