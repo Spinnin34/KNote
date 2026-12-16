@@ -23,7 +23,7 @@ El acceso con Karmancos ID está disponible solo en la versión web. KNote usa A
 
 Configura en `.env.local` para desarrollo y en `/home/container/.env` para producción:
 
-- `KARMANCOSID_ISSUER`: `https://karmancosid.vercel.app`, verificado contra el campo `issuer` de Discovery.
+- `KARMANCOSID_ISSUER`: `https://id.karmancos.space`, verificado contra el campo `issuer` de Discovery.
 - `KARMANCOSID_CLIENT_ID`: identificador público del cliente KNote en Karmancos ID.
 - `KARMANCOSID_CLIENT_SECRET`: secreto de cliente, solo para el servidor. Karmancos ID debe tener este cliente habilitado como confidencial y aceptar `client_secret_basic`.
 - `KNOTE_SESSION_SECRET`: clave independiente, aleatoria y de al menos 32 caracteres para cifrar las cookies de sesión.
