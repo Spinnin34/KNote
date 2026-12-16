@@ -13,9 +13,27 @@ stop_app() {
   wait "$app" || true
 }
 trap 'stop_app; exit 0' INT TERM
-sleep 1
-kill -0 "$app"
-bun -e 'const r = await fetch("http://127.0.0.1:" + process.env.SERVER_PORT + "/healthz"); if (!r.ok || (await r.json()).service !== "KNote") process.exit(1)'
+ready=false
+for attempt in {1..15}; do
+  sleep 1
+  kill -0 "$app"
+  if bun -e '
+    const root = "http://127.0.0.1:" + process.env.SERVER_PORT;
+    const [health, page, session] = await Promise.all(
+      ["/healthz", "/", "/auth/session"].map(path => fetch(root + path, {signal: AbortSignal.timeout(3000)}))
+    );
+    if (!health.ok || (await health.json()).service !== "KNote" ||
+        !page.ok || !(await page.text()).includes("id=\"app\"") || !session.ok) process.exit(1);
+    console.log("KNote UI OK | Auth configured:", (await session.json()).configured === true);
+  '; then
+    ready=true
+    break
+  fi
+done
+if [[ "$ready" != true ]]; then
+  stop_app
+  exit 1
+fi
 echo "KNote HTTP OK $(git rev-parse --short HEAD)"
 while kill -0 "$app" 2>/dev/null; do
   for ((i=0; i<60; i++)); do
