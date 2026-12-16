@@ -1,4 +1,3 @@
-import { upload } from '@vercel/blob/client';
 import type { WorkspacePage } from '@/domain/workspace/types';
 import type { CloudSnapshot } from '@/lib/cloud-cache';
 
@@ -153,13 +152,6 @@ export function unpublishCloudPage(pageId: string): Promise<{ published: false }
   return requestJson(`/api/shares/${encodeURIComponent(pageId)}`, { method: 'DELETE', body: '{}' });
 }
 
-function imageExtension(type: string): string {
-  if (type === 'image/jpeg') return 'jpg';
-  if (type === 'image/png') return 'png';
-  if (type === 'image/gif') return 'gif';
-  return 'webp';
-}
-
 export async function checkCloudAssets(ids: string[]): Promise<Set<string>> {
   const payload = await requestJson<{ existing: string[] }>('/api/assets/check', {
     method: 'POST', body: JSON.stringify({ ids }),
@@ -168,15 +160,7 @@ export async function checkCloudAssets(ids: string[]): Promise<Set<string>> {
 }
 
 export async function uploadCloudAsset(assetId: string, blob: Blob): Promise<void> {
-  const pathname = `knote/${assetId}.${imageExtension(blob.type)}`;
-  const result = await upload(pathname, blob, {
-    access: 'private',
-    handleUploadUrl: '/api/assets/upload',
-    clientPayload: JSON.stringify({ assetId }),
-    contentType: blob.type,
-    multipart: blob.size > 4 * 1024 * 1024,
-  });
-  await requestJson('/api/assets/register', {
-    method: 'POST', body: JSON.stringify({ assetId, pathname: result.pathname }),
+  await requestJson('/api/assets/upload?id=' + encodeURIComponent(assetId), {
+    method: 'POST', body: blob, headers: { 'Content-Type': blob.type },
   });
 }

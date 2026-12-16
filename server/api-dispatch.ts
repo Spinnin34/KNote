@@ -7,7 +7,6 @@ function supportedMethods(path: string): readonly string[] | null {
     case '/api/workspace/state': return ['PUT'];
     case '/api/workspace/import': return ['POST'];
     case '/api/assets/check':
-    case '/api/assets/register':
     case '/api/assets/upload': return ['POST'];
   }
 

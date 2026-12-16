@@ -1,0 +1,54 @@
+import { file, serve } from 'bun';
+import { resolve, sep } from 'node:path';
+import { dispatchApiRequest } from './api-dispatch.js';
+
+const root = resolve('dist');
+const origin = new URL(process.env.KARMANCOSID_REDIRECT_URI || 'http://localhost:3000').origin;
+const index = file(resolve(root, 'index.html'));
+if (!await index.exists()) throw Error('Run bun run build before starting KNote.');
+
+async function respond(request: Request) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (path.startsWith('/api/') || path.startsWith('/auth/')) {
+    // The proxy terminates TLS. Use the configured origin for cookies and CSRF checks.
+    return dispatchApiRequest(new Request(origin + path + url.search, request));
+  }
+  if (!['GET', 'HEAD'].includes(request.method)) return new Response(null, { status: 405 });
+  if (path === '/healthz') return Response.json({ service: 'KNote', runtime: 'bun' });
+  let decoded: string;
+  try { decoded = decodeURIComponent(path); } catch { return new Response(null, { status: 400 }); }
+  if (/[\\\0]/.test(decoded) || decoded.split('/').some(part => part.startsWith('.'))) {
+    return new Response(null, { status: 404 });
+  }
+  const absolute = resolve(root, '.' + decoded);
+  const shared = /^\/p\/[^/]+$/.test(path);
+  const spa = path === '/' || shared;
+  if (!spa && !absolute.startsWith(root + sep)) return new Response(null, { status: 404 });
+  const asset = spa ? index : file(absolute);
+  if (!await asset.exists()) return new Response(null, { status: 404 });
+  const headers = new Headers({
+    'Content-Type': asset.type,
+    'Cache-Control': shared ? 'private, no-store' : path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+  });
+  if (shared) {
+    headers.set('Referrer-Policy', 'no-referrer');
+    headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  }
+  return new Response(request.method === 'HEAD' ? null : asset, { headers });
+}
+
+const server = serve({
+  hostname: process.env.HOST || '0.0.0.0',
+  port: Number(process.env.SERVER_PORT || process.env.PORT || 3000),
+  maxRequestBodySize: 12 * 1024 * 1024,
+  async fetch(request) {
+    const response = await respond(request);
+    response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+    response.headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+    response.headers.set('X-Content-Type-Options', 'nosniff');
+    return response;
+  },
+  error() { return new Response('Error interno.', { status: 500 }); },
+});
+console.log('KNote listening on port', server.port);

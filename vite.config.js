@@ -12,7 +12,7 @@ const localAuthVariables = [
   'KNOTE_SESSION_SECRET',
   'KNOTE_MONGODB_URI',
   'KNOTE_MONGODB_DB',
-  'BLOB_READ_WRITE_TOKEN',
+  'KNOTE_ASSET_DIR',
 ];
 
 function localKarmancosAuth() {

@@ -19,9 +19,9 @@ Los archivos listos quedan en `dist/`.
 
 ## Inicio de sesión
 
-El acceso con Karmancos ID está disponible solo en la versión web. KNote usa Authorization Code con PKCE S256 y procesa el intercambio OIDC en funciones de servidor; el navegador nunca recibe el secreto de cliente ni tokens. La sesión de KNote se guarda en una cookie cifrada, `HttpOnly`, `Secure` en producción y `SameSite=Lax`.
+El acceso con Karmancos ID está disponible solo en la versión web. KNote usa Authorization Code con PKCE S256 y procesa el intercambio OIDC en el servidor Bun; el navegador nunca recibe el secreto de cliente ni tokens. La sesión de KNote se guarda en una cookie cifrada, `HttpOnly`, `Secure` en producción y `SameSite=Lax`.
 
-Configura en `.env.local` para desarrollo y en las variables de entorno de Vercel para producción:
+Configura en `.env.local` para desarrollo y en `/home/container/.env` para producción:
 
 - `KARMANCOSID_ISSUER`: `https://karmancosid.vercel.app`, verificado contra el campo `issuer` de Discovery.
 - `KARMANCOSID_CLIENT_ID`: identificador público del cliente KNote en Karmancos ID.
@@ -31,9 +31,15 @@ Configura en `.env.local` para desarrollo y en las variables de entorno de Verce
 
 Registra en Karmancos ID la URL de retorno exacta y el origen web de cada entorno: `https://knote.karmancos.space/auth/callback` con `https://knote.karmancos.space` en producción; `http://localhost:5173/auth/callback` con `http://localhost:5173` durante desarrollo local. La cuenta conectada muestra su foto, nombre de usuario, nombre y apellidos dentro de **Mi espacio · Personal**. En la web, al iniciar sesión, KNote sincroniza páginas, tareas, preferencias y vistas con MongoDB Atlas. Los cambios se guardan primero en una cola local y se reintentan si se pierde la conexión. Al encontrar datos tanto en este dispositivo como en la cuenta, puedes fusionarlos o usar la nube; los datos locales se conservan. Todavía no se procesa el callback de backchannel logout.
 
-Configura también `KNOTE_MONGODB_URI`, `KNOTE_MONGODB_DB` y `BLOB_READ_WRITE_TOKEN`. Usa valores y servicios separados para desarrollo, Preview/staging y Production: una base de datos y un almacén Blob de pruebas para Preview, y recursos propios de producción para el entorno Production de Vercel. Registra el callback y el origen web de Karmancos ID que correspondan a cada entorno; no compartas las claves de sesión entre ellos. Crea un usuario de Atlas limitado a la base de KNote y guarda las credenciales solo como variables de servidor, nunca con el prefijo `VITE_`.
+## Despliegue en Pterodactyl
 
-Antes del lanzamiento, despliega primero en Preview y verifica cuentas aisladas, sincronización y carga de imágenes. Activa las copias de seguridad automáticas o recuperación a un punto en el tiempo que admita tu clúster de Atlas, restaura una copia en una base de pruebas y confirma que la aplicación puede leerla. Repite esta prueba antes de migraciones importantes y conserva un procedimiento para volver a la versión anterior. Vercel Blob se configura como almacenamiento privado; las subidas de hasta 12 MB se hacen directamente desde el navegador, y KNote registra su propiedad en MongoDB.
+Usa el Egg GitHub Auto Deploy • Bun 1.4.4 con el repositorio público, rama `main` y sin token. Crea `/home/container/.env` a partir de `.env.example` antes de iniciar. El archivo queda fuera de `app`. Configura una base de MongoDB con acceso desde la IP de salida del nodo, independiente de desarrollo. Conserva la clave de sesión para mantener los enlaces compartidos cifrados.
+
+- Compilar con `unset NODE_ENV && bun install --frozen-lockfile && bun --bun run build`.
+- Arrancar con `bash server/ptero.sh`. El Egg obtiene la rama al arrancar. El script consulta GitHub cada minuto y prepara los cambios en un directorio temporal antes de sustituir la aplicación. Para usar exclusivamente reinicios desde GitHub Actions cambia el inicio a `bun --env-file=/home/container/.env server/start.ts`.
+- Configura el proxy HTTPS hacia el puerto HTTP asignado, con límite de cuerpo de al menos 12 MiB. Comprueba `/healthz`, `/auth/session` y el acceso a la cuenta antes de cambiar el dominio.
+- Guarda las imágenes en `KNOTE_ASSET_DIR=/home/container/knote-data/images`. El servidor valida tipo, tamaño, origen y sesión. Los archivos se sirven por la API con comprobación de propietario o enlace compartido. Haz copias de esta carpeta y MongoDB conjuntamente. Las imágenes antiguas externas requieren migración antes del cambio de dominio.
+- Para revertir, publica un commit de reversión en main. El dominio anterior se mantiene sobre su última versión mientras se completa la migración. Los nuevos builds de producción de Vercel se omiten porque su disco no es persistente.
 
 ### Crear MongoDB Atlas desde Windows
 
@@ -45,7 +51,7 @@ atlas auth login
 atlas setup --clusterName knote-preview --skipSampleData
 ```
 
-El asistente añade la IP de tu equipo para probar localmente. Eso no autoriza automáticamente las funciones de Vercel. En Production, permite solo la salida de red fija de Vercel o configura una conexión privada; evita abrir Atlas a todas las IP si puedes.
+Autoriza la IP de salida del nodo en la lista de acceso de Atlas.
 
 En Atlas, crea un usuario de base de datos separado para la aplicación y asígnale solo `readWrite` sobre `knote`. Para obtener el proyecto y la cadena SRV:
 
@@ -69,7 +75,7 @@ for (const name of ['pages', 'user_state', 'conflicts', 'shares', 'assets']) {
 }
 ```
 
-KNote también crea estas colecciones e índices al conectarse por primera vez, así que el paso manual sirve para comprobar el acceso. En Vercel configura `KNOTE_MONGODB_URI` con la cadena SRV y el usuario de la aplicación, `KNOTE_MONGODB_DB=knote`, y `BLOB_READ_WRITE_TOKEN` como variables de servidor. No pegues contraseñas en comandos guardados en el historial ni en el repositorio. El clúster gratuito sirve para pruebas; el de Production debe tener un nivel que admita las copias y restauraciones requeridas.
+KNote también crea estas colecciones e índices al conectarse por primera vez.
 
 El inicio de sesión de escritorio no está habilitado. La aplicación de Windows conserva el resto de sus funciones locales.
 

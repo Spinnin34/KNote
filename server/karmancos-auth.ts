@@ -65,7 +65,7 @@ let cachedConfiguration: {
 } | undefined;
 
 function environment(): RuntimeEnvironment {
-  return process.env;
+  return process.env as RuntimeEnvironment;
 }
 
 function defaultRedirectUri(env: RuntimeEnvironment): string {

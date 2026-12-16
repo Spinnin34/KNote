@@ -1,6 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
-import { get, head } from '@vercel/blob';
-import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
+import { exists, imageLimit, loadImage, storeImage } from './asset-store.js';
 import { getDatabase } from './mongodb.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId } from './cloud-http.js';
 
@@ -9,10 +8,6 @@ type ShareDocument = {
   createdAt: number; updatedAt: number; revokedAt?: number;
 };
 type AssetDocument = { owner: string; assetId: string; pathname: string; contentType: string; size: number; createdAt: number };
-
-function privateToken(): string {
-  return process.env.BLOB_READ_WRITE_TOKEN?.trim() ?? '';
-}
 
 function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -136,10 +131,9 @@ export async function getPublicPage(_request: Request, token: string): Promise<R
 }
 
 async function streamPrivateAsset(request: Request, asset: AssetDocument, headersExtra?: HeadersInit): Promise<Response> {
-  if (!privateToken()) return cloudError('El almacenamiento de imágenes no está configurado.', 503);
   try {
-    const result = await get(asset.pathname, { access: 'private' });
-    if (!result || result.statusCode !== 200) return cloudError('Imagen no disponible.', 404);
+    const bytes = await loadImage(asset);
+    if (!bytes) return cloudError('Imagen no disponible.', 404);
     const headers = new Headers({
       'Content-Type': asset.contentType,
       'Content-Length': String(asset.size),
@@ -150,7 +144,7 @@ async function streamPrivateAsset(request: Request, asset: AssetDocument, header
     });
     new Headers(headersExtra).forEach((value, name) => headers.set(name, value));
     if (request.method === 'HEAD') return new Response(null, { status: 200, headers });
-    return new Response(result.stream, { status: 200, headers });
+    return new Response(new Uint8Array(bytes), { status: 200, headers });
   } catch {
     return cloudError('Imagen no disponible.', 404);
   }
@@ -201,96 +195,41 @@ export async function checkAssets(request: Request): Promise<Response> {
   const body = await readJson(request);
   if (isResponse(body)) return body;
   if (!isRecord(body) || !Array.isArray(body.ids) || body.ids.length > 500 || !body.ids.every(assetIdIsValid)) return cloudError('La lista de imágenes no es válida.', 400);
-  const assets = await (await getDatabase()).collection<AssetDocument>('assets').find({ owner: profile.subject, assetId: { $in: body.ids as string[] } }, { projection: { assetId: 1 } }).toArray();
-  return cloudResponse({ existing: assets.map((asset) => asset.assetId) });
+  const assets = await (await getDatabase()).collection<AssetDocument>('assets')
+    .find({ owner: profile.subject, assetId: { $in: body.ids as string[] } }).toArray();
+  const existing = await Promise.all(assets.map(async asset => await exists(asset) ? asset.assetId : null));
+  return cloudResponse({ existing: existing.filter(Boolean) });
 }
 
-export async function registerAsset(request: Request): Promise<Response> {
+export async function handleAssetUpload(request: Request): Promise<Response> {
   if (request.method !== 'POST') return cloudError('Método no permitido.', 405);
   const originError = requireSameOrigin(request);
   if (originError) return originError;
   const profile = authenticatedProfile(request);
   if (isResponse(profile)) return profile;
-  if (!privateToken()) return cloudError('El almacenamiento de imágenes no está configurado.', 503);
-  const body = await readJson(request);
-  if (isResponse(body)) return body;
-  if (!isRecord(body) || !assetIdIsValid(body.assetId) || typeof body.pathname !== 'string') return cloudError('La imagen no es válida.', 400);
-  if (!new RegExp(`^knote/${body.assetId}\\.(?:png|jpe?g|webp|gif)$`, 'i').test(body.pathname) || body.pathname.includes('..')) return cloudError('La ruta de imagen no está permitida.', 403);
-  try {
-    const metadata = await head(body.pathname);
-    if (metadata.size <= 0 || metadata.size > 12 * 1024 * 1024 || !/^image\/(?:png|jpeg|webp|gif)$/.test(metadata.contentType)) return cloudError('La imagen no cumple los límites permitidos.', 400);
-    const asset = await (await getDatabase()).collection<AssetDocument>('assets').findOne({ owner: profile.subject, assetId: body.assetId });
-    if (!asset || asset.pathname !== body.pathname) return cloudError('No puedes vincular una imagen que no hayas subido con esta cuenta.', 403);
-    const updated = await (await getDatabase()).collection<AssetDocument>('assets').updateOne(
-      { owner: profile.subject, assetId: body.assetId, pathname: body.pathname },
-      { $set: { contentType: metadata.contentType, size: metadata.size } },
-    );
-    if (!updated.matchedCount) return cloudError('La imagen cambió durante la verificación. Vuelve a intentarlo.', 409);
-    return cloudResponse({ registered: true });
-  } catch {
-    return cloudError('No se encontró la imagen subida. Vuelve a intentarlo.', 404);
+  const assetId = new URL(request.url).searchParams.get('id');
+  if (!assetIdIsValid(assetId) || !request.body) return cloudError('Imagen no válida.', 400);
+  const chunks: Buffer[] = [];
+  let size = 0;
+  const reader = request.body.getReader();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > imageLimit) {
+      await reader.cancel();
+      return cloudError('La imagen supera los 12 MB.', 413);
+    }
+    chunks.push(Buffer.from(value));
   }
-}
-
-export async function handleAssetUpload(request: Request): Promise<Response> {
-  if (request.method !== 'POST') return cloudError('Método no permitido.', 405);
-  if (!privateToken()) return cloudError('El almacenamiento de imágenes no está configurado.', 503);
-  let body: HandleUploadBody;
-  try { body = await request.json() as HandleUploadBody; }
-  catch { return cloudError('La petición no contiene JSON válido.', 400); }
-
-  let profile: ReturnType<typeof authenticatedProfile> | null = null;
-  if (body.type === 'blob.generate-client-token') {
-    const originError = requireSameOrigin(request);
-    if (originError) return originError;
-    profile = authenticatedProfile(request);
-    if (isResponse(profile)) return profile;
-  }
-  try {
-    const result = await handleUpload({
-      body,
-      request,
-      onBeforeGenerateToken: async (pathname, clientPayload, multipart) => {
-        if (!profile || isResponse(profile)) throw new Error('Inicia sesión para subir imágenes.');
-        let payload: unknown;
-        try { payload = clientPayload ? JSON.parse(clientPayload) as unknown : null; }
-        catch { throw new Error('La carga de imagen no es válida.'); }
-        if (!isRecord(payload) || !assetIdIsValid(payload.assetId)) throw new Error('La carga de imagen no es válida.');
-        const id = payload.assetId;
-        const foreignAsset = await (await getDatabase()).collection<AssetDocument>('assets').findOne({ assetId: id, owner: { $ne: profile.subject } });
-        if (foreignAsset) throw new Error('El identificador de imagen ya pertenece a otra cuenta.');
-        if (!new RegExp(`^knote/${id}\\.(?:png|jpe?g|webp|gif)$`, 'i').test(pathname)) throw new Error('La ruta de imagen no está permitida.');
-        return {
-          allowedContentTypes: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
-          maximumSizeInBytes: 12 * 1024 * 1024,
-          addRandomSuffix: false,
-          allowOverwrite: true,
-          tokenPayload: jsonBody({ owner: profile.subject, assetId: id }),
-          cacheControlMaxAge: 0,
-          ...(multipart ? {} : {}),
-        };
-      },
-      onUploadCompleted: async ({ blob, tokenPayload }) => {
-        let payload: unknown;
-        try { payload = tokenPayload ? JSON.parse(tokenPayload) as unknown : null; }
-        catch { throw new Error('La carga terminada no tiene una identidad válida.'); }
-        if (!isRecord(payload) || typeof payload.owner !== 'string' || !assetIdIsValid(payload.assetId)) throw new Error('La carga terminada no tiene una identidad válida.');
-        const expectedPrefix = `knote/${payload.assetId}.`;
-        if (!blob.pathname.startsWith(expectedPrefix) || !/^image\/(?:png|jpeg|webp|gif)$/.test(blob.contentType)) throw new Error('La imagen terminada no cumple los requisitos.');
-        const metadata = await head(blob.pathname);
-        if (metadata.size > 12 * 1024 * 1024) throw new Error('La imagen supera el límite de 12 MB.');
-        await (await getDatabase()).collection<AssetDocument>('assets').updateOne(
-          { owner: payload.owner, assetId: payload.assetId },
-          { $set: { pathname: blob.pathname, contentType: blob.contentType, size: metadata.size }, $setOnInsert: { owner: payload.owner, assetId: payload.assetId, createdAt: Date.now() } },
-          { upsert: true },
-        );
-      },
-    });
-    return new Response(JSON.stringify(result), { headers: jsonHeaders() });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'No se pudo preparar la imagen.';
-    return cloudError(message, 400);
-  }
+  const owner = profile.subject;
+  const assets = (await getDatabase()).collection<AssetDocument>('assets');
+  const metadata = await storeImage(owner, Buffer.concat(chunks), request.headers.get('content-type') ?? '');
+  if (!metadata) return cloudError('Se requiere una imagen PNG, JPEG, GIF o WebP.', 400);
+  await assets.updateOne({ owner, assetId }, {
+    $set: metadata, $setOnInsert: { owner, assetId, createdAt: Date.now() },
+  }, { upsert: true });
+  return cloudResponse({ registered: true });
 }
 
 export async function handleSharingRoute(request: Request, path: string): Promise<Response | null> {
@@ -304,7 +243,6 @@ export async function handleSharingRoute(request: Request, path: string): Promis
   if (parts[0] === 'api' && parts[1] === 'public' && parts.length === 5 && parts[3] === 'assets') return getPublicAsset(request, parts[2], parts[4]);
   if (path === '/api/assets/upload') return handleAssetUpload(request);
   if (path === '/api/assets/check') return checkAssets(request);
-  if (path === '/api/assets/register') return registerAsset(request);
   if (parts[0] === 'api' && parts[1] === 'assets' && parts.length === 3) return getPrivateAsset(request, parts[2]);
   return null;
 }
