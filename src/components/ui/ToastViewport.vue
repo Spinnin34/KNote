@@ -263,6 +263,18 @@ function handleFocusOut(event: FocusEvent): void {
   resume("focus");
 }
 
+/** A leaving notice stays where it was while the others slide into its place. */
+function holdPlace(element: Element): void {
+  const toast = element as HTMLElement;
+  const viewport = toast.parentElement;
+  if (!viewport) return;
+  const { offsetTop, offsetHeight, offsetWidth } = toast;
+  const edge = props.position.startsWith("bottom")
+    ? { bottom: `${viewport.clientHeight - offsetTop - offsetHeight}px` }
+    : { top: `${offsetTop}px` };
+  Object.assign(toast.style, { position: "absolute", width: `${offsetWidth}px`, ...edge });
+}
+
 function resolveContext(): void {
   const boundary = anchor.value?.parentElement;
   resolvedPalette.value = boundary
@@ -321,13 +333,14 @@ onBeforeUnmount(() => {
         :data-position="props.position"
         :aria-label="props.label"
         :class="viewportClasses"
-        enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+        enter-active-class="transition-[opacity,transform,translate] duration-400 ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none"
         :enter-from-class="currentTransitionClasses.enterFrom"
         enter-to-class="translate-y-0 opacity-100"
-        leave-active-class="transition-[opacity,transform] duration-150 ease-in motion-reduce:transition-none"
+        leave-active-class="transition-[opacity,transform,translate] duration-200 ease-in motion-reduce:transition-none"
         leave-from-class="translate-y-0 opacity-100"
         :leave-to-class="currentTransitionClasses.leaveTo"
-        move-class="transition-transform duration-200 motion-reduce:transition-none"
+        move-class="transition-transform duration-400 ease-[cubic-bezier(.32,.72,0,1)] motion-reduce:transition-none"
+        @before-leave="holdPlace"
         @mouseenter="handlePointerEnter"
         @mouseleave="handlePointerLeave"
         @focusin="handleFocusIn"

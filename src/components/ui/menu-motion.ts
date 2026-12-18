@@ -150,22 +150,32 @@ function runMorph(trigger: HTMLElement, surface: HTMLElement, opening: boolean, 
   if (!button.width || !full.width) { done(); return; }
   surface.style.setProperty("--menu-content-width", `${surface.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight)}px`);
   surface.setAttribute("data-morphing", opening ? "open" : "close");
+  const seeThrough = { borderColor: "transparent", backgroundColor: getComputedStyle(trigger).backgroundColor };
   const small: Keyframe = {
+    ...seeThrough,
     width: `${button.width}px`, height: `${button.height}px`, borderRadius: getComputedStyle(trigger).borderRadius,
     transform: `translate(${button.left - full.left}px, ${button.top - full.top}px)`, boxShadow: "0 0 0 transparent",
   };
   const big: Keyframe = {
     width: `${full.width}px`, height: `${full.height}px`, borderRadius: padding.borderRadius, transform: "translate(0px, 0px)",
   };
-  const duration = opening ? 360 : 220;
-  const animation = surface.animate(opening ? [small, big] : [big, small], {
-    duration, easing: opening ? "cubic-bezier(.3, 1.22, .36, 1)" : "cubic-bezier(.4, 0, .2, 1)", fill: opening ? "none" : "forwards",
-  });
+  // Quick to answer, long to settle, and never past its final size.
+  const duration = opening ? 460 : 300;
+  const easing = opening ? "cubic-bezier(.32, .72, 0, 1)" : "cubic-bezier(.4, 0, .1, 1)";
+  const animation = surface.animate(opening ? [small, big] : [big, small], { duration, easing, fill: opening ? "none" : "forwards" });
   const rows = Array.from(surface.children).filter((child): child is HTMLElement => child instanceof HTMLElement && !child.classList.contains("menu-origin"));
-  rows.forEach((row, index) => row.animate(
+  rows.forEach((row, index) => {
+    // The highlight is already placed with its own transform, so it only fades.
+    const shift = row.classList.contains("menu-glide") ? {} : { transform: `translateY(${surface.dataset.unified === "up" ? 8 : -8}px)` };
+    row.animate(
+      opening ? [{ opacity: 0, ...shift, offset: 0 }] : [{ opacity: 0, offset: 1 }],
+      { duration: opening ? 320 : 130, delay: opening ? 70 + Math.min(index, 8) * 22 : 0, easing: "cubic-bezier(.22, .8, .3, 1)", fill: opening ? "backwards" : "forwards" },
+    );
+  });
+  surface.querySelector(".menu-origin-title")?.animate(
     opening ? [{ opacity: 0, offset: 0 }] : [{ opacity: 0, offset: 1 }],
-    { duration: opening ? 190 : 90, delay: opening ? 60 + Math.min(index, 9) * 16 : 0, easing: "ease-out", fill: opening ? "backwards" : "forwards" },
-  ));
+    { duration: opening ? 260 : 120, delay: opening ? 120 : 0, easing: "ease-out", fill: opening ? "backwards" : "forwards" },
+  );
   surface.style.pointerEvents = "none";
   if (opening) window.setTimeout(() => { if (surface.dataset.morphing !== "close") surface.style.pointerEvents = ""; }, 180);
   // A timer, not the animation's own promise: a page that is not painting would never settle it.

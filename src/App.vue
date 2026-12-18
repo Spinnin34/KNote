@@ -378,9 +378,12 @@ const commandGroups = computed(() => [
   ] },
 ]);
 
-function notify(title: string, description: string, color: ToastItem['color'] = 'success', action?: { label: string; run: () => void }): void {
+function notify(title: string, description: string, color: ToastItem['color'] = 'success', action?: { label: string; run: () => void }, topic = ''): void {
   toastCounter += 1;
-  const id = 'toast-' + toastCounter;
+  // A newer notice about the same topic takes the place of the previous one instead of piling up.
+  const prefix = 'toast-' + (topic ? topic + '-' : '');
+  const id = prefix + toastCounter;
+  if (topic) toasts.value = toasts.value.filter((toast) => !toast.id.startsWith(prefix));
   if (action) toastActions.set(id, action.run);
   toasts.value = [...toasts.value, {
     id, title, description, color, variant: 'surface', duration: action ? 7000 : 3200, dismissible: true,
@@ -625,7 +628,7 @@ function captureQuickNote(): void {
 function toggleFavorite(page: WorkspacePage): void {
   page.favorite = !page.favorite;
   touchPage(page);
-  notify(page.favorite ? 'Añadido a favoritos' : 'Quitado de favoritos', page.title);
+  notify(page.favorite ? 'Añadido a favoritos' : 'Quitado de favoritos', page.title || 'Sin título', 'success', undefined, 'favorite');
 }
 /** Every page type can be deleted. Nothing is lost for good until the undo toast disappears. */
 function deletePage(page: WorkspacePage): void {
@@ -1546,7 +1549,7 @@ onBeforeUnmount(() => {
         :items="sidebarPageMenuItems"
         @select="onSidebarPageMenu"
       />
-      <ToastViewport v-model="toasts" position="bottom-end" label="Avisos de KNote" @dismiss="removeToast" @action="runToastAction" />
+      <ToastViewport v-model="toasts" position="bottom-end" :limit="3" label="Avisos de KNote" @dismiss="removeToast" @action="runToastAction" />
     </div>
     </div>
   </template>

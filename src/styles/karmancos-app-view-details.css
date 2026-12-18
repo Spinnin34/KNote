@@ -352,9 +352,8 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-tag-list li > div { display: flex; gap: .3rem; }
 .knote-database-tools > [data-balsa="select"] { flex: 0 0 auto; width: auto; }
 .knote-database-tools #database-status-filter.knote-database-filter {
-  width: max-content; min-width: auto; min-height: 2rem; padding: .3rem 1.5rem .3rem .55rem !important; border-radius: .5rem !important;
+  width: max-content; min-width: auto; min-height: 2rem; padding: .3rem .6rem !important; border-radius: .5rem !important;
 }
-.knote-database-tools #database-status-filter + [data-balsa="select-popover"] + [data-balsa="icon"] { display: block !important; right: .42rem; width: .75rem; }
 .knote-database-tools .knote-database-select-value { overflow: visible; gap: .36rem; }
 .knote-subtask-tick { position: relative; flex: 0 0 auto; padding: .2rem; cursor: pointer; }
 .knote-subtask-tick > span:first-child { margin: 0; }

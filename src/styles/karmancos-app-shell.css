@@ -282,7 +282,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 .knote-topbar-left, .knote-topbar-actions { display: flex; min-width: 0; align-items: center; gap: .55rem; }
 .knote-topbar-actions { gap: .35rem; }
-.knote-is-favorite { color: var(--balsa-role-accent) !important; }
+.knote-is-favorite { color: var(--balsa-role-foreground) !important; }
+.knote-topbar-actions .lucide-star { fill: transparent; transition: fill 200ms ease; }
+.knote-topbar-actions .knote-is-favorite .lucide-star { fill: currentColor; }
 .knote-mobile-nav { display: none !important; }
 
 .knote-canvas {
@@ -891,3 +893,18 @@ button[role="tab"].bg-balsa-selected { color: var(--balsa-role-background); }
 }
 .knote-drawer-header { margin: -.25rem 0 .75rem; }
 .knote-drawer-header .knote-sidebar-header { padding: 0 0 .5rem; }
+
+/* Notices: near-black, neutral outline, and colour only in the icon. */
+[data-balsa="toast-viewport"] { max-width: 21rem; gap: .5rem; overflow: visible; }
+[data-balsa="toast"][data-variant="surface"] {
+  padding: .75rem .85rem; border-color: color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent); border-radius: .75rem;
+  background: color-mix(in oklab, var(--balsa-role-background) 55%, black);
+  box-shadow: 0 16px 40px -12px rgb(0 0 0 / .7), 0 2px 6px rgb(0 0 0 / .4);
+}
+[data-balsa="toast"][data-variant="surface"] > div:first-child { gap: .65rem; }
+[data-balsa="toast"][data-variant="surface"] > div:first-child > svg { width: 1rem; height: 1rem; margin-top: .08rem; }
+[data-balsa="toast"][data-variant="surface"] h3 { font-size: .8rem; font-weight: 560; line-height: 1.15rem; }
+[data-balsa="toast"][data-variant="surface"] p { margin-top: .1rem; font-size: .74rem; line-height: 1.1rem; overflow-wrap: anywhere; }
+[data-balsa="toast"][data-variant="surface"] > [data-balsa-toast-close] { top: .5rem; right: .5rem; width: 1.6rem; height: 1.6rem; border-radius: .45rem; }
+[data-balsa="toast"][data-variant="surface"] > [data-balsa-toast-close] svg { width: .85rem; height: .85rem; }
+@media (pointer: coarse) { [data-balsa="toast"][data-variant="surface"] > [data-balsa-toast-close] { width: 2.25rem; height: 2.25rem; top: .25rem; right: .25rem; } }
