@@ -200,16 +200,7 @@ const sortedPages = computed(() => [...pages.value].sort((left, right) => right.
 // Navigation keeps creation order (or the order chosen by dragging) instead of jumping on every edit.
 const orderedPages = computed(() => [...pages.value].sort(compareByPageOrder));
 const agendaPage = computed(() => sortedPages.value.find((page) => page.type === 'calendar') ?? null);
-const recentPages = computed(() => {
-  const seenTitles = new Set<string>();
-  return sortedPages.value.filter((page) => {
-    if (page.type === 'folder') return false;
-    const title = page.title.trim().toLocaleLowerCase('es');
-    if (seenTitles.has(title)) return false;
-    seenTitles.add(title);
-    return true;
-  }).slice(0, 7);
-});
+const recentPages = computed(() => sortedPages.value.filter((page) => page.type !== 'folder').slice(0, 7));
 const recentFolder = computed(() => {
   for (const page of recentPages.value) {
     const folder = pages.value.find((candidate) => candidate.id === page.parentId && candidate.type === 'folder');
@@ -374,6 +365,8 @@ const commandGroups = computed(() => [
     { id: 'new:code', label: 'Nuevo editor Python', keywords: ['código', 'python', 'script', 'programar'], icon: Code2 },
     { id: 'new:board', label: 'Nuevo tablero', keywords: ['kanban', 'proyecto'], icon: LayoutDashboard },
     { id: 'new:database', label: 'Nueva tabla', keywords: ['base de datos', 'lista'], icon: Table2 },
+    { id: 'new:tasks', label: 'Nueva lista de tareas', keywords: ['pasos', 'objetivos'], icon: ListTodo },
+    { id: 'new:folder', label: 'Nueva carpeta', keywords: ['organizar', 'agrupar'], icon: Folder },
     { id: 'new:calendar', label: 'Nuevo calendario', keywords: ['agenda', 'fecha'], icon: CalendarDays },
   ] },
 ]);
@@ -501,6 +494,21 @@ function updatePythonCode(pageId: string, code: string): void {
   page.content = code;
   touchPage(page);
 }
+watch(() => activePage.value?.title, (title) => {
+  if (!isPublicRoute) document.title = (title?.trim() || (activePage.value ? 'Sin título' : 'Mi espacio')) + ' · KNote';
+}, { immediate: true });
+
+watch(selectedId, () => {
+  window.scrollTo({ top: 0, behavior: 'instant' });
+}, { flush: 'post' });
+
+function finishTitle(event: KeyboardEvent): void {
+  if (event.isComposing) return;
+  event.preventDefault();
+  if (activePage.value?.type === 'doc') documentEditor.value?.focusEnd();
+  else (event.target as HTMLElement).blur();
+}
+
 function syncPageFromHistory(): void { setActive(pageIdFromHash(), false); }
 function flushWhenHidden(): void {
   if (document.visibilityState === 'hidden') flushPendingChanges();
@@ -623,7 +631,8 @@ function captureQuickNote(): void {
   pages.value.unshift(page);
   quickCapture.value = '';
   persist();
-  notify('Idea guardada', personalFolder ? `Se añadió a ${personalFolder.title} y quedó lista para seguir editando.` : 'Se añadió a tu espacio y quedó lista para seguir editando.');
+  notify('Idea guardada', personalFolder ? 'Se añadió a ' + personalFolder.title + '.' : 'Se añadió a tu espacio.',
+    'success', { label: 'Abrir', run: () => setActive(page.id) });
 }
 function toggleFavorite(page: WorkspacePage): void {
   page.favorite = !page.favorite;
@@ -689,7 +698,7 @@ function focusPageTitle(page: WorkspacePage): void {
   setActive(page.id);
   void nextTick(() => {
     const input = document.getElementById('title-' + page.id);
-    if (input instanceof HTMLInputElement) { input.focus(); input.select(); }
+    if (input instanceof HTMLInputElement || input instanceof HTMLTextAreaElement) { input.focus(); input.select(); }
   });
 }
 async function copyPageLink(page: WorkspacePage | null = activePage.value): Promise<void> {
@@ -922,7 +931,11 @@ function onGlobalKeydown(event: KeyboardEvent): void {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') { event.preventDefault(); openCreatePage(); }
   if ((event.metaKey || event.ctrlKey) && (event.key === '\\' || event.code === 'Backslash')) { event.preventDefault(); toggleSidebarMode(); }
   if (event.key === 'Escape') {
-    if (entryInspectorOpen.value && !event.defaultPrevented && !document.querySelector('dialog[open], [popover]:popover-open, [role="listbox"], [role="menu"]') && !deleteEntryModalOpen.value && !commandOpen.value) closeEntryDetails();
+    const overlayVisible = Array.from(document.querySelectorAll('dialog[open], [popover]:popover-open, [role="listbox"], [role="menu"]'))
+      .some((element) => element.getClientRects().length > 0);
+    if (entryInspectorOpen.value && !event.defaultPrevented && !overlayVisible && !deleteEntryModalOpen.value && !commandOpen.value) {
+      closeEntryDetails();
+    }
     mobileSidebarOpen.value = false;
     if (sidebarMode.value !== 'fixed') sidebarCollapsed.value = true;
     preferencesOpen.value = false;
@@ -1233,7 +1246,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
+      <main :key="selectedId" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
         <HomeDashboard
           v-if="!activePage"
           v-model:quick-capture="quickCapture"
@@ -1274,7 +1287,7 @@ onBeforeUnmount(() => {
               <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="pageAppearance(pages, activePage).iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
             </div>
             <Badge variant="outline" color="secondary" size="sm">CARPETA</Badge>
-            <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Nombre de la carpeta" placeholder="Nueva carpeta" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
+            <Textarea :id="'title-' + activePage.id" v-model="activePage.title" label="Nombre de la carpeta" placeholder="Nueva carpeta" :rows="1" auto-expand resizable="none" @keydown.enter="finishTitle" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
             <p>{{ pageChildren(activePage.id).length === 1 ? '1 página' : pageChildren(activePage.id).length + ' páginas' }} dentro de esta carpeta</p>
           </header>
           <section class="knote-section knote-folder-contents">
@@ -1319,7 +1332,7 @@ onBeforeUnmount(() => {
               <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="pageAppearance(pages, activePage).iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
             </div>
             <Badge v-if="activePage.type !== 'doc'" variant="outline" color="secondary" size="sm">{{ pageTypeLabel(activePage.type).toUpperCase() }}</Badge>
-            <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Título de la página" placeholder="Sin título" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
+            <Textarea :id="'title-' + activePage.id" v-model="activePage.title" label="Título de la página" placeholder="Sin título" :rows="1" auto-expand resizable="none" @keydown.enter="finishTitle" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
           </header>
 
           <template v-if="activePage.type === 'doc'">

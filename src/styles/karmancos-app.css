@@ -4,3 +4,13 @@
 @import "./karmancos-app-editor-tools.css";
 @import "./karmancos-app-view-details.css";
 @import "./karmancos-app-code.css";
+
+/* More specific component transitions otherwise override the universal motion rule. */
+@media (prefers-reduced-motion: reduce) {
+  .knote-shell .knote-sidebar,
+  .knote-shell .knote-glass-surface,
+  .knote-shell .knote-quick-capture,
+  .knote-shell .knote-focus-card,
+  .knote-shell .knote-icon-trigger,
+  .knote-create-tabs [role="tab"] { transition: none !important; }
+}

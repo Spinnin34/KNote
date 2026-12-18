@@ -127,7 +127,7 @@ function submitPage(close?: () => void): void {
         <template #folder>Una rama para agrupar páginas y proyectos.</template>
       </Tabs>
       <div class="knote-create-location">
-        <Select id="new-page-location" :model-value="locationValue" label="Ubicación" hint="La página se creará dentro de esta carpeta." :options="locationOptions" size="md" variant="surface" @update:model-value="(value) => locationValue = String(value)" />
+        <Select id="new-page-location" :model-value="locationValue" label="Ubicación" :hint="locationValue ? 'La página se creará dentro de esta carpeta.' : 'Se guardará en Privado, fuera de las carpetas.'" :options="locationOptions" size="md" variant="surface" @update:model-value="(value) => locationValue = String(value)" />
       </div>
     </div>
     <template #footer="{ close }">

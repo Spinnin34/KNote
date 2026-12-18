@@ -66,6 +66,28 @@ describe('HomeDashboard', () => {
     expect(wrapper.emitted('select-page')).toEqual([['folder-work'], ['project-new']]);
   });
 
+  it('keeps quick capture available when the workspace is empty', async () => {
+    const wrapper = mountDashboard();
+    await wrapper.setProps({ todayTasks: [], recentPages: [], focusProject: null, recentFolder: null });
+    expect(wrapper.text()).toContain('No tienes tareas para hoy');
+    expect(wrapper.text()).toContain('crea tu primera página');
+    await wrapper.get('.knote-home-heading button').trigger('click');
+    expect(wrapper.emitted('create-page')).toHaveLength(1);
+    expect(wrapper.find('#quick-capture').exists()).toBe(true);
+  });
+
+  it('only captures nonempty ideas on a deliberate Enter', async () => {
+    const wrapper = mountDashboard();
+    const input = wrapper.get('#quick-capture');
+    await input.trigger('keydown', { key: 'Enter' });
+    await wrapper.setProps({ quickCapture: 'Revisar el borrador' });
+    await input.trigger('keydown', { key: 'Enter', isComposing: true });
+    await input.trigger('keydown', { key: 'Enter', repeat: true });
+    expect(wrapper.emitted('capture-quick-note')).toBeUndefined();
+    await input.trigger('keydown', { key: 'Enter' });
+    expect(wrapper.emitted('capture-quick-note')).toHaveLength(1);
+  });
+
   it('emits a task update without mutating a prop', async () => {
     const wrapper = mountDashboard();
 

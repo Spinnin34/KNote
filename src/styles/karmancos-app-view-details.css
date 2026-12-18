@@ -7,7 +7,7 @@
 }
 .knote-canvas--board .knote-document-heading .knote-page-glyph { grid-column: 1; grid-row: 1; }
 .knote-canvas--board .knote-document-heading > [data-balsa="badge"] { display: none; }
-.knote-canvas--board .knote-document-heading > [data-balsa="input"] { grid-column: 2; grid-row: 1; min-width: 0; }
+.knote-canvas--board .knote-document-heading > [data-balsa="textarea"] { grid-column: 2; grid-row: 1; min-width: 0; }
 .knote-canvas--board .knote-document-heading .knote-title-field { margin: 0; }
 .knote-canvas--board .knote-page-summary-editor { margin-bottom: .35rem; }
 .knote-canvas--board .knote-page-summary-editor .knote-block-editor { min-height: 2.2rem; padding-block: .2rem; }
@@ -16,7 +16,9 @@
 
 @media (max-width: 980px) {
   .knote-canvas--board .knote-document-heading { grid-template-columns: 3.2rem minmax(0, 1fr); }
-  .knote-canvas--board .knote-page-icon-picker > button { width: 3.2rem; height: 3.2rem; min-height: 3.2rem; }
+  .knote-canvas--board .knote-page-glyph-controls { min-height: 3.2rem; }
+  .knote-canvas--board button[id^="page-icon-"][id$="-trigger"] { width: 3.2rem; height: 3.2rem; min-height: 3.2rem; }
+  .knote-canvas--board button[id^="page-icon-"][id$="-trigger"] svg { width: 2.45rem; height: 2.45rem; }
   .knote-database-toolbar { flex-wrap: wrap; }
 }
 
@@ -189,7 +191,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 }
 .knote-canvas--writing .knote-document-heading { margin-block: 0 1.35rem; }
 .knote-canvas--writing .knote-page-glyph-controls { min-height: 3.4rem; }
-.knote-canvas--writing input.knote-title-field {
+.knote-canvas--writing .knote-title-field {
   margin-block: .35rem 0;
   padding: .15rem 0;
   font-size: clamp(2rem, 5vw, 3.5rem);

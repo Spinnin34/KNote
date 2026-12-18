@@ -13,35 +13,68 @@ body { overflow-x: hidden; }
 /* The panel clips the ring, and the caret already marks the only field in the palette. */
 [data-balsa="command-list"] input:focus-visible { outline: none !important; }
 .knote-canvas { padding: 1.75rem 1.25rem 2.1rem; }
-.knote-home-heading { margin-bottom: .2rem; }
-.knote-home-heading .knote-page-glyph { min-height: 1.45rem; }
-.knote-home-heading h1 { margin: .5rem 0 .15rem; font-size: clamp(1.65rem, 2.8vw, 2rem); }
-.knote-home-heading > p { margin-top: .2rem; font-size: .78rem; }
-.knote-home-dashboard { display: flex; flex-direction: column; gap: .7rem; }
-.knote-home-welcome, .knote-home-welcome .knote-section-heading { margin: 0; }
-.knote-home-welcome .knote-overline { margin-bottom: .12rem; }
-.knote-home-welcome h2 { font-size: 1.05rem; }
-.knote-stats-card { margin: 0; padding: .5rem .85rem !important; }
-.knote-stat-line { min-height: 2.05rem; gap: .9rem; }
-.knote-stat-line strong { font-size: 1rem; }
-.knote-stat-line span { font-size: .7rem; }
-.knote-dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(17rem, .92fr); align-items: start; gap: .85rem; }
-.knote-dashboard-primary, .knote-dashboard-secondary { display: flex; min-width: 0; flex-direction: column; gap: .62rem; }
-.knote-dashboard-grid .knote-section { margin: 0; }
-.knote-dashboard-grid .knote-section-heading { margin-bottom: .35rem; }
-.knote-dashboard-grid .knote-section-heading h2 { font-size: 1rem; }
-.knote-dashboard-grid .knote-overline { margin-bottom: .15rem; font-size: .56rem; }
-.knote-dashboard-grid .knote-list-card { padding: .2rem .7rem !important; }
-.knote-dashboard-grid .knote-today-list > li { min-height: 2.2rem; gap: .45rem; }
-.knote-dashboard-grid .knote-today-list [data-balsa="checkbox"] label { font-size: .73rem; }
-.knote-dashboard-grid .knote-recent-list > li { min-height: 2.05rem; gap: .42rem; }
-.knote-dashboard-grid .knote-recent-list [data-balsa="badge"] { font-size: .59rem; }
-.knote-dashboard-grid .knote-recent-time { font-size: .62rem; }
-.knote-dashboard-grid .knote-focus-section { margin: 0; }
-.knote-dashboard-grid .knote-focus-card { padding: .78rem !important; }
+
 .knote-project-progress { margin: .58rem 0 .48rem; }
-.knote-quick-capture { margin: 0; padding: .25rem .55rem; }
-.knote-quick-capture input { min-height: 1.9rem !important; }
+
+textarea.knote-title-field {
+  display: block;
+  overflow-wrap: anywhere;
+  field-sizing: content;
+  min-height: 1.15em !important;
+}
+@supports (field-sizing: content) {
+  textarea.knote-title-field { height: auto !important; }
+}
+@media (max-width: 680px) {
+  textarea.knote-title-field { font-size: 1.75rem !important; }
+}
+
+.knote-home-dashboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 65rem; margin: 0 auto; }
+.knote-home-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.knote-home-heading p { margin: 0 0 .35rem; font-size: .9rem; color: var(--balsa-role-secondary); }
+.knote-home-heading p::first-letter { text-transform: uppercase; }
+.knote-home-heading h1 { margin: 0; font-size: clamp(1.85rem, 3.2vw, 2.85rem); line-height: 1.12; font-weight: 680; letter-spacing: -.045em; }
+.knote-home-dashboard .knote-quick-capture { margin: .4rem 0 0; padding: .5rem .85rem; }
+.knote-quick-capture input { min-height: 2.5rem !important; font-size: 1rem; }
+.knote-home-dashboard .knote-quick-capture:focus-within { border-color: var(--balsa-role-accent) !important; }
+.knote-stat-line { flex-wrap: wrap; gap: .8rem; }
+.knote-stat-line strong { font-variant-numeric: tabular-nums; }
+.knote-stat-line span { font-size: .84rem; }
+.knote-dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.75rem; margin-top: .75rem; }
+.knote-dashboard-secondary { display: grid; align-content: start; gap: 1.5rem; }
+.knote-dashboard-grid .knote-section { margin: 0; min-width: 0; }
+.knote-dashboard-grid .knote-section-heading { margin-bottom: .65rem; min-height: 2rem; }
+.knote-dashboard-grid h2 { font-size: 1.15rem; flex-shrink: 0; }
+.knote-dashboard-grid a { min-width: 0; color: var(--balsa-role-foreground); }
+.knote-dashboard-grid .knote-page-link { background: transparent; text-decoration: none; min-height: 2.5rem; }
+.knote-dashboard-grid .knote-page-link:hover { background: var(--balsa-role-muted); }
+.knote-page-link svg { flex-shrink: 0; }
+.knote-page-link span, .knote-focus-topline strong, .knote-section-heading a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.knote-dashboard-grid .knote-recent-list li { min-height: 3rem; gap: .5rem; }
+.knote-recent-time { min-width: 4.7rem; text-align: end; }
+.knote-today-list li[data-done="true"] label { color: var(--balsa-role-secondary); text-decoration: line-through; }
+.knote-home-empty { padding-block: .8rem; margin: 0; color: var(--balsa-role-secondary); font-size: .9rem; }
+@media (max-width: 850px) {
+  .knote-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+  .knote-dashboard-secondary { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  .knote-home-heading { align-items: end; }
+  .knote-home-heading h1 { font-size: clamp(1.45rem, 7.6vw, 1.85rem); }
+  .knote-home-heading p { font-size: .75rem; }
+  .knote-stat-line { gap: .55rem; }
+  .knote-stat-line span { font-size: .75rem; }
+  .knote-dashboard-grid .knote-recent-list [data-balsa="badge"] { display: none; }
+  .knote-dashboard-grid .knote-list-card { padding: .3rem .6rem !important; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .knote-canvas { animation: knote-page-in 170ms var(--balsa-motion-easing); }
+  .knote-entry-inspector { animation: knote-panel-in 190ms var(--balsa-motion-easing); }
+  .knote-today-list label { transition: color 140ms ease; }
+}
+@keyframes knote-page-in { from { opacity: .6; transform: translateY(4px); } }
+@keyframes knote-panel-in { from { opacity: .5; transform: translateX(10px); } }
+
 .knote-sidebar-header { padding: .25rem .5rem .35rem; }
 .knote-sidebar > footer { padding: .45rem .6rem !important; }
 .knote-workspace-heading--footer { min-height: 2.75rem; margin: 0; padding: .25rem .2rem; border-top: 1px solid var(--balsa-role-border); }
@@ -168,20 +201,15 @@ button[id^="page-icon-"][id$="-trigger"]:hover { transform: scale(1.06); backgro
 [data-balsa="menu-list"] [role="menuitem"], [data-balsa="menu-list"] [role="menuitemradio"], [data-balsa="menu-list"] [role="menuitemcheckbox"] { min-height: 2.1rem; border-radius: .5rem; }
 [data-balsa="menu-list"] [role^="menuitem"] { background: transparent !important; color: var(--balsa-role-foreground) !important; box-shadow: none !important; }
 [data-balsa="menu-list"] [role^="menuitem"]:hover, [data-balsa="menu-list"] [role^="menuitem"]:focus, [data-balsa="menu-list"] [role^="menuitem"][aria-expanded="true"] { outline: none !important; background: color-mix(in oklab, var(--balsa-role-foreground) 10%, var(--balsa-role-surface)) !important; color: var(--balsa-role-foreground) !important; box-shadow: none !important; }
-.knote-sidebar { transition-duration: 105ms !important; }
 .knote-glass-surface, .knote-focus-card, .knote-quick-capture { transition: border-color 100ms ease, background-color 100ms ease !important; backdrop-filter: blur(min(10px, var(--knote-glass-blur))) saturate(125%); box-shadow: 0 8px 24px color-mix(in oklab, var(--balsa-role-background) 28%, transparent) !important; }
 .knote-glass-surface:hover, .knote-focus-card:hover, .knote-quick-capture:focus-within { box-shadow: 0 9px 26px color-mix(in oklab, var(--balsa-role-background) 32%, transparent) !important; }
 .knote-page-icon-picker > button, .knote-icon-trigger { transition-duration: 90ms !important; }
 @media (max-width: 850px) {
-  .knote-dashboard-grid { grid-template-columns: 1fr; }
-  .knote-dashboard-secondary { display: grid; grid-template-columns: 1fr; }
   .knote-page-banner { min-height: 7rem; }
 }
 @media (max-width: 680px) {
   .knote-preview-column[data-before] { margin-top: 0; }
   .knote-canvas { padding: 1.35rem .85rem 2rem; }
-  .knote-home-dashboard { gap: .55rem; }
-  .knote-dashboard-grid { gap: .55rem; }
   .knote-block-editor { min-height: 7rem; }
   .knote-page-banner-actions { align-items: flex-end; flex-direction: column; }
 }
@@ -193,29 +221,6 @@ button[id^="page-icon-"][id$="-trigger"]:hover { transform: scale(1.06); backgro
 .knote-canvas--board .knote-page-heading h1 { margin-top: .4rem; }
 .knote-canvas--board .knote-page-heading > p { margin-top: .2rem; line-height: 1.45; }
 .knote-canvas--calendar { width: min(100%, 72rem); }
-.knote-home-heading .knote-page-glyph { min-height: 2.5rem; }
-.knote-home-heading .knote-page-glyph svg { width: 2.1rem; height: 2.1rem; }
-.knote-home-heading { margin-bottom: 1.4rem; }
-.knote-home-heading h1 { margin: .65rem 0 .35rem; font-size: clamp(2.25rem, 4vw, 3.15rem); }
-.knote-home-heading > p { font-size: .92rem; }
-.knote-home-welcome h2 { font-size: 1.35rem; }
-.knote-stats-card { padding: .78rem 1.15rem !important; }
-.knote-stat-line { min-height: 2.7rem; gap: 1.2rem; }
-.knote-stat-line strong { font-size: 1.22rem; }
-.knote-stat-line span { font-size: .82rem; }
-.knote-home-dashboard { gap: 1rem; }
-.knote-dashboard-grid { gap: 1.4rem; }
-.knote-dashboard-primary, .knote-dashboard-secondary { gap: 1.4rem; }
-.knote-dashboard-grid .knote-section-heading h2 { font-size: 1.18rem; }
-.knote-dashboard-grid .knote-overline { font-size: .63rem; }
-.knote-dashboard-grid .knote-today-list [data-balsa="checkbox"] label { font-size: .88rem; }
-.knote-dashboard-grid .knote-today-list > li { min-height: 2.7rem; }
-.knote-dashboard-grid .knote-recent-list > li { min-height: 2.55rem; }
-.knote-dashboard-grid .knote-recent-list [data-balsa="badge"], .knote-dashboard-grid .knote-recent-time { font-size: .7rem; }
-.knote-dashboard-grid .knote-focus-card { padding: 1rem !important; }
-.knote-dashboard-grid .knote-focus-topline strong { font-size: .92rem; }
-.knote-quick-capture { min-height: 3.35rem; padding: .45rem .7rem; }
-.knote-quick-capture input { min-height: 2.35rem !important; font-size: .88rem; }
 
 .knote-sidebar > footer { border-top: 0 !important; }
 .knote-workspace-heading--footer { border: 0 !important; }
@@ -291,9 +296,7 @@ button[id^="page-icon-"][id$="-trigger"] svg { width: 3.15rem; height: 3.15rem; 
 }
 @media (max-width: 680px) {
   .knote-canvas--home, .knote-canvas--board, .knote-canvas--calendar { width: 100%; }
-  .knote-home-heading h1 { font-size: 2.25rem; }
-  .knote-dashboard-grid { grid-template-columns: 1fr; }
-  .knote-dashboard-secondary { display: flex; }
+
   .knote-board { grid-template-columns: repeat(3, minmax(15rem, 1fr)); }
   .knote-calendar-view { grid-template-columns: 1fr; }
   .knote-entry-detail-properties { grid-template-columns: 1fr; }
