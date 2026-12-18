@@ -9,10 +9,17 @@ export function embedderPolicyFor(userAgent: string | null | undefined): Embedde
   return webKit ? 'require-corp' : 'credentialless';
 }
 
-export function crossOriginIsolationHeaders(userAgent: string | null | undefined): Record<string, string> {
-  return {
+// Only the HTML document chooses its policy by browser. Workers and other files always use
+// `require-corp`: every browser accepts it for a worker, and CDNs such as Cloudflare cache
+// scripts without honouring `Vary: User-Agent`, so a per-browser value could reach the wrong one.
+export function crossOriginIsolationHeaders(
+  userAgent: string | null | undefined,
+  { document = true }: { document?: boolean } = {},
+): Record<string, string> {
+  const headers: Record<string, string> = {
     'Cross-Origin-Opener-Policy': 'same-origin',
-    'Cross-Origin-Embedder-Policy': embedderPolicyFor(userAgent),
-    Vary: 'User-Agent',
+    'Cross-Origin-Embedder-Policy': document ? embedderPolicyFor(userAgent) : 'require-corp',
   };
+  if (document) headers.Vary = 'User-Agent';
+  return headers;
 }

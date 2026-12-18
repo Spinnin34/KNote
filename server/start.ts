@@ -45,7 +45,8 @@ const server = serve({
   maxRequestBodySize: 12 * 1024 * 1024,
   async fetch(request) {
     const response = await respond(request);
-    for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers.get('user-agent')))) {
+    const document = response.headers.get('content-type')?.startsWith('text/html') ?? false;
+    for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers.get('user-agent'), { document }))) {
       if (name === 'Vary') response.headers.append(name, value);
       else response.headers.set(name, value);
     }

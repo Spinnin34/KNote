@@ -17,7 +17,9 @@ const localAuthVariables = [
 ];
 
 function setCrossOriginIsolation(request, response, next) {
-  for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers['user-agent']))) {
+  // Like the production server: only HTML documents pick their embedder policy by browser.
+  const document = request.headers['sec-fetch-dest'] === 'document' || (request.headers.accept ?? '').includes('text/html');
+  for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers['user-agent'], { document }))) {
     response.setHeader(name, value);
   }
   next();
@@ -110,6 +112,13 @@ export default defineConfig(({ mode }) => {
     ],
     server: {
       strictPort: true,
+    },
+    build: {
+      rolldownOptions: {
+        // Cloudflare may still hold workers cached with the old per-browser embedder policy.
+        // A new name per asset generation makes browsers fetch them again with the current header.
+        output: { assetFileNames: 'assets/[name]-[hash]-i2[extname]' },
+      },
     },
     resolve: {
       alias: {

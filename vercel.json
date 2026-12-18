@@ -45,8 +45,13 @@
         },
         {
           "key": "Cross-Origin-Embedder-Policy",
-          "value": "credentialless"
-        },
+          "value": "require-corp"
+        }
+      ]
+    },
+    {
+      "source": "/",
+      "headers": [
         {
           "key": "Vary",
           "value": "User-Agent"
@@ -54,8 +59,8 @@
       ]
     },
     {
-      "source": "/(.*)",
-      "has": [
+      "source": "/",
+      "missing": [
         {
           "type": "header",
           "key": "user-agent",
@@ -65,7 +70,39 @@
       "headers": [
         {
           "key": "Cross-Origin-Embedder-Policy",
-          "value": "require-corp"
+          "value": "credentialless"
+        }
+      ]
+    },
+    {
+      "source": "/index.html",
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "^(?!.*(?:Chrome|Chromium)/).*AppleWebKit/.*$"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cross-Origin-Embedder-Policy",
+          "value": "credentialless"
+        }
+      ]
+    },
+    {
+      "source": "/p/:token",
+      "missing": [
+        {
+          "type": "header",
+          "key": "user-agent",
+          "value": "^(?!.*(?:Chrome|Chromium)/).*AppleWebKit/.*$"
+        }
+      ],
+      "headers": [
+        {
+          "key": "Cross-Origin-Embedder-Policy",
+          "value": "credentialless"
         }
       ]
     }

@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, test } from 'vitest';
-import { embedderPolicyFor } from './cross-origin-isolation';
+import { crossOriginIsolationHeaders, embedderPolicyFor } from './cross-origin-isolation';
 
 test('WebKit browsers receive the embedder policy they can isolate with', () => {
   const safariMac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
@@ -17,4 +17,17 @@ test('WebKit browsers receive the embedder policy they can isolate with', () => 
   expect(embedderPolicyFor(edge)).toBe('credentialless');
   expect(embedderPolicyFor(firefox)).toBe('credentialless');
   expect(embedderPolicyFor(undefined)).toBe('credentialless');
+});
+
+test('only documents vary their embedder policy by browser', () => {
+  const chrome = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+  expect(crossOriginIsolationHeaders(chrome)).toEqual({
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Embedder-Policy': 'credentialless',
+    Vary: 'User-Agent',
+  });
+  expect(crossOriginIsolationHeaders(chrome, { document: false })).toEqual({
+    'Cross-Origin-Opener-Policy': 'same-origin',
+    'Cross-Origin-Embedder-Policy': 'require-corp',
+  });
 });
