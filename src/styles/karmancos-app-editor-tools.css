@@ -281,93 +281,157 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
 
 /* ── One formatting component that grows into its own drawer ───────────────────────── */
 .knote-format-panel {
+  --knote-format-ease: cubic-bezier(.32, .72, 0, 1);
   position: fixed; z-index: 150; display: flex; flex-direction: column; box-sizing: border-box;
   width: max-content; min-width: 0; max-width: calc(100vw - 1rem); overflow: hidden;
-  border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent);
-  border-radius: .8rem;
-  background: color-mix(in oklab, var(--balsa-role-surface) 97%, var(--balsa-role-background));
+  border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent);
+  border-radius: .75rem;
+  background: color-mix(in oklab, var(--balsa-role-surface) 96%, var(--balsa-role-background));
   box-shadow:
-    inset 0 1px color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent),
-    0 2px 6px color-mix(in oklab, var(--balsa-role-background) 32%, transparent),
-    0 16px 44px color-mix(in oklab, var(--balsa-role-background) 58%, transparent);
+    inset 0 1px color-mix(in oklab, var(--balsa-role-foreground) 5%, transparent),
+    0 1px 2px color-mix(in oklab, var(--balsa-role-background) 40%, transparent),
+    0 12px 32px -6px color-mix(in oklab, var(--balsa-role-background) 70%, transparent);
   color: var(--balsa-role-foreground);
   transform-origin: top left;
-  animation: knote-format-panel-in 150ms cubic-bezier(.2, .8, .2, 1) both;
+  animation: knote-format-panel-in-below 180ms var(--knote-format-ease) both;
 }
-.knote-format-panel[data-placement="above"] { flex-direction: column-reverse; transform-origin: bottom left; }
+.knote-format-panel[data-placement="above"] {
+  flex-direction: column-reverse; transform-origin: bottom left; animation-name: knote-format-panel-in-above;
+}
 .knote-format-panel[data-placement="sheet"] {
   width: auto; max-width: none; border-radius: .9rem; transform-origin: bottom center;
   animation-name: knote-format-sheet-in;
 }
 .knote-format-panel[data-placement="sheet"][data-expanded="false"] { display: none; }
-.knote-format-panel[data-expanded="true"]:not([data-placement="sheet"]) { min-width: min(21rem, calc(100vw - 1rem)); }
-.knote-format-row { display: flex; align-items: center; gap: 2px; padding: .25rem; }
+.knote-format-row { display: flex; align-items: center; gap: 1px; padding: 3px; }
 .knote-format-button {
-  display: inline-flex; box-sizing: border-box; height: 1.95rem; min-width: 1.95rem; flex: 0 0 auto;
-  align-items: center; justify-content: center; gap: .22rem; padding: 0 .32rem;
-  border: 0; border-radius: .45rem; background: transparent;
-  color: color-mix(in oklab, var(--balsa-role-foreground) 80%, transparent);
-  font: 520 .78rem/1 var(--balsa-font-body, ui-sans-serif, system-ui, sans-serif);
-  cursor: pointer; white-space: nowrap; transition: background-color 110ms ease, color 110ms ease;
+  position: relative; display: inline-flex; box-sizing: border-box; height: 1.875rem; min-width: 1.875rem; flex: 0 0 auto;
+  align-items: center; justify-content: center; gap: .22rem; padding: 0 .3rem;
+  border: 0; border-radius: .5rem; background: transparent;
+  color: color-mix(in oklab, var(--balsa-role-foreground) 72%, transparent);
+  font: 540 .78rem/1 var(--balsa-font-body, ui-sans-serif, system-ui, sans-serif);
+  cursor: pointer; white-space: nowrap; transition: background-color 120ms ease, color 120ms ease, transform 120ms ease;
 }
-.knote-format-button [data-balsa="icon"] { width: 1rem; height: 1rem; }
+.knote-format-button [data-balsa="icon"] { width: .95rem; height: .95rem; stroke-width: 2.1; }
 .knote-format-button:hover { background: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); color: var(--balsa-role-foreground); }
+.knote-format-button:active { transform: scale(.94); }
 .knote-format-button:focus-visible { outline: 2px solid color-mix(in oklab, var(--balsa-role-accent) 70%, transparent); outline-offset: -2px; }
-.knote-format-button[aria-pressed="true"] { background: color-mix(in oklab, var(--balsa-role-accent) 15%, transparent); color: var(--balsa-role-accent); }
+.knote-format-button[aria-pressed="true"] { background: color-mix(in oklab, var(--balsa-role-accent) 16%, transparent); color: var(--balsa-role-accent); }
 .knote-format-button[aria-expanded="true"] { background: color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent); color: var(--balsa-role-foreground); }
-.knote-format-button--wide { padding: 0 .5rem 0 .6rem; gap: .35rem; }
+.knote-format-button--wide { padding: 0 .45rem 0 .6rem; gap: .3rem; color: var(--balsa-role-foreground); font-weight: 560; }
 .knote-format-button--wide > span { max-width: 8rem; overflow: hidden; text-overflow: ellipsis; }
-.knote-format-button--accent { background: color-mix(in oklab, var(--balsa-role-accent) 18%, transparent); color: var(--balsa-role-accent); }
-.knote-format-chevron { width: .7rem !important; height: .7rem !important; opacity: .6; transition: transform 200ms ease; }
-.knote-format-button[aria-expanded="true"] .knote-format-chevron { transform: rotate(180deg); }
+.knote-format-button--accent { background: var(--balsa-role-accent); color: var(--balsa-role-accent-foreground, #fff); }
+.knote-format-button--accent:hover { background: color-mix(in oklab, var(--balsa-role-accent) 86%, var(--balsa-role-foreground)); color: var(--balsa-role-accent-foreground, #fff); }
+.knote-format-chevron { width: .68rem !important; height: .68rem !important; opacity: .55; transition: transform 260ms var(--knote-format-ease, ease); }
+.knote-format-button[aria-expanded="true"] .knote-format-chevron { transform: rotate(180deg); opacity: .9; }
 .knote-format-color-trigger > span:first-child {
   font-weight: 680; text-decoration: underline; text-decoration-color: var(--balsa-role-accent);
   text-decoration-thickness: 2px; text-underline-offset: 3px;
 }
-.knote-format-divider { width: 1px; height: 1.2rem; flex: 0 0 1px; margin: 0 .2rem; background: color-mix(in oklab, var(--balsa-role-foreground) 12%, transparent); }
+.knote-format-divider { width: 1px; height: 1.1rem; flex: 0 0 1px; margin: 0 .22rem; background: color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent); }
 
-/* The drawer unfolds from the bar itself: rows grow, the divider fades in and the content slides into place. */
-.knote-format-drawer { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 240ms cubic-bezier(.2, .8, .2, 1); }
+/* The drawer unfolds out of the bar itself. Its width is tied to the bar, so the panel only ever
+   grows in height, away from the selection, and the bar never moves while it opens or closes. */
+.knote-format-drawer {
+  display: grid; width: 0; min-width: 100%; grid-template-rows: 0fr;
+  transition: grid-template-rows 280ms var(--knote-format-ease);
+}
+.knote-format-panel[data-placement="sheet"] .knote-format-drawer { width: auto; }
 .knote-format-panel[data-expanded="true"] .knote-format-drawer { grid-template-rows: 1fr; }
 .knote-format-drawer-inner {
-  min-height: 0; overflow: hidden; border-top: 1px solid transparent; opacity: 0; transform: translateY(-6px);
-  transition: opacity 170ms ease 50ms, transform 240ms cubic-bezier(.2, .8, .2, 1), border-color 200ms ease;
+  min-height: 0; overflow: hidden; opacity: 0; transform: translateY(-4px) scale(.985); transform-origin: top center;
+  box-shadow: inset 0 1px color-mix(in oklab, var(--balsa-role-foreground) 0%, transparent);
+  transition: opacity 160ms ease, transform 280ms var(--knote-format-ease), box-shadow 200ms ease;
 }
-.knote-format-panel[data-placement="above"] .knote-format-drawer-inner { border-top: 0; border-bottom: 1px solid transparent; transform: translateY(6px); }
+.knote-format-panel[data-placement="above"] .knote-format-drawer-inner { transform: translateY(4px) scale(.985); transform-origin: bottom center; }
 .knote-format-panel[data-expanded="true"] .knote-format-drawer-inner {
-  opacity: 1; transform: none; border-color: color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent);
+  opacity: 1; transform: none; transition: opacity 200ms ease 60ms, transform 280ms var(--knote-format-ease), box-shadow 200ms ease;
+  box-shadow: inset 0 1px color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent);
 }
-.knote-format-panel[data-placement="sheet"] .knote-format-drawer-inner { border: 0; }
+.knote-format-panel[data-placement="above"][data-expanded="true"] .knote-format-drawer-inner { box-shadow: inset 0 -1px color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); }
+.knote-format-panel[data-placement="sheet"] .knote-format-drawer-inner { box-shadow: none !important; }
+/* Switching from one drawer to another cross-fades the content in place. */
+.knote-format-panel[data-expanded="true"] .knote-format-drawer-content { animation: knote-format-content-in 220ms var(--knote-format-ease) both; }
 .knote-selection-format-menu [data-balsa="command-menu"],
-.knote-selection-format-menu [data-balsa="command-list"] { width: 100% !important; max-width: none !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
-.knote-selection-format-menu [data-balsa="command-list"] > :first-child { padding-inline: .7rem; border-color: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); }
-.knote-selection-format-menu [role="combobox"] { height: 2.35rem; outline: none !important; }
+.knote-selection-format-menu [data-balsa="command-list"] { width: 100% !important; min-width: 0 !important; max-width: none !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; box-shadow: none !important; }
+.knote-selection-format-menu [data-balsa="command-list"] > :first-child { padding-inline: .7rem; border-color: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); }
+.knote-selection-format-menu [role="combobox"] { height: 2.3rem; font-size: .8rem; outline: none !important; }
 .knote-selection-format-menu [data-balsa="command-listbox"] {
-  max-height: min(19rem, calc(var(--knote-format-drawer-max, 19rem) - 2.5rem)); overscroll-behavior: contain;
+  max-height: min(18rem, calc(var(--knote-format-drawer-max, 18rem) - 2.4rem)); padding: 3px; overscroll-behavior: contain;
 }
-.knote-selection-format-menu [role="option"] { border-radius: .45rem; }
-.knote-selection-format-menu [role="option"][aria-selected="true"] { background-color: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent) !important; color: var(--balsa-role-foreground) !important; }
-.knote-format-colors { display: grid; gap: .3rem; padding: .55rem .6rem .65rem; max-height: var(--knote-format-drawer-max, 19rem); overflow-y: auto; }
-.knote-format-section-title { margin: .1rem .1rem 0; color: color-mix(in oklab, var(--balsa-role-foreground) 52%, transparent); font-size: .66rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.knote-format-swatches { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: .28rem; margin-bottom: .25rem; }
+.knote-selection-format-menu [role="group"] > div:first-child { padding: .5rem .55rem .25rem; font-size: .62rem; letter-spacing: .05em; }
+.knote-selection-format-menu [role="option"] { min-height: 2rem; border-radius: .45rem; font-size: .8rem; }
+.knote-selection-format-menu [role="option"][aria-selected="true"] { background-color: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent) !important; color: var(--balsa-role-foreground) !important; }
+.knote-selection-format-menu [data-command-icon] { opacity: .75; }
+.knote-format-colors { display: grid; gap: .35rem; padding: .6rem .55rem .55rem; max-height: var(--knote-format-drawer-max, 19rem); overflow-y: auto; }
+.knote-format-section-title { margin: 0 .1rem; color: color-mix(in oklab, var(--balsa-role-foreground) 50%, transparent); font-size: .62rem; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; }
+.knote-format-swatches { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: .25rem; margin-bottom: .3rem; }
 .knote-format-swatch {
-  display: grid; aspect-ratio: 1; min-width: 1.7rem; place-items: center; padding: 0;
-  border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent); border-radius: .42rem;
-  background: transparent; color: var(--balsa-role-foreground); font: 650 .8rem/1 var(--balsa-font-body, ui-sans-serif, system-ui, sans-serif);
-  cursor: pointer; transition: transform 100ms ease, border-color 100ms ease;
+  display: grid; box-sizing: border-box; aspect-ratio: 1; min-width: 0; place-items: center; padding: 0;
+  border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 12%, transparent); border-radius: .42rem;
+  background: transparent; color: var(--balsa-role-foreground); font: 650 .78rem/1 var(--balsa-font-body, ui-sans-serif, system-ui, sans-serif);
+  cursor: pointer; transition: transform 120ms var(--knote-format-ease, ease), border-color 120ms ease, box-shadow 120ms ease;
 }
-.knote-format-swatch:hover { border-color: color-mix(in oklab, var(--balsa-role-foreground) 34%, transparent); transform: translateY(-1px); }
+.knote-format-swatch:hover { border-color: color-mix(in oklab, var(--balsa-role-foreground) 32%, transparent); transform: translateY(-1px); box-shadow: 0 3px 8px color-mix(in oklab, var(--balsa-role-background) 45%, transparent); }
+.knote-format-swatch:focus-visible { outline: 2px solid var(--balsa-role-accent); outline-offset: 1px; }
 .knote-format-swatch--background { background: color-mix(in oklab, var(--knote-swatch, transparent) 30%, transparent); }
 .knote-format-link { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding: .4rem; }
 .knote-format-link input {
-  min-width: 0; flex: 1 1 12rem; height: 1.95rem; padding: 0 .6rem; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent);
-  border-radius: .45rem; background: var(--balsa-role-background); color: var(--balsa-role-foreground); font-size: .8rem; outline: none;
+  box-sizing: border-box; min-width: 0; flex: 1 1 10rem; height: 1.875rem; padding: 0 .6rem; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 12%, transparent);
+  border-radius: .5rem; background: var(--balsa-role-background); color: var(--balsa-role-foreground); font-size: .8rem; outline: none;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
-.knote-format-link input:focus { border-color: color-mix(in oklab, var(--balsa-role-accent) 60%, transparent); }
+.knote-format-link input:focus { border-color: color-mix(in oklab, var(--balsa-role-accent) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--balsa-role-accent) 16%, transparent); }
 .knote-format-link input[aria-invalid="true"] { border-color: var(--balsa-role-destructive); }
 .knote-format-link .knote-link-error { flex-basis: 100%; padding: 0 .2rem; }
-@keyframes knote-format-panel-in { from { opacity: 0; transform: translateY(3px) scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes knote-format-panel-in-below { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes knote-format-panel-in-above { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes knote-format-content-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes knote-format-sheet-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* ── Block picker ("+" and "/"): icon tiles with a short description, like Notion ───── */
+.knote-editor-command {
+  border-color: color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent);
+  border-radius: .75rem;
+  background: color-mix(in oklab, var(--balsa-role-surface) 96%, var(--balsa-role-background));
+  box-shadow:
+    inset 0 1px color-mix(in oklab, var(--balsa-role-foreground) 5%, transparent),
+    0 1px 2px color-mix(in oklab, var(--balsa-role-background) 40%, transparent),
+    0 14px 36px -6px color-mix(in oklab, var(--balsa-role-background) 72%, transparent);
+  animation: knote-command-in 170ms cubic-bezier(.32, .72, 0, 1) both;
+}
+.knote-editor-command[style*="bottom"] { animation-name: knote-command-in-above; }
+.knote-editor-command [data-balsa="command-list"] > :first-child { padding-inline: .7rem; border-color: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); }
+.knote-editor-command [data-balsa="command-list"] > :first-child:focus-within { background: transparent; border-color: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); }
+.knote-editor-command [role="combobox"] { height: 2.4rem; font-size: .82rem; }
+.knote-editor-command [data-balsa="command-listbox"] { padding: 4px; scroll-padding: 4px; }
+.knote-editor-command [role="group"] > div:first-child {
+  padding: .55rem .5rem .3rem; color: color-mix(in oklab, var(--balsa-role-foreground) 48%, transparent);
+  font-size: .62rem; font-weight: 600; letter-spacing: .05em;
+}
+.knote-editor-command [role="option"] { min-height: 2.25rem; gap: .6rem; padding: .3rem .45rem; border-radius: .5rem; font-size: .82rem; }
+.knote-block-insert-menu [role="option"] { min-height: 2.75rem; }
+.knote-editor-command [role="option"][aria-selected="true"] {
+  background-color: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent) !important;
+}
+.knote-block-insert-menu [data-command-icon] {
+  width: 2.1rem; height: 2.1rem; box-sizing: border-box; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent);
+  border-radius: .5rem; background: color-mix(in oklab, var(--balsa-role-foreground) 4%, var(--balsa-role-background));
+  color: color-mix(in oklab, var(--balsa-role-foreground) 82%, transparent);
+  transition: border-color 120ms ease, color 120ms ease;
+}
+.knote-block-insert-menu [role="option"][aria-selected="true"] [data-command-icon] { border-color: color-mix(in oklab, var(--balsa-role-accent) 45%, transparent); color: var(--balsa-role-accent); }
+.knote-block-insert-menu [data-command-icon] [data-balsa="icon"] { width: 1rem; height: 1rem; }
+.knote-editor-command [data-command-description] { margin-top: .12rem; font-size: .7rem; line-height: 1.25; }
+.knote-editor-command [data-command-shortcut] {
+  padding: .1rem .32rem; border-radius: .3rem; background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent);
+  color: color-mix(in oklab, var(--balsa-role-foreground) 52%, transparent); font: 500 .66rem/1.3 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+@keyframes knote-command-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes knote-command-in-above { from { opacity: 0; transform: translateY(4px) scale(.98); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .knote-format-panel, .knote-editor-command, .knote-format-drawer-content { animation: none !important; }
+}
 
 /* ── Phone toolbar that rides on top of the on-screen keyboard ─────────────────────── */
 .knote-mobile-bar {
@@ -386,3 +450,5 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
 @media (prefers-reduced-motion: reduce) {
   .knote-format-drawer, .knote-format-drawer-inner { transition: none; }
 }
+.knote-selection-format-menu [data-command-description] { display: none; }
+.knote-editor-command [data-balsa="command-listbox"], .knote-selection-format-menu [data-balsa="command-listbox"] { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent) transparent; }

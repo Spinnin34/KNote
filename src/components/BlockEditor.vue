@@ -160,34 +160,37 @@ const codeLanguageGroups: readonly CommandGroup[] = [{
 const calloutIconItems: readonly MenuItem[] = CALL_OUT_ICONS.map((item) => ({ id: `callout-icon:${item.id}`, label: item.label, icon: item.icon }));
 
 const slashBlockGroups: readonly CommandGroup[] = [{
-  id: 'insert-text', label: 'Texto y listas', items: [
-    { id: 'block:paragraph', label: 'Texto', keywords: ['párrafo', 'normal'], icon: Type },
-    ...[1, 2, 3, 4].map((level) => ({ id: `block:heading${level}`, label: `Encabezado ${level}`, keywords: ['título'], icon: Type })),
-    { id: 'block:bullet', label: 'Lista con viñetas', keywords: ['lista', 'puntos'], icon: List },
-    { id: 'block:numbered', label: 'Lista numerada', keywords: ['lista', 'orden'], icon: ListOrdered },
-    { id: 'block:task', label: 'Lista de tareas', keywords: ['checkbox', 'pendientes'], icon: ListTodo },
-    { id: 'block:quote', label: 'Cita', keywords: ['bloque de cita'], icon: Quote },
-    { id: 'block:highlight', label: 'Destacado', keywords: ['resaltar', 'marca'], icon: Highlighter },
+  id: 'insert-text', label: 'Bloques básicos', items: [
+    { id: 'block:paragraph', label: 'Texto', description: 'Empieza a escribir con texto normal.', keywords: ['párrafo', 'normal'], icon: Type },
+    { id: 'block:heading1', label: 'Encabezado 1', description: 'Título grande de sección.', shortcut: '#', keywords: ['título', 'h1'], icon: Heading1 },
+    { id: 'block:heading2', label: 'Encabezado 2', description: 'Título mediano de sección.', shortcut: '##', keywords: ['título', 'h2'], icon: Heading2 },
+    { id: 'block:heading3', label: 'Encabezado 3', description: 'Título pequeño de sección.', shortcut: '###', keywords: ['título', 'h3'], icon: Heading3 },
+    { id: 'block:heading4', label: 'Encabezado 4', description: 'Subtítulo discreto.', shortcut: '####', keywords: ['título', 'h4'], icon: Type },
+    { id: 'block:bullet', label: 'Lista con viñetas', description: 'Una lista sencilla con puntos.', shortcut: '-', keywords: ['lista', 'puntos'], icon: List },
+    { id: 'block:numbered', label: 'Lista numerada', description: 'Una lista con números.', shortcut: '1.', keywords: ['lista', 'orden'], icon: ListOrdered },
+    { id: 'block:task', label: 'Lista de tareas', description: 'Pendientes con casilla para marcar.', shortcut: '[]', keywords: ['checkbox', 'pendientes', 'todo'], icon: ListTodo },
+    { id: 'block:toggle', label: 'Lista desplegable', description: 'Oculta contenido dentro de un título.', keywords: ['plegable', 'toggle'], icon: ChevronDown },
+    { id: 'block:quote', label: 'Cita', description: 'Resalta una frase o una cita.', shortcut: '"', keywords: ['bloque de cita'], icon: Quote },
+    { id: 'block:highlight', label: 'Destacado', description: 'Marca el texto con un fondo.', keywords: ['resaltar', 'marca'], icon: Highlighter },
   ],
 }, {
   id: 'insert-content', label: 'Contenido', items: [
-    { id: 'block:callout-icon', label: 'Cita destacada con icono', keywords: ['aviso', 'callout', 'icono'], icon: Quote },
-    { id: 'block:callout-plain', label: 'Cita destacada', keywords: ['aviso', 'callout', 'color'], icon: Quote },
-    { id: 'block:table', label: 'Tabla', keywords: ['filas', 'columnas', 'tabla'], icon: TableIcon },
-    { id: 'block:code', label: 'Código', keywords: ['programación', 'pre'], icon: Code2 },
-    { id: 'block:image', label: 'Imagen', keywords: ['foto', 'archivo', 'media'], icon: ImageIcon },
-    { id: 'block:equation', label: 'Ecuación en bloque', keywords: ['math', 'fórmula'], icon: Sigma },
+    { id: 'block:callout-icon', label: 'Cita destacada con icono', description: 'Un aviso con icono para llamar la atención.', keywords: ['aviso', 'callout', 'icono'], icon: Quote },
+    { id: 'block:callout-plain', label: 'Cita destacada', description: 'Un aviso con color, sin icono.', keywords: ['aviso', 'callout', 'color'], icon: Quote },
+    { id: 'block:table', label: 'Tabla', description: 'Filas y columnas editables.', keywords: ['filas', 'columnas', 'tabla'], icon: TableIcon },
+    { id: 'block:code', label: 'Código', description: 'Fragmento de código con resaltado.', shortcut: '```', keywords: ['programación', 'pre'], icon: Code2 },
+    { id: 'block:image', label: 'Imagen', description: 'Sube o pega una imagen.', keywords: ['foto', 'archivo', 'media'], icon: ImageIcon },
+    { id: 'block:equation', label: 'Ecuación en bloque', description: 'Una fórmula en su propia línea.', keywords: ['math', 'fórmula'], icon: Sigma },
   ],
 }, {
   id: 'insert-layout', label: 'Estructura', items: [
-    { id: 'block:toggle', label: 'Lista desplegable', keywords: ['plegable', 'toggle'], icon: ChevronDown },
-    { id: 'block:toc', label: 'Índice de contenidos', keywords: ['índice', 'encabezados', 'navegar'], icon: ListTree },
-    { id: 'block:page-break', label: 'Salto de página', keywords: ['pdf', 'imprimir', 'sección'], icon: SeparatorHorizontal },
-    { id: 'block:definition', label: 'Definición', keywords: ['glosario', 'término'], icon: BookOpen },
-    { id: 'block:divider', label: 'Divisor', keywords: ['línea', 'separador'], icon: Minus },
-    ...[2, 3, 4, 5].map((count) => ({ id: `block:columns:${count}`, label: `${count} columnas`, keywords: ['columnas', 'diseño'], icon: Columns3 })),
-    { id: 'block:columns:wide-left', label: 'Columna lateral derecha', keywords: ['columnas', 'imagen', 'diseño'], icon: Columns3 },
-    { id: 'block:columns:wide-right', label: 'Columna lateral izquierda', keywords: ['columnas', 'imagen', 'diseño'], icon: Columns3 },
+    { id: 'block:divider', label: 'Divisor', description: 'Separa secciones con una línea.', shortcut: '---', keywords: ['línea', 'separador'], icon: Minus },
+    { id: 'block:toc', label: 'Índice de contenidos', description: 'Enlaces a los encabezados de la página.', keywords: ['índice', 'encabezados', 'navegar'], icon: ListTree },
+    { id: 'block:page-break', label: 'Salto de página', description: 'Empieza una página nueva al exportar a PDF.', keywords: ['pdf', 'imprimir', 'sección'], icon: SeparatorHorizontal },
+    { id: 'block:definition', label: 'Definición', description: 'Un término y su explicación.', keywords: ['glosario', 'término'], icon: BookOpen },
+    ...[2, 3, 4, 5].map((count) => ({ id: `block:columns:${count}`, label: `${count} columnas`, description: `Reparte el contenido en ${count} columnas.`, keywords: ['columnas', 'diseño'], icon: Columns3 })),
+    { id: 'block:columns:wide-left', label: 'Columna lateral derecha', description: 'Columna principal ancha con un lateral a la derecha.', keywords: ['columnas', 'imagen', 'diseño'], icon: Columns3 },
+    { id: 'block:columns:wide-right', label: 'Columna lateral izquierda', description: 'Columna principal ancha con un lateral a la izquierda.', keywords: ['columnas', 'imagen', 'diseño'], icon: Columns3 },
   ],
 }];
 
@@ -493,6 +496,7 @@ function updateKeyboardInset(): void {
   keyboardInset.value = viewport ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) : 0;
 }
 /** Positions the single formatting panel next to the selection: above it when there is room, otherwise below. */
+let panelLeft: number | null = null;
 function placeFormatPanel(range: Range | null): boolean {
   const view = viewportBox();
   const padding = 8;
@@ -515,12 +519,19 @@ function placeFormatPanel(range: Range | null): boolean {
   const topLimit = view.top + 52;
   if (union.bottom < topLimit || union.top > view.top + view.height) return false;
   const width = Math.min(panel?.offsetWidth || 400, view.width - padding * 2);
-  const drawerNeed = formatDrawer.value ? Math.min(320, view.height * .45) : 0;
   const spaceAbove = union.top - topLimit - padding;
   const spaceBelow = view.top + view.height - union.bottom - padding;
-  const need = rowHeight + drawerNeed + 8;
-  const placement = spaceAbove >= need || (spaceAbove >= spaceBelow && spaceBelow < need) ? 'above' : 'below';
-  const left = Math.max(view.left + padding, Math.min(view.left + view.width - width - padding, first.left - 6));
+  // The side is chosen once, leaving room for the drawer to unfold, and then kept: opening or
+  // switching a drawer only grows the panel away from the selection, it never jumps to the other side.
+  const roomy = rowHeight + 240;
+  const locked = Boolean(formatDrawer.value) && (toolbarPlacement.value === 'above' || toolbarPlacement.value === 'below');
+  const placement: 'above' | 'below' = locked
+    ? toolbarPlacement.value as 'above' | 'below'
+    : spaceAbove >= roomy ? 'above' : spaceBelow >= roomy ? 'below' : spaceAbove >= spaceBelow ? 'above' : 'below';
+  const left = locked && panelLeft !== null
+    ? panelLeft
+    : Math.max(view.left + padding, Math.min(view.left + view.width - width - padding, first.left - 6));
+  panelLeft = left;
   const available = (placement === 'above' ? spaceAbove : spaceBelow) - rowHeight - 12;
   toolbarPlacement.value = placement;
   toolbarPosition.value = placement === 'above'
@@ -883,21 +894,25 @@ function commandPosition(anchor: HTMLElement, align: 'start' | 'end' = 'start'):
   const viewportLeft = viewport?.offsetLeft ?? 0;
   const viewportWidth = viewport?.width ?? document.documentElement.clientWidth;
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const width = Math.max(0, Math.min(20 * rem, viewportWidth - 16));
+  const width = Math.max(0, Math.min(21 * rem, viewportWidth - 16));
   const left = align === 'end' ? rect.right - width : rect.left;
   const gap = 6;
   const below = viewportBottom - rect.bottom - gap - 8;
   const above = rect.top - viewportTop - gap - 8;
   const searchHeight = 2.5 * rem + 2;
-  const listHeight = Math.min(18 * rem, viewportHeight * .45);
-  const showAbove = below < searchHeight + listHeight && above > below;
+  const listHeight = Math.min(22 * rem, viewportHeight * .5);
+  // Like Notion, the picker opens below the line whenever a comfortable list fits there; it only
+  // flips above when the bottom of the window is really too tight, and never covers the top bar.
+  const comfortable = Math.min(listHeight, 13 * rem);
+  const aboveRoom = above - (viewportTop === 0 ? 46 : 0);
+  const showAbove = below < searchHeight + comfortable && aboveRoom > below;
   return {
     left: `${Math.max(viewportLeft + 8, Math.min(left, viewportLeft + viewportWidth - width - 8))}px`,
     width: `${width}px`,
     ...(showAbove
       ? { bottom: `${window.innerHeight - Math.min(rect.top - gap, viewportBottom - 8)}px` }
       : { top: `${Math.max(rect.bottom + gap, viewportTop + 8)}px` }),
-    '--knote-command-list-height': `${Math.max(0, Math.min(listHeight, (showAbove ? above : below) - searchHeight))}px`,
+    '--knote-command-list-height': `${Math.max(0, Math.min(listHeight, (showAbove ? aboveRoom : below) - searchHeight))}px`,
   };
 }
 function focusCommand(selector: string): void {
@@ -1608,6 +1623,14 @@ function startLinkEdit(): void {
 function cancelLinkEdit(): void {
   closeFormatDrawers(true);
 }
+// The drawer keeps showing its last content while it folds away, so closing animates too.
+const shownDrawer = ref<'blocks' | 'color' | 'link' | null>(null);
+let shownDrawerTimer: number | undefined;
+watch(formatDrawer, (kind) => {
+  window.clearTimeout(shownDrawerTimer);
+  if (kind) shownDrawer.value = kind;
+  else shownDrawerTimer = window.setTimeout(() => { if (!formatDrawer.value) shownDrawer.value = null; }, 260);
+});
 function openFormatDrawer(kind: 'blocks' | 'color' | 'link'): void {
   formatBlocksOpen.value = kind === 'blocks';
   colorMenuOpen.value = kind === 'color';
@@ -3243,7 +3266,7 @@ onBeforeUnmount(() => {
       </div>
       <div class="knote-format-drawer" :aria-hidden="formatDrawer ? 'false' : 'true'">
         <div class="knote-format-drawer-inner">
-          <div v-if="formatDrawer === 'blocks'" class="knote-selection-format-menu">
+          <div v-if="shownDrawer === 'blocks'" key="blocks" class="knote-selection-format-menu knote-format-drawer-content">
             <CommandMenu
               :id="`selection-formats-${pageId}`"
               :model-value="true"
@@ -3259,7 +3282,7 @@ onBeforeUnmount(() => {
               @select="handleFormatSelection"
             ><template #empty>No se encontraron formatos.</template></CommandMenu>
           </div>
-          <div v-else-if="formatDrawer === 'color'" class="knote-format-colors">
+          <div v-else-if="shownDrawer === 'color'" key="color" class="knote-format-colors knote-format-drawer-content">
             <p class="knote-format-section-title">Color del texto</p>
             <div class="knote-format-swatches" role="group" aria-label="Color del texto">
               <button v-for="option in TEXT_COLORS" :key="'text-' + option.id" type="button" class="knote-format-swatch" :style="option.color ? { color: option.color } : undefined" :aria-label="'Texto ' + option.label.toLowerCase()" :title="option.label" @pointerdown.prevent @click="applyColor('text', option.color)">A</button>
@@ -3269,7 +3292,7 @@ onBeforeUnmount(() => {
               <button v-for="option in TEXT_COLORS" :key="'background-' + option.id" type="button" class="knote-format-swatch knote-format-swatch--background" :style="option.color ? { '--knote-swatch': option.color } : undefined" :aria-label="'Fondo ' + option.label.toLowerCase()" :title="option.label" @pointerdown.prevent @click="applyColor('background', option.color)">A</button>
             </div>
           </div>
-          <form v-else-if="formatDrawer === 'link'" class="knote-format-link" @submit.prevent="applyLink">
+          <form v-else-if="shownDrawer === 'link'" key="link" class="knote-format-link knote-format-drawer-content" @submit.prevent="applyLink">
             <input :id="`block-link-${pageId}`" v-model="linkDraft" type="url" inputmode="url" aria-label="Dirección del enlace" placeholder="Pega o escribe un enlace…" :aria-invalid="linkInvalid" @input="linkInvalid = false" @keydown.esc.stop.prevent="cancelLinkEdit" />
             <button type="submit" class="knote-format-button knote-format-button--accent" aria-label="Aplicar enlace" title="Aplicar"><Icon :icon="Check" size="sm" /></button>
             <button v-if="selectedLink" type="button" class="knote-format-button" aria-label="Quitar enlace" title="Quitar enlace" @pointerdown.prevent @click="removeLink"><Icon :icon="Unlink" size="sm" /></button>

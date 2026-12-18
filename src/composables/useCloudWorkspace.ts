@@ -326,6 +326,15 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
     if (pending) void queueSync(JSON.stringify(current));
   }
 
+  // The merge question is asked once per account on this device; afterwards the account's own space opens directly.
+  function importReviewKey(accountOwner: string): string { return 'knote.cloud-import-reviewed.v1:' + accountOwner; }
+  function importAlreadyReviewed(accountOwner: string): boolean {
+    try { return localStorage.getItem(importReviewKey(accountOwner)) === 'true'; } catch { return false; }
+  }
+  function rememberImportReview(accountOwner: string): void {
+    try { localStorage.setItem(importReviewKey(accountOwner), 'true'); } catch { /* It will simply be asked again. */ }
+  }
+
   async function connect(accountOwner: string, localSnapshot: CloudSnapshot, localStorageExists: boolean): Promise<void> {
     workspaceGeneration += 1;
     status.value = 'loading';
@@ -360,6 +369,11 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
     }
 
     const localUnreviewed = Boolean(localStorageExists && guestSignature && guestSignature !== cached?.lastGuestSnapshot);
+    if (localUnreviewed && cloudHasData(remote.snapshot) && importAlreadyReviewed(accountOwner)) {
+      // The guest copy stays untouched on this device; it is just not offered again.
+      acceptResponse(remote, accountOwner, guestSignature);
+      return;
+    }
     if (localUnreviewed && cloudHasData(remote.snapshot)) {
       pendingImport = { owner: accountOwner, snapshot: cloneSnapshot(localSnapshot), signature: guestSignature!, response: remote };
       importPreview.value = {
@@ -410,6 +424,7 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
         : pending.response;
       importPreview.value = null;
       pendingImport = null;
+      rememberImportReview(pending.owner);
       acceptResponse(response, pending.owner, pending.signature);
       if (response.importSummary?.conflicts) notify('Importación con conflictos', `${response.importSummary.conflicts} elemento(s) requieren revisión.`, 'warning');
     } catch (error) {

@@ -536,7 +536,7 @@ function goBreadcrumb(item: NavigationLink, event: MouseEvent): void {
   event.preventDefault();
   setActive(item.link.slice(1) || 'home');
 }
-function openCreatePage(type: PageType = 'doc', parentId: string | null = activePage.value?.type === 'folder' ? activePage.value.id : activePage.value?.parentId ?? null): void {
+function openCreatePage(type: PageType = 'doc', parentId: string | null = activePage.value?.type === 'folder' ? activePage.value.id : null): void {
   createType.value = type;
   createParentId.value = parentId;
   createTitle.value = '';
@@ -1058,7 +1058,7 @@ onBeforeUnmount(() => {
           <div class="knote-side-shortcuts">
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="House" @click="goHome">Inicio</Button>
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="MessageCircle" aria-label="Reuniones" title="Abrir reuniones" @click="openMeetings" />
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="NotebookPen" aria-label="Notas" title="Notas" @click="openCreatePage('doc')" />
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="NotebookPen" aria-label="Nueva página" title="Nueva página (Ctrl + N)" @click="openCreatePage('doc')" />
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar" title="Buscar" @click="commandOpen = true" />
             <Button
               class="knote-sidebar-dock"
@@ -1501,8 +1501,8 @@ onBeforeUnmount(() => {
         v-model="createModalOpen"
         v-model:title="createTitle"
         v-model:page-type="createType"
+        v-model:parent-id="createParentId"
         :pages="pages"
-        :parent-id="createParentId"
         :page-type-label="pageTypeLabel"
         @submit="submitNewPage"
         @import-pdf="(pdf) => submitNewPage(undefined, pdf)"

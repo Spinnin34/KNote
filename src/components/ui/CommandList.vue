@@ -264,9 +264,12 @@ watch([query, items], () => {
           @focus="activeIndex = itemIndex(item)"
           @click="select(item)"
         >
-          <Icon v-if="item.icon" :icon="item.icon" size="md" />
-          <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-          <span v-if="item.shortcut" class="text-xs text-current/70">{{ item.shortcut }}</span>
+          <span v-if="item.icon" data-command-icon class="inline-grid shrink-0 place-items-center"><Icon :icon="item.icon" size="md" /></span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate">{{ item.label }}</span>
+            <span v-if="item.description" data-command-description class="block truncate text-xs text-balsa-muted-foreground">{{ item.description }}</span>
+          </span>
+          <span v-if="item.shortcut" data-command-shortcut class="text-xs text-current/70">{{ item.shortcut }}</span>
         </button>
       </section>
     </div>

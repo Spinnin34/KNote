@@ -5,18 +5,43 @@ import Attachment from '@/components/ui/Attachment.vue';
 import type { ImportedPdf } from '@/lib/pdf-import';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
-import Icon from '@/components/ui/Icon.vue';
 import Input from '@/components/ui/Input.vue';
 import Modal from '@/components/ui/Modal.vue';
+import Select from '@/components/ui/Select.vue';
+import { compareByPageOrder } from '@/domain/workspace/page-order';
 import Tabs from '@/components/ui/Tabs.vue';
 import type { PageType, WorkspacePage } from '@/domain/workspace/types';
-import { CalendarDays, Code2, FileText, FileUp, Folder, Inbox, LayoutDashboard, ListTodo, Plus, Table2 } from '@lucide/vue';
+import { CalendarDays, Code2, FileText, FileUp, Folder, LayoutDashboard, ListTodo, Plus, Table2 } from '@lucide/vue';
 
 const props = defineProps<{
   pages: WorkspacePage[];
-  parentId: string | null;
   pageTypeLabel: (type: PageType) => string;
 }>();
+const parentId = defineModel<string | null>('parentId', { required: true });
+// Every folder is listed with its path so it is always clear where the new page will live.
+const locationOptions = computed(() => {
+  const folders = props.pages.filter((page) => page.type === 'folder').sort(compareByPageOrder);
+  const pathOf = (folder: WorkspacePage): string => {
+    const names: string[] = [];
+    let cursor: WorkspacePage | undefined = folder;
+    const seen = new Set<string>();
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      names.unshift(cursor.title || 'Sin título');
+      const parent: string | null = cursor.parentId;
+      cursor = parent ? folders.find((candidate) => candidate.id === parent) : undefined;
+    }
+    return names.join(' / ');
+  };
+  return [
+    { label: 'Privado (sin carpeta)', value: '' },
+    ...folders.map((folder) => ({ label: pathOf(folder), value: folder.id })).sort((left, right) => left.label.localeCompare(right.label, 'es')),
+  ];
+});
+const locationValue = computed({
+  get: () => parentId.value && props.pages.some((page) => page.id === parentId.value && page.type === 'folder') ? parentId.value : '',
+  set: (value: string) => { parentId.value = value || null; },
+});
 const isOpen = defineModel<boolean>({ required: true });
 const title = defineModel<string>('title', { required: true });
 const pageType = defineModel<PageType>('pageType', { required: true });
@@ -102,8 +127,9 @@ function submitPage(close?: () => void): void {
         <template #tasks>Una lista breve de pasos y objetivos.</template>
         <template #folder>Una rama para agrupar páginas y proyectos.</template>
       </Tabs>
-      <p v-if="props.parentId" class="knote-create-location"><Icon :icon="Folder" size="sm" /> Se guardará en <strong>{{ props.pages.find((page) => page.id === props.parentId)?.title }}</strong></p>
-      <p v-else class="knote-create-location"><Icon :icon="Inbox" size="sm" /> Se guardará en tu espacio privado.</p>
+      <div class="knote-create-location">
+        <Select id="new-page-location" :model-value="locationValue" label="Ubicación" hint="La página se creará dentro de esta carpeta." :options="locationOptions" size="md" variant="surface" @update:model-value="(value) => locationValue = String(value)" />
+      </div>
     </div>
     <template #footer="{ close }">
       <Button variant="soft" color="neutral" @click="close">Cancelar</Button>

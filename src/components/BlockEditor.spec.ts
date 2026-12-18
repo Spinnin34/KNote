@@ -21,7 +21,8 @@ it('converts a selected list item into a table and preserves both list segments 
     const formatTrigger = 'button.knote-format-button--wide';
     await vi.waitFor(() => expect(wrapper.find(formatTrigger).exists()).toBe(true));
     await wrapper.get(formatTrigger).trigger('click');
-    const tableOption = wrapper.findAll('[role="option"]').find((option) => option.text() === 'Tabla');
+    await vi.waitFor(() => expect(wrapper.findAll('[role="option"]').length).toBeGreaterThan(0));
+    const tableOption = wrapper.findAll('[role="option"]').find((option) => option.find('span > span').text() === 'Tabla');
     expect(tableOption).toBeDefined();
     await tableOption?.trigger('click');
 

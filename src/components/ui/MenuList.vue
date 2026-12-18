@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, ChevronRight, Circle } from "@lucide/vue";
-import { computed, nextTick, ref } from "vue";
+import { computed, nextTick, onMounted, ref } from "vue";
 import { roundedClasses, type Rounded } from "./form";
 import type { Shadow, ThemeInput } from "./theme";
 import type { ActionColor } from "./types";
@@ -189,6 +189,31 @@ function handleKeydown(event: KeyboardEvent, item: MenuItem, index: number): voi
   }
 }
 
+// A submenu opens on whichever side has room, so it never covers its parent menu.
+const submenuPlacement = ref<Record<string, string>>({});
+onMounted(() => {
+  if (!props.submenu) return;
+  void nextTick(() => {
+    const element = root.value;
+    const parent = element?.parentElement?.closest<HTMLElement>('[data-balsa="menu-list"]');
+    if (!element || !parent) return;
+    const rect = element.getBoundingClientRect();
+    const parentRect = parent.getBoundingClientRect();
+    const margin = 8;
+    const placement: Record<string, string> = {};
+    if (rect.right > window.innerWidth - margin && parentRect.left - rect.width - 4 >= margin) {
+      placement.left = "auto";
+      // The item sits inside the parent's padding and border, so clear those too.
+      placement.right = "calc(100% + 0.5rem)";
+      placement.marginLeft = "0";
+    }
+    if (rect.bottom > window.innerHeight - margin) {
+      placement.top = `${Math.round(window.innerHeight - margin - rect.bottom)}px`;
+    }
+    submenuPlacement.value = placement;
+  });
+});
+
 defineExpose({ focusFirst: focusActive });
 </script>
 
@@ -207,7 +232,7 @@ defineExpose({ focusFirst: focusActive });
     role="menu"
     :aria-label="props.label"
     :class="rootClasses"
-    :style="theme.explicitPresentation.value?.style"
+    :style="[theme.explicitPresentation.value?.style, submenuPlacement]"
   >
     <template v-for="(item, index) in props.items" :key="item.id">
       <div

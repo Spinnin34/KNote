@@ -5,6 +5,8 @@ export interface CommandItem {
   label: string;
   keywords?: readonly string[];
   icon?: IconComponent;
+  /** Optional second line that explains the command. */
+  description?: string;
   shortcut?: string;
   disabled?: boolean;
 }
