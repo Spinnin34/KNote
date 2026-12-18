@@ -98,6 +98,14 @@ function readSidebarMode(): SidebarMode {
 // "fixed" docks the navigation as a real column; "floating" keeps the hover panel.
 const sidebarMode = ref<SidebarMode>(readSidebarMode());
 const sidebarCollapsed = ref(sidebarMode.value !== 'fixed');
+const SIDEBAR_HIDDEN_STORAGE_KEY = 'knote.sidebar-hidden.v1';
+function readSidebarHidden(): boolean {
+  try { return localStorage.getItem(SIDEBAR_HIDDEN_STORAGE_KEY) === 'true'; }
+  catch { return false; }
+}
+// A docked sidebar that was put away stays away: only the floating mode reacts to the screen edge.
+const sidebarHidden = ref(sidebarMode.value === 'fixed' && readSidebarHidden());
+const sidebarDocked = computed(() => sidebarMode.value === 'fixed' && !sidebarHidden.value);
 const sidebarRef = ref<{ reveal: (id: string, ancestors: readonly string[]) => void } | null>(null);
 const pageContextMenu = ref<{ openAt: (left: number, top: number) => void } | null>(null);
 const pageContextMenuOpen = ref(false);
@@ -766,13 +774,23 @@ function moveSidebarPage(draggedId: string, targetId: string | null, position: S
 function setSidebarMode(mode: SidebarMode): void {
   sidebarMode.value = mode;
   sidebarCollapsed.value = mode !== 'fixed';
+  setSidebarHidden(false);
   // The floating panel stays open while it holds focus, so release it when hiding.
   const active = document.activeElement;
   if (mode !== 'fixed' && active instanceof HTMLElement && document.getElementById('knote-navigation')?.contains(active)) active.blur();
   try { localStorage.setItem(SIDEBAR_STORAGE_KEY, mode); } catch { /* The mode still applies for this visit. */ }
 }
-function toggleSidebarMode(): void {
-  setSidebarMode(sidebarMode.value === 'fixed' ? 'floating' : 'fixed');
+function setSidebarHidden(hidden: boolean): void {
+  sidebarHidden.value = hidden;
+  try { localStorage.setItem(SIDEBAR_HIDDEN_STORAGE_KEY, String(hidden)); } catch { /* It still applies for this visit. */ }
+  if (hidden && document.getElementById('knote-navigation')?.contains(document.activeElement)) {
+    void nextTick(() => document.querySelector<HTMLElement>('.knote-sidebar-show')?.focus());
+  }
+}
+/** Shows or hides the docked sidebar; from the floating one it docks it. The mode itself is chosen in the settings. */
+function toggleSidebar(): void {
+  if (sidebarMode.value === 'fixed') setSidebarHidden(!sidebarHidden.value);
+  else setSidebarMode('fixed');
 }
 async function onDetailEntryMenu(selection: MenuSelection): Promise<void> {
   if (selection.id === 'export-entry' && detailPage.value && detailEntry.value && !exportingTask.value) {
@@ -929,7 +947,7 @@ function removeToast(item: ToastItem): void {
 }
 function onGlobalKeydown(event: KeyboardEvent): void {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') { event.preventDefault(); openCreatePage(); }
-  if ((event.metaKey || event.ctrlKey) && (event.key === '\\' || event.code === 'Backslash')) { event.preventDefault(); toggleSidebarMode(); }
+  if ((event.metaKey || event.ctrlKey) && (event.key === '\\' || event.code === 'Backslash')) { event.preventDefault(); toggleSidebar(); }
   if (event.key === 'Escape') {
     const overlayVisible = Array.from(document.querySelectorAll('dialog[open], [popover]:popover-open, [role="listbox"], [role="menu"]'))
       .some((element) => element.getClientRects().length > 0);
@@ -1028,7 +1046,7 @@ onBeforeUnmount(() => {
       <strong>{{ cloudImportPreview ? 'Revisa tus espacios para continuar' : 'Abriendo tu espacio seguro…' }}</strong>
       <span>Los cambios locales se conservan.</span>
     </div>
-    <div v-else class="knote-shell" :data-density="preferences.density" :data-sidebar="sidebarMode" :style="appPreferencesStyle">
+    <div v-else class="knote-shell" :data-density="preferences.density" :data-sidebar="sidebarMode" :data-sidebar-hidden="sidebarHidden || undefined" :style="appPreferencesStyle">
     <button
       v-if="sidebarMode !== 'fixed'"
       class="knote-edge-trigger"
@@ -1081,7 +1099,7 @@ onBeforeUnmount(() => {
               :prefix-icon="sidebarMode === 'fixed' ? PanelLeftClose : PanelLeftOpen"
               :aria-label="sidebarMode === 'fixed' ? 'Ocultar barra lateral' : 'Fijar barra lateral'"
               :title="(sidebarMode === 'fixed' ? 'Ocultar barra lateral' : 'Fijar barra lateral') + ' (Ctrl + \\)'"
-              @click="toggleSidebarMode"
+              @click="toggleSidebar"
             />
           </div>
         </div>
@@ -1228,7 +1246,7 @@ onBeforeUnmount(() => {
       <header class="knote-topbar" :class="{ 'knote-topbar--writing': activePage?.type === 'doc' }">
         <div class="knote-topbar-left">
           <Button class="knote-mobile-nav" variant="glass" color="neutral" size="sm" :prefix-icon="Menu" aria-label="Abrir navegación" @click="mobileSidebarOpen = true" />
-          <Button v-if="sidebarMode !== 'fixed'" class="knote-sidebar-show" variant="soft" color="neutral" size="sm" :prefix-icon="PanelLeftOpen" aria-label="Mostrar barra lateral" title="Mostrar barra lateral (Ctrl + \\)" @click="setSidebarMode('fixed')" />
+          <Button v-if="!sidebarDocked" class="knote-sidebar-show" variant="soft" color="neutral" size="sm" :prefix-icon="PanelLeftOpen" aria-label="Mostrar barra lateral" title="Mostrar barra lateral (Ctrl + \\)" @click="setSidebarMode('fixed')" />
           <Breadcrumb :items="breadcrumbItems" separator="slash" size="sm" aria-label="Ubicación actual" @navigate="goBreadcrumb" />
         </div>
         <div class="knote-topbar-actions">

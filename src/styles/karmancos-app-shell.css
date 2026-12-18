@@ -806,6 +806,13 @@ button[role="tab"].bg-balsa-selected { color: var(--balsa-role-background); }
   backdrop-filter: none;
   transform: none !important;
 }
+/* Put away: it slides out, leaves the page its full width and cannot be reached by pointer or keyboard. */
+.knote-shell[data-sidebar="fixed"] .knote-sidebar { transition: transform 220ms cubic-bezier(.22,.72,.2,1), visibility 0s !important; }
+.knote-shell[data-sidebar-hidden] .knote-main { margin-left: 0; }
+.knote-shell[data-sidebar-hidden] .knote-sidebar {
+  visibility: hidden; transform: translateX(-100%) !important;
+  transition: transform 220ms cubic-bezier(.22,.72,.2,1), visibility 0s 220ms !important;
+}
 /* The sidebar header shares the top bar's exact height so both dividers form one straight line. */
 .knote-shell[data-sidebar="fixed"] .knote-sidebar > header { padding: 0 !important; }
 .knote-shell[data-sidebar="fixed"] .knote-sidebar-header {
