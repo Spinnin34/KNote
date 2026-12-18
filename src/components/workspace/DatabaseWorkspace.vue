@@ -408,7 +408,7 @@ function renameKey(event: KeyboardEvent, entry: PageEntry) {
                   @dragstart="draggingColumn = column.id; $event.dataTransfer?.setData('text/plain', column.name)"
                   @dragend="draggingColumn = dragOverColumn = ''">
                   <DropdownMenu :id="'column-menu-' + column.id" :label="'Opciones de columna ' + column.name" :items="columnMenu(column.id, index)"
-                    variant="surface" align="end" class="knote-column-menu" @select="columnAction($event, index)">
+                    :press-to-select="false" variant="surface" align="end" class="knote-column-menu" @select="columnAction($event, index)">
                     <template #trigger><Icon :icon="GripVertical" size="xs" /></template>
                   </DropdownMenu>
                 </span>

@@ -17,6 +17,7 @@ import { mergeClasses } from "./classes";
 import { roundedClasses, type Rounded } from "./form";
 import MenuList from "./MenuList.vue";
 import type { MenuItem, MenuSelection, MenuVariant } from "./menu";
+import { beginPressSelect, morphIn, morphOut } from "./menu-motion";
 import type { Shadow, ThemeInput } from "./theme";
 import type { ActionColor } from "./types";
 import { useResolvedThemeProps } from "./theme-context";
@@ -38,6 +39,8 @@ const rawProps = withDefaults(
     contained?: boolean;
     openOnHover?: boolean;
     disabled?: boolean;
+    /** Opens on press so one gesture can open, slide and choose. Turn off when the trigger is also a drag handle. */
+    pressToSelect?: boolean;
     theme?: ThemeInput;
   }>(),
   {
@@ -48,6 +51,7 @@ const rawProps = withDefaults(
     contained: false,
     openOnHover: false,
     disabled: false,
+    pressToSelect: true,
   },
 );
 const { props, theme } = useResolvedThemeProps(
@@ -150,6 +154,21 @@ function handleTriggerKeydown(event: KeyboardEvent): void {
   }
 }
 
+function handleTriggerPointerDown(event: PointerEvent): void {
+  if (!props.pressToSelect || props.openOnHover || props.disabled || model.value || !trigger.value) return;
+  beginPressSelect(event, {
+    trigger: trigger.value,
+    panel: () => layer.value,
+    itemSelector: '[role^="menuitem"]:not([disabled])',
+    open: () => { model.value = true; },
+    close: () => close(false),
+    hover: (item) => {
+      item.focus({ preventScroll: true });
+      if (item.getAttribute("aria-haspopup") && item.getAttribute("aria-expanded") !== "true") item.click();
+    },
+  });
+}
+
 function handleTriggerClick(event: MouseEvent): void {
   // Hover-open menus are already visible before a pointer click arrives. Keep
   // them open for that click so it can select an item instead of closing the
@@ -160,12 +179,15 @@ function handleTriggerClick(event: MouseEvent): void {
 
 watch(
   [model, () => props.side, () => props.align, () => props.theme],
-  async ([open]) => {
+  async ([open], previous) => {
     resolveContext();
     if (!open) return;
     await nextTick();
     updatePosition();
     list.value?.focusFirst();
+    if (previous[0]) return;
+    await nextTick();
+    if (model.value) morphIn(trigger.value, layer.value);
   },
   { immediate: true },
 );
@@ -208,6 +230,7 @@ onBeforeUnmount(() => {
       aria-haspopup="menu"
       :class="triggerClasses"
       @pointerenter="props.openOnHover && !props.disabled && (model = true)"
+      @pointerdown="handleTriggerPointerDown"
       @click="handleTriggerClick"
       @keydown="handleTriggerKeydown"
     >
@@ -215,12 +238,7 @@ onBeforeUnmount(() => {
     </button>
 
     <Teleport to="body" :disabled="props.contained">
-      <Transition
-        enter-active-class="transition-[opacity,transform] duration-150 ease-out"
-        enter-from-class="translate-y-1 opacity-0"
-        leave-active-class="transition-[opacity,transform] duration-100 ease-in"
-        leave-to-class="translate-y-1 opacity-0"
-      >
+      <Transition :css="false" @leave="(element, done) => morphOut(trigger, element, done)">
         <div
           v-if="model"
           ref="layer"

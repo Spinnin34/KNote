@@ -45,11 +45,12 @@ export function getAnchoredLayerPosition(
   const anchorRect = anchor.getBoundingClientRect();
   const layerRect = layer.getBoundingClientRect();
   const width = Math.min(
-    layerRect.width || 320,
+    // Layout size, not the painted one: the layer may still be growing out of its trigger.
+    layer.offsetWidth || layerRect.width || 320,
     Math.max(0, window.innerWidth - padding * 2),
   );
   const height = Math.min(
-    layerRect.height || 240,
+    layer.offsetHeight || layerRect.height || 240,
     Math.max(0, window.innerHeight - padding * 2),
   );
   const alternate = opposite(options.side);

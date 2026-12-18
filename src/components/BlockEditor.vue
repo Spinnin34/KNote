@@ -3135,6 +3135,7 @@ onBeforeUnmount(() => {
       </Button>
       <DropdownMenu
         :id="blockContextMenuId"
+        :press-to-select="false"
         label="Opciones del bloque"
         :items="blockContextMenuItems"
         variant="surface"
@@ -3262,7 +3263,7 @@ onBeforeUnmount(() => {
         <button type="button" class="knote-format-button" :aria-pressed="selectedCode" aria-label="Código en línea" title="Código en línea · Ctrl+E" @pointerdown.prevent @click="applyInline('insertHTML')"><Icon :icon="Code2" size="sm" /></button>
         <span class="knote-format-divider" aria-hidden="true" />
         <button type="button" class="knote-format-button" :aria-pressed="selectedLink" :aria-expanded="linkEditorOpen" aria-label="Enlace" title="Enlace · Ctrl+K" @pointerdown.prevent @click="startLinkEdit"><Icon :icon="Link2" size="sm" /></button>
-        <button type="button" class="knote-format-button knote-format-color-trigger" :aria-expanded="colorMenuOpen" aria-label="Color del texto y del fondo" title="Color" @pointerdown.prevent @click="toggleColorMenu"><span aria-hidden="true">A</span><Icon :icon="ChevronDown" size="xs" class="knote-format-chevron" /></button>
+        <button type="button" class="knote-format-button knote-format-color-trigger" :aria-expanded="colorMenuOpen" aria-label="Color del texto y del fondo" title="Color" @pointerdown.prevent @click="toggleColorMenu"><span aria-hidden="true">A</span></button>
       </div>
       <div class="knote-format-drawer" :aria-hidden="formatDrawer ? 'false' : 'true'">
         <div class="knote-format-drawer-inner">

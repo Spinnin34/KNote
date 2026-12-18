@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, ChevronRight, Circle } from "@lucide/vue";
-import { computed, nextTick, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { roundedClasses, type Rounded } from "./form";
 import type { Shadow, ThemeInput } from "./theme";
 import type { ActionColor } from "./types";
@@ -144,6 +144,18 @@ function selectItem(item: MenuItem, index: number): void {
   });
 }
 
+// Submenus follow the pointer after a short pause, so crossing other rows does not flicker.
+let submenuTimer: ReturnType<typeof setTimeout> | undefined;
+function cancelSubmenuTimer(): void { clearTimeout(submenuTimer); }
+function hoverItem(item: MenuItem, index: number): void {
+  activeIndex.value = index;
+  cancelSubmenuTimer();
+  const next = !item.disabled && item.children?.length ? index : null;
+  if (next === openSubmenuIndex.value) return;
+  submenuTimer = setTimeout(() => { openSubmenuIndex.value = next; }, 140);
+}
+onBeforeUnmount(cancelSubmenuTimer);
+
 function handleKeydown(event: KeyboardEvent, item: MenuItem, index: number): void {
   if (event.key === "ArrowDown") {
     event.preventDefault();
@@ -259,11 +271,11 @@ defineExpose({ focusFirst: focusActive });
           :aria-expanded="item.children?.length ? openSubmenuIndex === index : undefined"
           :class="itemClasses(item, index)"
           @focus="activeIndex = index"
-          @mouseenter="activeIndex = index"
+          @mouseenter="hoverItem(item, index)"
           @click="selectItem(item, index)"
           @keydown="handleKeydown($event, item, index)"
         >
-          <Icon v-if="item.icon" :icon="item.icon" size="md" />
+          <Icon v-if="item.icon" :icon="item.icon" size="md" :style="item.iconColor ? { color: item.iconColor } : undefined" />
           <span
             class="min-w-0 flex-1 truncate"
             :style="item.labelFontFamily ? { fontFamily: item.labelFontFamily } : undefined"
@@ -300,6 +312,7 @@ defineExpose({ focusFirst: focusActive });
           :shadow="props.shadow"
           :palette="props.palette"
           submenu
+          @mouseenter="cancelSubmenuTimer"
           @select="emit('select', $event)"
           @dismiss="emit('dismiss')"
           @close-submenu="openSubmenuIndex = null"

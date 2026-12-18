@@ -11,6 +11,7 @@ export interface MenuItem {
   label?: string;
   type?: MenuItemType;
   icon?: IconComponent;
+  iconColor?: string;
   /** Optional font preview for the visible item label. */
   labelFontFamily?: string;
   shortcut?: string;

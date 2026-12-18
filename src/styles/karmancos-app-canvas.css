@@ -340,7 +340,14 @@ button[id^="page-icon-"][id$="-trigger"] svg { width: 3.15rem; height: 3.15rem; 
 }
 [data-balsa="select-popover"][role="listbox"] [role="option"]:focus-visible { outline: 1px solid color-mix(in oklab, var(--balsa-role-accent) 38%, transparent) !important; outline-offset: -1px; }
 [data-balsa="select-popover"][role="listbox"] [role="option"] > [data-balsa="icon"] { color: var(--balsa-role-accent); }
-[data-balsa="select-popover"][role="listbox"]:popover-open { animation: knote-select-menu-in 140ms cubic-bezier(.2,.75,.25,1) both; transform-origin: top center; }
+[data-balsa="select-popover"][role="listbox"] {
+  translate: none !important;
+  transition: opacity 130ms ease, visibility 130ms, display 130ms allow-discrete, overlay 130ms allow-discrete !important;
+}
+[data-balsa="select-popover"][role="listbox"]:popover-open { transition: none !important; }
+[data-balsa="select-popover"][role="listbox"] [role="option"] { gap: .75rem; white-space: nowrap; }
+[data-balsa="select-popover"][role="listbox"] [role="option"] > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+[data-balsa="select-popover"][role="listbox"] [role="option"][data-active] { background: color-mix(in oklab, var(--balsa-role-foreground) 9%, var(--balsa-role-surface)) !important; }
 [data-balsa="select-popover"][role="listbox"][id^="database-entry-status-"],
 [data-balsa="select-popover"][role="listbox"][id^="database-entry-priority-"] { box-sizing: border-box; width: max-content !important; min-width: 9.5rem !important; max-width: min(15rem, calc(100vw - 1.5rem)) !important; }
 @keyframes knote-select-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }

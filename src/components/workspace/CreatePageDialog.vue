@@ -3,7 +3,6 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
 import Attachment from '@/components/ui/Attachment.vue';
 import type { ImportedPdf } from '@/lib/pdf-import';
-import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Modal from '@/components/ui/Modal.vue';
@@ -111,7 +110,7 @@ function submitPage(close?: () => void): void {
   <Modal id="create-page-dialog" v-model="isOpen" title="Crear una página" description="Elige el tipo y el lugar donde se guardará." presentation="dialog" variant="surface" size="lg" close-label="Cerrar creación de página">
     <div class="knote-create-form">
       <Input id="new-page-name" v-model="title" label="Nombre de la página" :placeholder="importMode ? files[0]?.name.replace(/\.pdf$/i, '') || 'Nombre del archivo' : 'Ej. Ideas para el proyecto'" size="md" variant="surface" @keydown.enter.prevent="submitPage()" />
-      <div class="knote-create-type-label"><span>TIPO DE PÁGINA</span><Badge variant="outline" color="secondary" size="sm">{{ importMode ? 'PDF' : props.pageTypeLabel(pageType) }}</Badge></div>
+      <div class="knote-create-type-label"><span>TIPO DE PÁGINA</span></div>
       <Tabs id="new-page-type-tabs" v-model="selectedType" :items="createTypeTabs" label="Tipo de página" type="segmented" variant="surface" size="sm" class="knote-create-tabs">
         <template #pdf>
           <Attachment id="import-pdf-file" v-model="files" label="Archivo PDF" accept=".pdf,application/pdf" :max-size="32 * 1024 * 1024" :disabled="Boolean(progress)" hint="Hasta 32 MB. Se recuperan el texto con formato, las tablas y las imágenes. Las páginas escaneadas se conservan como imágenes." />

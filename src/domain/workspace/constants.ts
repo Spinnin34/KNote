@@ -1,5 +1,4 @@
 import type { BoardStatus, CanvasWidth, DatabaseProperty, GlassStrength, ReadingDensity, TaskPriority, WorkspacePreferences } from '@/domain/workspace/types';
-import { BookOpen, Sparkles } from '@lucide/vue';
 
 export const BOARD_STATUSES: readonly BoardStatus[] = ['Por hacer', 'En curso', 'Hecho'];
 export const TASK_PRIORITIES: readonly TaskPriority[] = ['Baja', 'Media', 'Alta', 'Urgente'];
@@ -15,10 +14,6 @@ export const priorityOptions = [
 export const statusOptions = BOARD_STATUSES.map((status) => ({ label: status, value: status }));
 export const priorityCellOptions = priorityOptions;
 export const defaultPreferences: WorkspacePreferences = { glass: 'balanced', width: 'standard', density: 'comfortable' };
-export const preferenceTabs = [
-  { id: 'appearance', label: 'Apariencia', icon: Sparkles },
-  { id: 'reading', label: 'Lectura', icon: BookOpen },
-];
 export const glassOptions: { id: GlassStrength; label: string; description: string }[] = [
   { id: 'soft', label: 'Sutil', description: 'Menos desenfoque, más transparencia.' },
   { id: 'balanced', label: 'Equilibrado', description: 'Cristal visible con contenido nítido.' },

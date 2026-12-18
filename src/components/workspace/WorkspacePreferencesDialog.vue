@@ -1,19 +1,17 @@
 <script setup lang="ts">
 import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
-import Tabs from '@/components/ui/Tabs.vue';
-import { densityOptions, glassOptions, preferenceTabs, widthOptions } from '@/domain/workspace/constants';
-import type { WorkspacePreferences } from '@/domain/workspace/types';
-import type { CanvasWidth, GlassStrength, ReadingDensity, SidebarMode } from '@/domain/workspace/types';
+import SegmentedChoice from '@/components/workspace/SegmentedChoice.vue';
+import { densityOptions, glassOptions, widthOptions } from '@/domain/workspace/constants';
+import type { CanvasWidth, GlassStrength, ReadingDensity, SidebarMode, WorkspacePreferences } from '@/domain/workspace/types';
 import { LockKeyhole } from '@lucide/vue';
 
 defineProps<{ preferences: WorkspacePreferences; sidebarMode: SidebarMode }>();
 const sidebarOptions: { id: SidebarMode; label: string; description: string }[] = [
-  { id: 'fixed', label: 'Fija', description: 'La navegación ocupa su propia columna. Ocúltala con el botón de la esquina o con Ctrl + \\.' },
-  { id: 'floating', label: 'Flotante', description: 'La navegación aparece al acercar el puntero al borde izquierdo.' },
+  { id: 'fixed', label: 'Fija', description: 'Siempre visible, en su propia columna' },
+  { id: 'floating', label: 'Flotante', description: 'Aparece al acercarte al borde' },
 ];
 const isOpen = defineModel<boolean>({ required: true });
-const activeTab = defineModel<string>('activeTab', { required: true });
 const emit = defineEmits<{
   'set-preference': [key: 'glass', value: GlassStrength];
   'set-sidebar-mode': [value: SidebarMode];
@@ -22,60 +20,52 @@ const emit = defineEmits<{
   reset: [];
   'open-transfer': [];
 }>();
-
-function setPreference(key: 'glass', value: GlassStrength): void { emit('set-preference', key, value); }
-function setWidth(value: CanvasWidth): void { emit('set-width', value); }
-function setDensity(value: ReadingDensity): void { emit('set-density', value); }
 </script>
 
 <template>
-  <Modal id="workspace-preferences" v-model="isOpen" title="Personalizar tu espacio" description="Ajusta el cristal, el ancho de lectura y la densidad. Tus preferencias se guardan en este dispositivo." presentation="dialog" variant="glass" size="lg" close-label="Cerrar personalización">
-    <Tabs id="workspace-preference-tabs" v-model="activeTab" :items="preferenceTabs" label="Ajustes de apariencia y lectura" type="underline" variant="glass" size="sm" :panel-surface="false" class="knote-settings-tabs">
-      <template #appearance>
-        <div class="knote-settings-content">
-          <section class="knote-setting-section">
-            <div><h3>Barra lateral</h3><p>Elige si la navegación queda fija como una columna o flota sobre el contenido.</p></div>
-            <div class="knote-setting-choices" role="group" aria-label="Barra lateral">
-              <Button v-for="option in sidebarOptions" :key="option.id" variant="soft" color="neutral" size="sm" :aria-pressed="sidebarMode === option.id" :class="{ 'knote-choice--selected': sidebarMode === option.id }" @click="emit('set-sidebar-mode', option.id)">{{ option.label }}</Button>
-            </div>
-            <p class="knote-setting-hint">{{ sidebarOptions.find((option) => option.id === sidebarMode)?.description }}</p>
-          </section>
-          <section class="knote-setting-section">
-            <div><h3>Intensidad del cristal</h3><p>Controla la transparencia y el desenfoque de las superficies.</p></div>
-            <div class="knote-setting-choices" role="group" aria-label="Intensidad del cristal">
-              <Button v-for="option in glassOptions" :key="option.id" variant="soft" color="neutral" size="sm" :aria-pressed="preferences.glass === option.id" :class="{ 'knote-choice--selected': preferences.glass === option.id }" @click="setPreference('glass', option.id)">{{ option.label }}</Button>
-            </div>
-            <p class="knote-setting-hint">{{ glassOptions.find((option) => option.id === preferences.glass)?.description }}</p>
-          </section>
-          <div class="knote-glass-demo" aria-label="Vista previa de las superficies de vidrio"><span>VISTA PREVIA</span><strong>Un espacio con profundidad</strong><small>La paleta Karmancos se mantiene intacta.</small></div>
+  <Modal id="workspace-preferences" v-model="isOpen" title="Ajustes" description="Los cambios se aplican al momento." presentation="dialog" variant="surface" size="lg" close-label="Cerrar ajustes">
+    <div class="knote-settings">
+      <section aria-labelledby="settings-sidebar">
+        <h4 id="settings-sidebar">Barra lateral</h4>
+        <div class="knote-settings-cards" role="group" aria-labelledby="settings-sidebar">
+          <button v-for="option in sidebarOptions" :key="option.id" type="button" class="knote-settings-card" :aria-pressed="sidebarMode === option.id" @click="emit('set-sidebar-mode', option.id)">
+            <span class="knote-settings-thumb" :data-mode="option.id" aria-hidden="true"><i /><b /></span>
+            <strong>{{ option.label }}</strong><small>{{ option.description }}</small>
+          </button>
         </div>
-      </template>
-      <template #reading>
-        <div class="knote-settings-content">
-          <section class="knote-setting-section">
-            <div><h3>Ancho de lectura</h3><p>Adapta el lienzo al tipo de páginas que usas.</p></div>
-            <div class="knote-setting-choices" role="group" aria-label="Ancho de lectura">
-              <Button v-for="option in widthOptions" :key="option.id" variant="soft" color="neutral" size="sm" :aria-pressed="preferences.width === option.id" :class="{ 'knote-choice--selected': preferences.width === option.id }" @click="setWidth(option.id)">{{ option.label }}</Button>
-            </div>
-            <p class="knote-setting-hint">{{ widthOptions.find((option) => option.id === preferences.width)?.description }}</p>
-          </section>
-          <section class="knote-setting-section">
-            <div><h3>Densidad de listas</h3><p>Elige cuánto espacio hay entre filas y tareas.</p></div>
-            <div class="knote-setting-choices" role="group" aria-label="Densidad de listas">
-              <Button v-for="option in densityOptions" :key="option.id" variant="soft" color="neutral" size="sm" :aria-pressed="preferences.density === option.id" :class="{ 'knote-choice--selected': preferences.density === option.id }" @click="setDensity(option.id)">{{ option.label }}</Button>
-            </div>
-            <p class="knote-setting-hint">{{ densityOptions.find((option) => option.id === preferences.density)?.description }}</p>
-          </section>
+      </section>
+      <section aria-labelledby="settings-view">
+        <h4 id="settings-view">Apariencia y lectura</h4>
+        <div class="knote-settings-list">
+          <div class="knote-settings-row">
+            <div><strong>Ancho de página</strong><small>{{ widthOptions.find((option) => option.id === preferences.width)?.description }}</small></div>
+            <SegmentedChoice label="Ancho de página" :options="widthOptions" :value="preferences.width" @change="emit('set-width', $event)" />
+          </div>
+          <div class="knote-settings-row">
+            <div><strong>Densidad de listas</strong><small>{{ densityOptions.find((option) => option.id === preferences.density)?.description }}</small></div>
+            <SegmentedChoice label="Densidad de listas" :options="densityOptions" :value="preferences.density" @change="emit('set-density', $event)" />
+          </div>
+          <div class="knote-settings-row">
+            <div><strong>Efecto cristal</strong><small>{{ glassOptions.find((option) => option.id === preferences.glass)?.description }}</small></div>
+            <SegmentedChoice label="Efecto cristal" :options="glassOptions" :value="preferences.glass" @change="emit('set-preference', 'glass', $event)" />
+          </div>
         </div>
-      </template>
-    </Tabs>
-    <section class="knote-setting-section knote-setting-section--transfer">
-      <div><h3>Copias y migración</h3><p>Exporta o importa una transferencia cifrada para mover tus notas entre KNote web y Windows.</p></div>
-      <Button variant="soft" color="neutral" :prefix-icon="LockKeyhole" @click="emit('open-transfer')">Copias cifradas</Button>
-    </section>
+      </section>
+      <section aria-labelledby="settings-data">
+        <h4 id="settings-data">Datos</h4>
+        <div class="knote-settings-list">
+          <div class="knote-settings-row">
+            <div><strong>Copia cifrada</strong><small>Exporta o importa tus notas entre la web y Windows.</small></div>
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="LockKeyhole" @click="emit('open-transfer')">Abrir</Button>
+          </div>
+        </div>
+      </section>
+    </div>
     <template #footer>
-      <Button variant="soft" color="neutral" @click="emit('reset')">Restablecer</Button>
-      <Button variant="glass" color="neutral" @click="isOpen = false">Listo</Button>
+      <div class="knote-settings-footer">
+        <Button variant="soft" color="neutral" size="sm" @click="emit('reset')">Restablecer</Button>
+        <Button variant="solid" color="primary" size="sm" @click="isOpen = false">Listo</Button>
+      </div>
     </template>
   </Modal>
 </template>

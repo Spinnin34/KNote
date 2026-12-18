@@ -182,11 +182,16 @@ export function getAnchoredPopupPosition(
   const popupRect = popup.getBoundingClientRect();
   const viewportPadding = 8;
   const gap = 8;
+  // At least as wide as the trigger, and wider when a label would otherwise wrap.
+  const inlineWidth = popup.style.width;
+  popup.style.width = "max-content";
+  const naturalWidth = Math.min(popup.offsetWidth + 1, 352);
+  popup.style.width = inlineWidth;
   const width = Math.min(
-    triggerRect.width,
+    Math.max(triggerRect.width, naturalWidth),
     window.innerWidth - viewportPadding * 2,
   );
-  const height = popupRect.height || fallbackHeight;
+  const height = popup.offsetHeight || popupRect.height || fallbackHeight;
   const maxLeft = Math.max(
     viewportPadding,
     window.innerWidth - width - viewportPadding,

@@ -324,10 +324,18 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
 .knote-format-button--accent:hover { background: color-mix(in oklab, var(--balsa-role-accent) 86%, var(--balsa-role-foreground)); color: var(--balsa-role-accent-foreground, #fff); }
 .knote-format-chevron { width: .68rem !important; height: .68rem !important; opacity: .55; transition: transform 260ms var(--knote-format-ease, ease); }
 .knote-format-button[aria-expanded="true"] .knote-format-chevron { transform: rotate(180deg); opacity: .9; }
-.knote-format-color-trigger > span:first-child {
-  font-weight: 680; text-decoration: underline; text-decoration-color: var(--balsa-role-accent);
-  text-decoration-thickness: 2px; text-underline-offset: 3px;
+.knote-format-color-trigger { padding: 0 !important; }
+/* A centred letter with a colour bar under it; the bar widens while the colour drawer is open. */
+.knote-format-color-trigger > span {
+  position: relative; display: grid; width: 1rem; height: 1rem; place-items: center;
+  font-size: .86rem; font-weight: 680; line-height: 1;
 }
+.knote-format-color-trigger > span::after {
+  position: absolute; bottom: -.22rem; left: 50%; width: .7rem; height: 2px; border-radius: 2px;
+  background: var(--balsa-role-accent); content: ""; transform: translateX(-50%);
+  transition: width 220ms var(--knote-format-ease, ease);
+}
+.knote-format-color-trigger[aria-expanded="true"] > span::after { width: 1rem; }
 .knote-format-divider { width: 1px; height: 1.1rem; flex: 0 0 1px; margin: 0 .22rem; background: color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent); }
 
 /* The drawer unfolds out of the bar itself. Its width is tied to the bar, so the panel only ever

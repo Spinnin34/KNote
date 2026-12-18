@@ -64,6 +64,23 @@ function startDrag(item: SidebarItem, event: DragEvent): void {
   draggedItemId.value = item.id;
   event.dataTransfer?.setData('text/x-knote-page', item.id);
   if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+  showDragChip(item, event);
+}
+/** The pointer carries a compact chip with the page's own icon, colour and name. */
+function showDragChip(item: SidebarItem, event: DragEvent): void {
+  const row = event.currentTarget;
+  if (!(row instanceof HTMLElement) || !event.dataTransfer?.setDragImage) return;
+  const chip = document.createElement('div');
+  chip.className = 'knote-drag-chip';
+  chip.style.setProperty('--knote-item-icon-color', item.iconColor || 'var(--balsa-role-accent)');
+  const icon = row.querySelector('.knote-tree-icon')?.cloneNode(true);
+  if (icon) chip.append(icon);
+  const label = document.createElement('span');
+  label.textContent = item.label;
+  chip.append(label);
+  (row.closest('.knote-shell') ?? document.body).append(chip);
+  event.dataTransfer.setDragImage(chip, 14, 16);
+  window.setTimeout(() => chip.remove(), 0);
 }
 function dropPositionFor(item: SidebarItem, event: DragEvent): SidebarDropPosition {
   const row = event.currentTarget as HTMLElement;

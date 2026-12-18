@@ -24,6 +24,7 @@ import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import DatePicker from '@/components/ui/DatePicker.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Input from '@/components/ui/Input.vue';
+import Textarea from '@/components/ui/Textarea.vue';
 import Link from '@/components/ui/Link.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Progress from '@/components/ui/Progress.vue';
@@ -49,6 +50,7 @@ import type { NavigationLink } from '@/components/ui/navigation';
 import type { SidebarGroup, SidebarItem } from '@/components/ui/Sidebar.vue';
 import type { SidebarDropPosition } from '@/components/SidebarTree.vue';
 import { canMovePage, compareByPageOrder, descendantPageIds, effectiveParentId, movePage, movePageToParent } from '@/domain/workspace/page-order';
+import { pageAppearance } from '@/domain/workspace/page-appearance';
 import { deleteBlockImage, saveBlockImage } from '@/lib/block-images';
 import { getDesktopVaultError, isDesktopRuntime } from '@/lib/desktop-vault';
 import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
@@ -107,7 +109,6 @@ const preferencesOpen = ref(false);
 const accountModalOpen = ref(false);
 const dataTransferOpen = ref(false);
 const entryModalOpen = ref(false);
-const preferencesTab = ref('appearance');
 const entryEditingId = ref<string | null>(null);
 const entryTitle = ref('');
 const entryTag = ref('');
@@ -135,6 +136,8 @@ const createType = ref<PageType>('doc');
 const createParentId = ref<string | null>(null);
 const quickCapture = ref('');
 const commandOpen = ref(false);
+// The phone navigation is a modal layer of its own: it has to leave before another dialog can be used.
+watch([createModalOpen, preferencesOpen, commandOpen], (open) => { if (open.some(Boolean)) mobileSidebarOpen.value = false; });
 const commandQuery = ref('');
 watch(commandOpen, (open) => { if (open) commandQuery.value = ''; });
 watch(pageContextMenuOpen, (open) => { if (!open) scheduleSidebarClose(true); });
@@ -244,10 +247,11 @@ function pageTypeIcon(type: PageType): LucideIcon {
   return { folder: Folder, doc: FileText, code: Code2, board: LayoutDashboard, database: Table2, calendar: CalendarDays, tasks: ListTodo }[type];
 }
 function pageIcon(page: WorkspacePage): LucideIcon {
-  return pageIconOptions.find((option) => option.id === page.icon)?.icon ?? pageTypeIcon(page.type);
+  const { icon } = pageAppearance(pages.value, page);
+  return pageIconOptions.find((option) => option.id === icon)?.icon ?? pageTypeIcon(page.type);
 }
 function pageIconColor(page: WorkspacePage): string {
-  return page.iconColor || 'var(--balsa-role-accent)';
+  return pageAppearance(pages.value, page).iconColor || 'var(--balsa-role-accent)';
 }
 function pageIconStyle(page: WorkspacePage): Record<string, string> {
   return { '--knote-page-icon-color': pageIconColor(page) };
@@ -281,7 +285,7 @@ function sidebarItemsFor(parentId: string | null): SidebarGroup['items'] {
   return orderedPages.value.filter((page) => effectiveParentId(pages.value, page) === parentId).map((page) => {
     const children = sidebarItemsFor(page.id);
     return {
-      id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: page.iconColor,
+      id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: pageAppearance(pages.value, page).iconColor,
       kind: page.type === 'folder' ? 'folder' as const : 'page' as const, menu: true, draggable: true,
       ...(page.favorite ? { badge: '★' } : {}),
       ...(children.length ? { children } : {}),
@@ -290,19 +294,10 @@ function sidebarItemsFor(parentId: string | null): SidebarGroup['items'] {
 }
 const sidebarGroups = computed<readonly SidebarGroup[]>(() => {
   const recentItems = recentPages.value.slice(0, 7).map((page) => ({
-    id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: page.iconColor, menu: true,
+    id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: pageAppearance(pages.value, page).iconColor, menu: true,
     ...(page.favorite ? { badge: '★' } : {}),
   }));
-  const meetingItems = meetingsFolder.value
-    ? [{ id: meetingsFolder.value.id, label: meetingsFolder.value.title, icon: pageIcon(meetingsFolder.value) }]
-    : agendaPage.value
-      ? [{ id: agendaPage.value.id, label: agendaPage.value.title || 'Ver agenda', icon: pageIcon(agendaPage.value) }]
-      : [{ id: 'meetings-empty', label: 'No hay calendarios', icon: CalendarDays, disabled: true }];
   return [
-    { id: 'meetings', label: 'Reuniones', items: [
-      ...meetingItems,
-      { id: 'create-meeting-note', label: 'Nueva nota de reunión', icon: Plus },
-    ] },
     { id: 'recents', label: 'Recientes', items: recentItems },
     { id: 'private', label: 'Privado', items: sidebarItemsFor(null), reorderable: true },
   ];
@@ -316,15 +311,17 @@ const breadcrumbItems = computed(() => {
     const parentId: string | null = cursor.parentId;
     cursor = parentId ? pages.value.find((page) => page.id === parentId) : undefined;
   }
+  const openTask = entryInspectorOpen.value && expandedTask.value ? detailEntry.value : null;
   return [
     { label: 'Mi espacio', href: '#home' },
-    ...ancestors.map((page, index) => index === ancestors.length - 1
+    ...ancestors.map((page, index) => index === ancestors.length - 1 && !openTask
       ? { label: page.title || 'Sin título', current: true }
       : { label: page.title || 'Sin título', href: '#' + page.id }),
+    ...(openTask ? [{ label: openTask.title || 'Sin título', current: true }] : []),
   ];
 });
 const pageMenuItems = computed<readonly MenuItem[]>(() => [
-  { id: 'favorite', type: 'checkbox', label: activePage.value?.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star, checked: Boolean(activePage.value?.favorite), disabled: !activePage.value },
+  { id: 'favorite', label: activePage.value?.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star, disabled: !activePage.value },
   { id: 'share-page', label: 'Compartir o publicar documento', icon: Link2, disabled: !activePage.value },
   { id: 'copy-local-link', label: 'Copiar enlace local', icon: Link2, disabled: !activePage.value },
   ...(saveState.value === 'pending' || saveState.value === 'error'
@@ -341,7 +338,7 @@ function moveTargetItems(page: WorkspacePage): MenuItem[] {
   const folders = orderedPages.value.filter((candidate) => candidate.type === 'folder' && !blocked.has(candidate.id));
   return [
     { id: 'move:root', label: 'Privado (sin carpeta)', icon: House, disabled: currentParent === null },
-    ...folders.map((folder) => ({ id: 'move:' + folder.id, label: folder.title || 'Sin título', icon: pageIcon(folder), disabled: currentParent === folder.id })),
+    ...folders.map((folder) => ({ id: 'move:' + folder.id, label: folder.title || 'Sin título', icon: pageIcon(folder), iconColor: pageAppearance(pages.value, folder).iconColor, disabled: currentParent === folder.id })),
   ];
 }
 const sidebarPageMenuItems = computed<readonly MenuItem[]>(() => {
@@ -522,8 +519,6 @@ function handleSidebarPointerLeave(): void {
 }
 function handleSidebarFocusOut(): void { scheduleSidebarClose(true); }
 function onSidebarSelect(item: { id: string }): void {
-  if (item.id === 'create-meeting-note') { openCreatePage('doc', meetingsFolder.value?.id ?? null); return; }
-  if (item.id === 'meetings-empty') return;
   setActive(item.id);
 }
 function openMeetings(): void {
@@ -534,6 +529,7 @@ function openMeetings(): void {
 function goHome(): void { setActive('home'); }
 function goBreadcrumb(item: NavigationLink, event: MouseEvent): void {
   event.preventDefault();
+  if (entryInspectorOpen.value && expandedTask.value) closeEntryDetails();
   setActive(item.link.slice(1) || 'home');
 }
 function openCreatePage(type: PageType = 'doc', parentId: string | null = activePage.value?.type === 'folder' ? activePage.value.id : null): void {
@@ -1271,7 +1267,7 @@ onBeforeUnmount(() => {
           </div>
           <header class="knote-page-heading">
             <div class="knote-page-glyph knote-page-glyph-controls">
-              <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="activePage.iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
+              <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="pageAppearance(pages, activePage).iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
             </div>
             <Badge variant="outline" color="secondary" size="sm">CARPETA</Badge>
             <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Nombre de la carpeta" placeholder="Nueva carpeta" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
@@ -1295,7 +1291,7 @@ onBeforeUnmount(() => {
         <template v-else-if="activePage.type === 'code'">
           <header class="knote-page-heading knote-document-heading knote-code-page-heading">
             <div class="knote-page-glyph knote-page-glyph-controls">
-              <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="activePage.iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
+              <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="pageAppearance(pages, activePage).iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
             </div>
             <Badge variant="outline" color="secondary" size="sm">PYTHON</Badge>
             <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Título de la página" placeholder="Python" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
@@ -1316,7 +1312,7 @@ onBeforeUnmount(() => {
           </div>
           <header class="knote-page-heading knote-document-heading">
             <div class="knote-page-glyph knote-page-glyph-controls">
-              <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="activePage.iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
+              <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="pageAppearance(pages, activePage).iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
             </div>
             <Badge v-if="activePage.type !== 'doc'" variant="outline" color="secondary" size="sm">{{ pageTypeLabel(activePage.type).toUpperCase() }}</Badge>
             <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Título de la página" placeholder="Sin título" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
@@ -1420,7 +1416,7 @@ onBeforeUnmount(() => {
       <aside v-if="entryInspectorOpen && detailEntry && detailPage" class="knote-entry-inspector" :aria-label="'Editar ' + detailEntry.title">
         <Card variant="surface" padding="none" class="knote-entry-inspector-card" :aria-label="detailEntry.title" role="region">
           <header id="task-document-header" tabindex="-1" class="knote-entry-inspector-header">
-            <div class="knote-task-path"><Icon :icon="pageIcon(detailPage)" size="sm" /><small>{{ detailPage.title }}</small><Icon :icon="ChevronRight" size="xs" />
+            <div class="knote-task-path"><Icon :icon="pageIcon(detailPage)" size="sm" :style="{ color: pageIconColor(detailPage) }" /><small>{{ detailPage.title }}</small><Icon :icon="ChevronRight" size="xs" />
               <Button v-if="detailParent" variant="soft" color="neutral" size="sm" class="knote-parent-task"
                 :title="detailParent.title" :aria-label="'Volver a la tarea ' + detailParent.title" @click="openEntryDetails(detailPage, detailParent)"><span>{{ detailParent.title }}</span></Button>
               <Icon v-if="detailParent" :icon="ChevronRight" size="xs" /><span>{{ detailParent ? 'Subtarea' : 'Tarea' }}</span></div>
@@ -1435,7 +1431,7 @@ onBeforeUnmount(() => {
           <div ref="entryInspectorScroll" class="knote-entry-inspector-scroll">
             <div class="knote-entry-detail-title-row">
               <PageIconPicker :id="'entry-icon-' + detailEntry.id" :label="'Personalizar icono de ' + detailEntry.title" :icon="entryIcon(detailEntry)" :icon-id="detailEntry.icon" :options="pageIconOptions" :color="detailEntry.iconColor" subject="tarea" class="knote-entry-icon-picker" @update:icon-id="setEntryIcon(detailPage, detailEntry, $event)" @update:color="setEntryIconColor(detailPage, detailEntry, $event)" />
-              <Input id="entry-detail-title" :model-value="detailEntry.title" label="Título de la tarea" placeholder="Sin título" size="md" variant="surface" class="knote-entry-inspector-title" @update:model-value="updateDetailTitle" />
+              <Textarea id="entry-detail-title" :model-value="detailEntry.title" label="Título de la tarea" placeholder="Sin título" :rows="1" auto-expand resizable="none" variant="surface" class="knote-entry-inspector-title" @update:model-value="updateDetailTitle" @keydown.enter.prevent />
             </div>
 
             <Collapsible id="task-properties" v-model="propertiesOpen" title="Propiedades" size="sm" class="knote-task-disclosure">
@@ -1510,7 +1506,6 @@ onBeforeUnmount(() => {
 
             <WorkspacePreferencesDialog
         v-model="preferencesOpen"
-        v-model:active-tab="preferencesTab"
         :preferences="preferences"
         :sidebar-mode="sidebarMode"
         @set-sidebar-mode="setSidebarMode"

@@ -27,6 +27,7 @@ import { type Shadow, type ThemeInput } from "./theme";
 import { useResolvedThemeProps } from "./theme-context";
 import { mergeClasses, withoutClassAttribute } from "./classes";
 import Icon from "./Icon.vue";
+import { beginPressSelect, morphIn } from "./menu-motion";
 
 export interface SelectOption {
   label: string;
@@ -259,6 +260,21 @@ async function openMenu(): Promise<void> {
     menu.value?.showPopover();
   }
   positionMenu();
+  await nextTick();
+  if (isOpen.value) morphIn(trigger.value, menu.value);
+}
+
+function handleTriggerPointerDown(event: PointerEvent): void {
+  if (isDisabled.value || isOpen.value || !trigger.value) return;
+  const button = trigger.value;
+  beginPressSelect(event, {
+    trigger: button,
+    panel: () => menu.value,
+    itemSelector: '[role="option"]:not([disabled])',
+    open: () => { button.focus({ preventScroll: true }); void openMenu(); },
+    close: closeMenu,
+    hover: (item) => activateOption(Array.from(menu.value?.querySelectorAll('[role="option"]') ?? []).indexOf(item)),
+  });
 }
 
 function closeMenu(): void {
@@ -347,7 +363,10 @@ function handleKeydown(event: KeyboardEvent): void {
     if (option) selectOption(option);
   }
 
-  if (event.key === "Escape") {
+  if (event.key === "Escape" && isOpen.value) {
+    // Only the list closes; a dialog around it stays open.
+    event.preventDefault();
+    event.stopPropagation();
     closeMenu();
   }
 
@@ -376,13 +395,13 @@ watch(isDisabled, (disabled) => {
 
 onMounted(() => {
   supportsPopover.value = "showPopover" in HTMLElement.prototype;
-  document.addEventListener("pointerdown", handleDocumentPointerDown);
+  document.addEventListener("pointerdown", handleDocumentPointerDown, true);
   window.addEventListener("resize", handleViewportChange);
   window.addEventListener("scroll", handleViewportChange, true);
 });
 
 onBeforeUnmount(() => {
-  document.removeEventListener("pointerdown", handleDocumentPointerDown);
+  document.removeEventListener("pointerdown", handleDocumentPointerDown, true);
   window.removeEventListener("resize", handleViewportChange);
   window.removeEventListener("scroll", handleViewportChange, true);
 });
@@ -422,6 +441,7 @@ onBeforeUnmount(() => {
         data-balsa-control
         aria-haspopup="listbox"
         role="combobox"
+        @pointerdown="handleTriggerPointerDown"
         @click="toggleMenu"
         @keydown="handleKeydown"
       >
@@ -442,7 +462,7 @@ onBeforeUnmount(() => {
         :data-shadow="props.shadow"
         :id="menuId"
         ref="menu"
-        popover="auto"
+        popover="manual"
         :class="menuClasses"
         :style="[menuStyle, portalPresentation.style]"
         role="listbox"
@@ -457,6 +477,7 @@ onBeforeUnmount(() => {
           role="option"
           :disabled="option.disabled"
           :aria-selected="isOptionSelected(option)"
+          :data-active="props.options.indexOf(option) === activeOptionIndex || undefined"
           :class="optionClasses[option.value]"
           @pointerenter="activateOption(props.options.indexOf(option))"
           @click="selectOption(option)"

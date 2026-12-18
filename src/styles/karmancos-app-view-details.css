@@ -511,5 +511,51 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 /* Leave a real gutter for the block controls on mouse-driven screens, as Notion does. */
 @media (min-width: 1024px) and (hover: hover) {
   .knote-canvas--board, .knote-canvas--calendar, .knote-canvas--document:not(.knote-canvas--writing) { padding-inline: clamp(1.25rem, 4.5vw, 3.75rem); }
-  .knote-block-editor-shell.knote-task-detail-editor { padding-left: 3.3rem; }
 }
+
+/* ── Task panel: one left edge for title, properties, subtasks and document ─────────── */
+.knote-entry-inspector-scroll {
+  --knote-task-edge: 3.4rem;
+  padding: 2rem var(--knote-task-edge) 7rem; scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent) transparent;
+}
+.knote-entry-inspector-scroll > * { max-width: 46rem; }
+.knote-entry-detail-title-row { display: flex !important; flex-direction: column; align-items: stretch; gap: .55rem; margin-bottom: 1.25rem; }
+.knote-entry-detail-title-row > :first-child { align-self: flex-start; }
+.knote-entry-detail-title-row > :first-child > button {
+  min-height: 0 !important; margin-left: -.35rem; padding: .35rem !important; border: 0 !important; border-radius: .6rem !important;
+  background: transparent !important; box-shadow: none !important;
+}
+.knote-entry-detail-title-row > :first-child > button:hover { background: color-mix(in oklab, var(--balsa-role-foreground) 7%, transparent) !important; }
+.knote-entry-detail-title-row > [data-balsa="textarea"], .knote-entry-detail-title-row > :last-child { width: 100%; max-width: none; }
+.knote-entry-detail-title-row textarea.knote-entry-inspector-title {
+  display: block; width: 100%; min-height: 0 !important; padding: 0 !important; border: 0 !important; background: transparent !important;
+  box-shadow: none !important; font-size: 1.75rem !important; font-weight: 700 !important; line-height: 1.2 !important;
+  letter-spacing: -.025em; overflow: hidden !important; overflow-wrap: anywhere;
+}
+.knote-task-disclosure { margin-block: 0 .35rem; }
+.knote-task-disclosure > h3 > button {
+  min-height: 2.1rem; padding: 0 !important; border: 0 !important; border-radius: 0; background: transparent !important;
+  color: color-mix(in oklab, var(--balsa-role-foreground) 62%, transparent); font-size: .78rem !important; font-weight: 600;
+}
+.knote-task-disclosure > h3 > button:hover { color: var(--balsa-role-foreground); }
+.knote-task-disclosure [id$="-content"], .knote-task-disclosure [id$="-content"] > * { padding-inline: 0 !important; }
+.knote-entry-detail-properties { display: grid; gap: .1rem; padding: 0 !important; }
+.knote-task-disclosure .knote-detail-property-row { margin: 0; padding-inline: 0 !important; border-radius: .5rem; }
+.knote-task-checklist { padding-inline: 0; }
+.knote-task-checklist-items > li, .knote-task-checklist > .knote-sheet-inline-form { margin-inline: 0; padding-inline: 0; }
+.knote-entry-detail-content { margin-top: .9rem; padding-top: 1.1rem; }
+.knote-entry-detail-content .knote-task-detail-editor, .knote-entry-detail-content .knote-block-editor { padding-inline: 0 !important; }
+@media (max-width: 680px) { .knote-entry-inspector-scroll { --knote-task-edge: 1.2rem; padding-top: 1.3rem; } }
+
+/* "Open as page": the task stops being a card and reads like any other document. */
+.knote-main--task-page .knote-entry-inspector { height: calc(100dvh - var(--knote-topbar-height, 2.9rem)); margin: 0; top: var(--knote-topbar-height, 2.9rem); animation: knote-task-page-in 240ms cubic-bezier(.32, .72, 0, 1) both; }
+.knote-main--task-page .knote-entry-inspector-card[data-balsa="card"] { border: 0 !important; border-radius: 0 !important; background: transparent !important; }
+.knote-main--task-page .knote-entry-inspector-header { padding-inline: 1.25rem; border-bottom: 0; }
+.knote-main--task-page .knote-entry-inspector-scroll { padding-top: clamp(2rem, 8vh, 5rem); }
+.knote-main--task-page .knote-entry-detail-title-row textarea.knote-entry-inspector-title { font-size: 2.45rem !important; }
+@keyframes knote-task-page-in { from { opacity: 0; transform: translateX(1.5rem); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .knote-main--task-page .knote-entry-inspector { animation: none; } }
+.knote-entry-detail-title-row label { position: absolute !important; width: 1px; height: 1px; margin: 0 !important; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.knote-entry-detail-title-row textarea.knote-entry-inspector-title { height: auto !important; field-sizing: content; }
+.knote-main--task-page .knote-task-path { visibility: hidden; }

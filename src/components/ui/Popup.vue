@@ -8,6 +8,7 @@ import {
   watch,
 } from "vue";
 import { mergeClasses } from "./classes";
+import { morphIn, morphOut } from "./menu-motion";
 import {
   getAnchoredLayerPosition,
   type AnchoredAlign,
@@ -92,7 +93,7 @@ const triggerClasses = computed(() =>
 );
 const panelClasses = computed(() =>
   mergeClasses(
-    "z-[60] max-w-[calc(100vw-1rem)] overflow-auto border p-balsa-md shadow-balsa-panel outline-none transition-[opacity,transform] duration-150",
+    "z-[60] max-w-[calc(100vw-1rem)] overflow-auto border p-balsa-md shadow-balsa-panel outline-none",
     props.contained ? "absolute" : "fixed",
     sizeClasses[props.size],
     roundedClasses[props.rounded],
@@ -160,12 +161,15 @@ function handleKeydown(event: KeyboardEvent): void {
 
 watch(
   [model, () => props.side, () => props.align, () => props.theme],
-  async ([open]) => {
+  async ([open], previous) => {
     resolveContext();
     if (!open) return;
     await nextTick();
     updatePosition();
     if (props.initialFocus) focusPanel();
+    if (previous[0]) return;
+    await nextTick();
+    if (model.value) morphIn(trigger.value, panel.value);
   },
   { immediate: true },
 );
@@ -218,12 +222,7 @@ onMounted(() => {
     </button>
 
     <Teleport to="body" :disabled="props.contained">
-      <Transition
-        enter-active-class="transition-[opacity,transform] duration-150 ease-out"
-        enter-from-class="translate-y-1 opacity-0"
-        leave-active-class="transition-[opacity,transform] duration-100 ease-in"
-        leave-to-class="translate-y-1 opacity-0"
-      >
+      <Transition :css="false" @leave="(element, done) => morphOut(trigger, element, done)">
         <section
           v-if="model"
           :id="props.id"
