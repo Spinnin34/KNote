@@ -18,7 +18,7 @@ it('converts a selected list item into a table and preserves both list segments 
     vi.spyOn(range, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 180, 50, 20));
     window.getSelection()?.addRange(range);
     document.dispatchEvent(new Event('selectionchange'));
-    const formatTrigger = 'button[aria-label="Más formatos de texto"]';
+    const formatTrigger = 'button.knote-format-button--wide';
     await vi.waitFor(() => expect(wrapper.find(formatTrigger).exists()).toBe(true));
     await wrapper.get(formatTrigger).trigger('click');
     const tableOption = wrapper.findAll('[role="option"]').find((option) => option.text() === 'Tabla');

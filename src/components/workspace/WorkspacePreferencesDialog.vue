@@ -4,14 +4,19 @@ import Modal from '@/components/ui/Modal.vue';
 import Tabs from '@/components/ui/Tabs.vue';
 import { densityOptions, glassOptions, preferenceTabs, widthOptions } from '@/domain/workspace/constants';
 import type { WorkspacePreferences } from '@/domain/workspace/types';
-import type { CanvasWidth, GlassStrength, ReadingDensity } from '@/domain/workspace/types';
+import type { CanvasWidth, GlassStrength, ReadingDensity, SidebarMode } from '@/domain/workspace/types';
 import { LockKeyhole } from '@lucide/vue';
 
-defineProps<{ preferences: WorkspacePreferences }>();
+defineProps<{ preferences: WorkspacePreferences; sidebarMode: SidebarMode }>();
+const sidebarOptions: { id: SidebarMode; label: string; description: string }[] = [
+  { id: 'fixed', label: 'Fija', description: 'La navegación ocupa su propia columna. Ocúltala con el botón de la esquina o con Ctrl + \\.' },
+  { id: 'floating', label: 'Flotante', description: 'La navegación aparece al acercar el puntero al borde izquierdo.' },
+];
 const isOpen = defineModel<boolean>({ required: true });
 const activeTab = defineModel<string>('activeTab', { required: true });
 const emit = defineEmits<{
   'set-preference': [key: 'glass', value: GlassStrength];
+  'set-sidebar-mode': [value: SidebarMode];
   'set-width': [value: CanvasWidth];
   'set-density': [value: ReadingDensity];
   reset: [];
@@ -28,6 +33,13 @@ function setDensity(value: ReadingDensity): void { emit('set-density', value); }
     <Tabs id="workspace-preference-tabs" v-model="activeTab" :items="preferenceTabs" label="Ajustes de apariencia y lectura" type="underline" variant="glass" size="sm" :panel-surface="false" class="knote-settings-tabs">
       <template #appearance>
         <div class="knote-settings-content">
+          <section class="knote-setting-section">
+            <div><h3>Barra lateral</h3><p>Elige si la navegación queda fija como una columna o flota sobre el contenido.</p></div>
+            <div class="knote-setting-choices" role="group" aria-label="Barra lateral">
+              <Button v-for="option in sidebarOptions" :key="option.id" variant="soft" color="neutral" size="sm" :aria-pressed="sidebarMode === option.id" :class="{ 'knote-choice--selected': sidebarMode === option.id }" @click="emit('set-sidebar-mode', option.id)">{{ option.label }}</Button>
+            </div>
+            <p class="knote-setting-hint">{{ sidebarOptions.find((option) => option.id === sidebarMode)?.description }}</p>
+          </section>
           <section class="knote-setting-section">
             <div><h3>Intensidad del cristal</h3><p>Controla la transparencia y el desenfoque de las superficies.</p></div>
             <div class="knote-setting-choices" role="group" aria-label="Intensidad del cristal">

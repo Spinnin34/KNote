@@ -8,7 +8,7 @@ import { roundedClasses, type Rounded } from "./form";
 import type { Shadow, ThemeInput } from "./theme";
 import { useResolvedThemeProps } from "./theme-context";
 import type { IconComponent } from "./Icon.vue";
-import SidebarTree from "../SidebarTree.vue";
+import SidebarTree, { type SidebarDropPosition } from "../SidebarTree.vue";
 
 export interface SidebarItem {
   id: string;
@@ -18,12 +18,19 @@ export interface SidebarItem {
   iconColor?: string;
   badge?: string;
   disabled?: boolean;
+  /** Folders accept dropped pages and offer a quick "add page inside" action. */
+  kind?: "folder" | "page";
+  /** Shows the row's "…" button and the right-click menu. */
+  menu?: boolean;
+  draggable?: boolean;
   children?: readonly SidebarItem[];
 }
 export interface SidebarGroup {
   id: string;
   label?: string;
   items: readonly SidebarItem[];
+  /** Rows of this group can be dragged to reorder them or move them into folders. */
+  reorderable?: boolean;
 }
 export type SidebarVariant = "surface" | "outline" | "soft" | "glass";
 export type SidebarSide = "left" | "right";
@@ -45,6 +52,7 @@ const rawProps = withDefaults(
     rounded?: Rounded;
     shadow?: Shadow;
     theme?: ThemeInput;
+    canDrop?: (draggedId: string, targetId: string, position: SidebarDropPosition) => boolean;
   }>(),
   {
     side: "left",
@@ -61,7 +69,12 @@ const { props, theme } = useResolvedThemeProps(
   rawProps,
   { variant: "surface", rounded: "lg", shadow: "auto" } as const,
 );
-const emit = defineEmits<{ select: [item: SidebarItem] }>();
+const emit = defineEmits<{
+  select: [item: SidebarItem];
+  "item-menu": [item: SidebarItem, point: { x: number; y: number }];
+  "item-add": [item: SidebarItem];
+  "item-move": [draggedId: string, targetId: string | null, position: SidebarDropPosition];
+}>();
 const active = defineModel<string>({ default: "" });
 const collapsed = defineModel<boolean>("collapsed", { default: false });
 const mobileOpen = defineModel<boolean>("mobileOpen", { default: false });
@@ -114,6 +127,17 @@ function select(item: SidebarItem): void {
   }
   activate(item);
 }
+function expand(item: SidebarItem): void {
+  if (expanded.value.has(item.id)) return;
+  expanded.value = new Set([...expanded.value, item.id]);
+}
+function reveal(id: string, ancestors: readonly string[]): void {
+  const next = new Set(expanded.value);
+  ancestors.forEach((ancestor) => next.add(ancestor));
+  if (id) next.add(id);
+  expanded.value = next;
+}
+defineExpose({ reveal });
 function activate(item: SidebarItem): void {
   if (item.disabled) return;
   active.value = item.id;
@@ -168,8 +192,14 @@ onBeforeUnmount(() => document.removeEventListener("keydown", handleShortcut));
             :expanded="expanded"
             :item-classes="itemClasses"
             :label-classes="labelClasses"
+            :reorderable="group.reorderable"
+            :can-drop="props.canDrop"
             @select="select"
             @open="activate"
+            @expand="expand"
+            @menu="(item, point) => emit('item-menu', item, point)"
+            @add="emit('item-add', $event)"
+            @move="(dragged, target, position) => emit('item-move', dragged, target, position)"
           />
         </section>
       </nav>
@@ -177,6 +207,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", handleShortcut));
     </aside>
     <Button class="lg:hidden" :prefix-icon="Menu" :aria-label="props.mobileBreakpointLabel" @click="mobileOpen = true">{{ props.mobileBreakpointLabel }}</Button>
     <Drawer :id="`${props.id}-mobile`" v-model="mobileOpen" :title="props.label" :side="props.side" size="lg" :theme="props.theme">
+      <div v-if="$slots.header" class="knote-drawer-header"><slot name="header" :collapsed="false" /></div>
       <nav :aria-label="props.label">
         <section v-for="group in props.groups" :key="group.id" class="mb-balsa-xl">
           <small v-if="group.label" class="mb-balsa-xs block text-balsa-muted-foreground">{{ group.label }}</small>
@@ -190,6 +221,9 @@ onBeforeUnmount(() => document.removeEventListener("keydown", handleShortcut));
             label-classes="min-w-0 flex-1 truncate"
             @select="select"
             @open="activate"
+            @expand="expand"
+            @menu="(item, point) => emit('item-menu', item, point)"
+            @add="emit('item-add', $event)"
           />
         </section>
       </nav>

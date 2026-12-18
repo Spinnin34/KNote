@@ -488,3 +488,28 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-entry-inspector-header-actions > [data-balsa="button"] { padding: .28rem !important; border-radius: .48rem; }
 .knote-entry-inspector-header-actions > [data-balsa="button"] svg { width: 1rem; height: 1rem; }
 .knote-detail-property-row .knote-tag-select[data-balsa-control] { padding-right: 1.4rem !important; }
+
+/* Headings keep a clear hierarchy: Tailwind's reset had left them at body weight. */
+.knote-block-editor :is(h1, h2, h3, h4),
+.knote-document-preview :is(h1, h2, h3, h4),
+.knote-public-document :is(h2, h3, h4) { font-weight: 640; }
+.knote-block-editor h4 { font-weight: 620; }
+
+@media (max-width: 680px) {
+  /* The save state becomes a dot so the page title keeps the room in the top bar. */
+  .knote-document-save-status { max-width: none; gap: 0; font-size: 0; }
+  .knote-document-save-status::before { width: .45rem; height: .45rem; }
+  .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child > span { max-width: 11rem; }
+  /* "Añadir portada" is a quiet text action on phones instead of a full-width button. */
+  .knote-page-banner-empty { justify-content: flex-start; margin: -.5rem 0 .2rem; }
+  .knote-page-banner-empty [data-balsa="attachment"] > label:nth-of-type(2) {
+    min-height: 1.9rem; padding: .25rem .45rem; border-color: transparent !important;
+    background: transparent !important; backdrop-filter: none; color: var(--balsa-role-secondary);
+  }
+}
+
+/* Leave a real gutter for the block controls on mouse-driven screens, as Notion does. */
+@media (min-width: 1024px) and (hover: hover) {
+  .knote-canvas--board, .knote-canvas--calendar, .knote-canvas--document:not(.knote-canvas--writing) { padding-inline: clamp(1.25rem, 4.5vw, 3.75rem); }
+  .knote-block-editor-shell.knote-task-detail-editor { padding-left: 3.3rem; }
+}

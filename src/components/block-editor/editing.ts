@@ -214,7 +214,7 @@ function isGenerated(element: HTMLElement): boolean {
  */
 export function cleanGeneratedStyles(root: HTMLElement): void {
   const generated = Array.from(root.querySelectorAll<HTMLElement>(
-    ':is(span, a, strong, b, em, i, u, s, del, strike, code, mark:not([data-knote-color]))[style]',
+    ':is(span:not([data-knote-text-color]), a, strong, b, em, i, u, s, del, strike, code, mark:not([data-knote-color]))[style]',
   )).filter((element) => !element.closest('[contenteditable="false"], .knote-table-block') && isGenerated(element));
   if (!generated.length) return;
   const selection = window.getSelection();

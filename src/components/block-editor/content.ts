@@ -324,7 +324,7 @@ export function calloutGlyph(value: string | null | undefined): string {
 }
 export function sanitizeNodes(nodes: NodeListOf<ChildNode> | ChildNode[]): string {
   return Array.from(nodes).map((node) => {
-    if (node.nodeType === Node.TEXT_NODE) return escapeHtml(node.textContent || '');
+    if (node.nodeType === Node.TEXT_NODE) return escapeHtml((node.textContent || '').replaceAll('\u200b', ''));
     if (!(node instanceof HTMLElement)) return '';
     const tag = node.nodeName.toUpperCase();
     if (omittedTags.has(tag)) return '';
@@ -413,8 +413,11 @@ function sanitizeElement(node: HTMLElement, children: string): string {
   const alignment = node.matches('p,div,h1,h2,h3,h4,li,dt,dd') ? textAlignment(node.style.textAlign || node.getAttribute('align')) : undefined;
   const styles = [size && `font-size:${size}pt`, fontWeight && `font-weight:${fontWeight}`,
     /^(italic|oblique|normal)$/.test(fontStyle) && `font-style:${fontStyle}`, alignment && `text-align:${alignment}`].filter(Boolean);
+  const textColor = tag === 'SPAN' ? safeBlockColor(node.getAttribute('data-knote-text-color')) : null;
+  if (textColor) styles.push(`color:${textColor}`);
   if (tag === 'SPAN' && !styles.length) return children;
-  return `<${canonicalTag}${styles.length ? ` style="${styles.join(';')}"` : ''}>${children}</${canonicalTag}>`;
+  const colorAttribute = textColor ? ` data-knote-text-color="${textColor}"` : '';
+  return `<${canonicalTag}${colorAttribute}${styles.length ? ` style="${styles.join(';')}"` : ''}>${children}</${canonicalTag}>`;
 }
 
 export function initialHtml(value: string): string {

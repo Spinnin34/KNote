@@ -100,10 +100,13 @@ export function blockFromListItem(id: string, item: HTMLLIElement): HTMLElement[
     const details = document.createElement('details');
     const summary = document.createElement('summary');
     const body = document.createElement('div');
-    summary.textContent = 'Mostrar contenido';
+    // The item's text becomes the toggle's title, as in Notion; its sub-items go inside.
+    cloneContent().forEach((node) => summary.append(node));
+    if (!summary.childNodes.length) summary.append(document.createElement('br'));
+    details.open = true;
     const paragraph = document.createElement('p');
-    cloneContent().forEach((node) => paragraph.append(node));
-    body.append(paragraph, ...nestedLists.map((list) => list.cloneNode(true)));
+    paragraph.append(document.createElement('br'));
+    body.append(...(nestedLists.length ? nestedLists.map((list) => list.cloneNode(true)) : [paragraph]));
     details.append(summary, body);
     return [details];
   }

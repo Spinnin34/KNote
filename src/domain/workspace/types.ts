@@ -18,10 +18,11 @@ export interface PageEntry {
 }
 export interface WorkspacePage {
   id: string; title: string; type: PageType; parentId: string | null; content: string;
-  favorite: boolean; updatedAt: number; createdAt: number; entries: PageEntry[]; tagOptions?: string[]; fields?: DatabaseField[]; icon?: string; iconColor?: string; banner?: string;
+  favorite: boolean; updatedAt: number; createdAt: number; sortOrder?: number; entries: PageEntry[]; tagOptions?: string[]; fields?: DatabaseField[]; icon?: string; iconColor?: string; banner?: string;
 }
 export interface TodayTask { id: string; title: string; done: boolean; group: string }
 export type GlassStrength = 'soft' | 'balanced' | 'deep';
 export type CanvasWidth = 'compact' | 'standard' | 'wide';
 export type ReadingDensity = 'comfortable' | 'compact';
 export interface WorkspacePreferences { glass: GlassStrength; width: CanvasWidth; density: ReadingDensity }
+export type SidebarMode = 'fixed' | 'floating';

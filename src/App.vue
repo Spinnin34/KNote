@@ -3,8 +3,8 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { LucideIcon } from '@lucide/vue';
 import {
-  ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, CircleDot, Code2, FileText, Flag, Folder, House, LayoutDashboard,
-  Link2, ListTodo, LogIn, LogOut, Menu, MessageCircle, MoreHorizontal, NotebookPen, Paperclip, Plus, Search, Settings2,
+  ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, CircleDot, Code2, Copy, FileText, Flag, Folder, FolderInput, House, LayoutDashboard,
+  Link2, ListTodo, LogIn, LogOut, Menu, MessageCircle, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings2,
   Star, Table2, Tag, Trash2, X,
 } from '@lucide/vue';
 import Avatar from '@/components/ui/Avatar.vue';
@@ -14,6 +14,7 @@ import Button from '@/components/ui/Button.vue';
 import Calendar from '@/components/ui/Calendar.vue';
 import Card from '@/components/ui/Card.vue';
 import Collapsible from '@/components/ui/Collapsible.vue';
+import ContextMenu from '@/components/ui/ContextMenu.vue';
 import TagsSelect from '@/components/workspace/DatabaseTagsSelect.vue';
 import { databaseTags, updateDatabaseTag } from '@/domain/workspace/database-tags';
 import FieldInput from '@/components/workspace/DatabaseFieldInput.vue';
@@ -45,13 +46,15 @@ import PublicPage from '@/components/workspace/PublicPage.vue';
 import type { CalendarModelValue } from '@/components/ui/Calendar.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import type { NavigationLink } from '@/components/ui/navigation';
-import type { SidebarGroup } from '@/components/ui/Sidebar.vue';
+import type { SidebarGroup, SidebarItem } from '@/components/ui/Sidebar.vue';
+import type { SidebarDropPosition } from '@/components/SidebarTree.vue';
+import { canMovePage, compareByPageOrder, descendantPageIds, effectiveParentId, movePage, movePageToParent } from '@/domain/workspace/page-order';
 import { deleteBlockImage, saveBlockImage } from '@/lib/block-images';
 import { getDesktopVaultError, isDesktopRuntime } from '@/lib/desktop-vault';
 import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
 import type { ImportedPdf } from '@/lib/pdf-import';
 import type { PreparedWorkspaceTransfer } from '@/lib/workspace-transfer';
-import type { BoardStatus, DatabaseViewState, PageEntry, PageType, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
+import type { BoardStatus, DatabaseViewState, PageEntry, PageType, SidebarMode, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
 import { DATABASE_VIEWS_STORAGE_KEY, defaultPreferences, PAGE_STORAGE_KEY, PREFERENCES_STORAGE_KEY, TASK_STORAGE_KEY, priorityOptions, statusOptions } from '@/domain/workspace/constants';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 import { entryTags, normalizeDatabaseViewStates, normalizePages, normalizePreferences, normalizeTodayTasks, readPages, readPreferences, readTodayTasks, readDatabaseViewStates } from '@/domain/workspace/normalizers';
@@ -85,7 +88,19 @@ function pageIdFromHash(): string {
   return pages.value.some((page) => page.id === requestedId) ? requestedId : 'home';
 }
 const selectedId = ref(pageIdFromHash());
-const sidebarCollapsed = ref(true);
+const SIDEBAR_STORAGE_KEY = 'knote.sidebar-mode.v1';
+function readSidebarMode(): SidebarMode {
+  try { return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'floating' ? 'floating' : 'fixed'; }
+  catch { return 'fixed'; }
+}
+// "fixed" docks the navigation as a real column; "floating" keeps the hover panel.
+const sidebarMode = ref<SidebarMode>(readSidebarMode());
+const sidebarCollapsed = ref(sidebarMode.value !== 'fixed');
+const sidebarRef = ref<{ reveal: (id: string, ancestors: readonly string[]) => void } | null>(null);
+const pageContextMenu = ref<{ openAt: (left: number, top: number) => void } | null>(null);
+const pageContextMenuOpen = ref(false);
+const pageMenuTargetId = ref<string | null>(null);
+const toastActions = new Map<string, () => void>();
 const mobileSidebarOpen = ref(false);
 const createModalOpen = ref(false);
 const preferencesOpen = ref(false);
@@ -122,6 +137,7 @@ const quickCapture = ref('');
 const commandOpen = ref(false);
 const commandQuery = ref('');
 watch(commandOpen, (open) => { if (open) commandQuery.value = ''; });
+watch(pageContextMenuOpen, (open) => { if (!open) scheduleSidebarClose(true); });
 const selectedDate = ref<CalendarModelValue>(new Date());
 const toasts = ref<readonly ToastItem[]>([]);
 const shareDialogOpen = ref(false);
@@ -177,6 +193,8 @@ async function signOutAndCloseAccount(close: () => void): Promise<void> {
   }
 }
 const sortedPages = computed(() => [...pages.value].sort((left, right) => right.updatedAt - left.updatedAt));
+// Navigation keeps creation order (or the order chosen by dragging) instead of jumping on every edit.
+const orderedPages = computed(() => [...pages.value].sort(compareByPageOrder));
 const agendaPage = computed(() => sortedPages.value.find((page) => page.type === 'calendar') ?? null);
 const recentPages = computed(() => {
   const seenTitles = new Set<string>();
@@ -256,15 +274,15 @@ function formatRelative(timestamp: number): string {
   return 'Hace ' + Math.floor(hours / 24) + ' días';
 }
 function pageChildren(parentId: string): WorkspacePage[] {
-  return sortedPages.value.filter((page) => page.parentId === parentId);
+  return orderedPages.value.filter((page) => page.parentId === parentId);
 }
 function sidebarItemsFor(parentId: string | null): SidebarGroup['items'] {
   // Pages whose folder no longer exists stay reachable from the root.
-  return sortedPages.value.filter((page) => page.parentId === parentId
-    || (parentId === null && !pages.value.some((candidate) => candidate.id === page.parentId))).map((page) => {
+  return orderedPages.value.filter((page) => effectiveParentId(pages.value, page) === parentId).map((page) => {
     const children = sidebarItemsFor(page.id);
     return {
       id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: page.iconColor,
+      kind: page.type === 'folder' ? 'folder' as const : 'page' as const, menu: true, draggable: true,
       ...(page.favorite ? { badge: '★' } : {}),
       ...(children.length ? { children } : {}),
     };
@@ -272,7 +290,7 @@ function sidebarItemsFor(parentId: string | null): SidebarGroup['items'] {
 }
 const sidebarGroups = computed<readonly SidebarGroup[]>(() => {
   const recentItems = recentPages.value.slice(0, 7).map((page) => ({
-    id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: page.iconColor,
+    id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: page.iconColor, menu: true,
     ...(page.favorite ? { badge: '★' } : {}),
   }));
   const meetingItems = meetingsFolder.value
@@ -286,7 +304,7 @@ const sidebarGroups = computed<readonly SidebarGroup[]>(() => {
       { id: 'create-meeting-note', label: 'Nueva nota de reunión', icon: Plus },
     ] },
     { id: 'recents', label: 'Recientes', items: recentItems },
-    { id: 'private', label: 'Privado', items: sidebarItemsFor(null) },
+    { id: 'private', label: 'Privado', items: sidebarItemsFor(null), reorderable: true },
   ];
 });
 const breadcrumbItems = computed(() => {
@@ -311,9 +329,36 @@ const pageMenuItems = computed<readonly MenuItem[]>(() => [
   { id: 'copy-local-link', label: 'Copiar enlace local', icon: Link2, disabled: !activePage.value },
   ...(saveState.value === 'pending' || saveState.value === 'error'
     ? [{ id: 'retry-save', label: 'Reintentar guardado', icon: CircleAlert }] : []),
+  { id: 'duplicate-page', label: 'Duplicar', icon: Copy, disabled: !activePage.value },
+  { id: 'move-page', label: 'Mover a', icon: FolderInput, type: 'submenu', disabled: !activePage.value, children: activePage.value ? moveTargetItems(activePage.value) : [] },
   { id: 'menu-separator', type: 'separator' },
-  { id: 'delete', label: 'Eliminar página', icon: Trash2, destructive: true, disabled: !activePage.value },
+  { id: 'delete', label: activePage.value?.type === 'folder' ? 'Eliminar carpeta' : 'Eliminar página', icon: Trash2, destructive: true, disabled: !activePage.value },
 ]);
+const pageMenuTarget = computed(() => pages.value.find((page) => page.id === pageMenuTargetId.value) ?? null);
+function moveTargetItems(page: WorkspacePage): MenuItem[] {
+  const blocked = descendantPageIds(pages.value, page.id);
+  const currentParent = effectiveParentId(pages.value, page);
+  const folders = orderedPages.value.filter((candidate) => candidate.type === 'folder' && !blocked.has(candidate.id));
+  return [
+    { id: 'move:root', label: 'Privado (sin carpeta)', icon: House, disabled: currentParent === null },
+    ...folders.map((folder) => ({ id: 'move:' + folder.id, label: folder.title || 'Sin título', icon: pageIcon(folder), disabled: currentParent === folder.id })),
+  ];
+}
+const sidebarPageMenuItems = computed<readonly MenuItem[]>(() => {
+  const page = pageMenuTarget.value;
+  if (!page) return [];
+  return [
+    { id: 'open', label: 'Abrir', icon: ArrowUpRight },
+    ...(page.type === 'folder' ? [{ id: 'add-inside', label: 'Nueva página dentro', icon: Plus }] : []),
+    { id: 'rename', label: 'Cambiar nombre', icon: PenLine },
+    { id: 'favorite', label: page.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star },
+    { id: 'duplicate-page', label: 'Duplicar', icon: Copy },
+    { id: 'move-page', label: 'Mover a', icon: FolderInput, type: 'submenu', children: moveTargetItems(page) },
+    { id: 'copy-local-link', label: 'Copiar enlace', icon: Link2 },
+    { id: 'sidebar-menu-separator', type: 'separator' },
+    { id: 'delete', label: page.type === 'folder' ? 'Eliminar carpeta' : 'Eliminar página', icon: Trash2, destructive: true },
+  ];
+});
 const detailEntryMenuItems = computed<readonly MenuItem[]>(() => [
   ...(saveState.value === 'error' ? [{ id: 'retry-save', label: 'Reintentar guardado', icon: CircleAlert }] : []),
   { id: 'export-entry', label: 'Exportar tarea a PDF', icon: Download, disabled: exportingTask.value },
@@ -335,9 +380,19 @@ const commandGroups = computed(() => [
   ] },
 ]);
 
-function notify(title: string, description: string, color: ToastItem['color'] = 'success'): void {
+function notify(title: string, description: string, color: ToastItem['color'] = 'success', action?: { label: string; run: () => void }): void {
   toastCounter += 1;
-  toasts.value = [...toasts.value, { id: 'toast-' + toastCounter, title, description, color, variant: 'surface', duration: 3200, dismissible: true }];
+  const id = 'toast-' + toastCounter;
+  if (action) toastActions.set(id, action.run);
+  toasts.value = [...toasts.value, {
+    id, title, description, color, variant: 'surface', duration: action ? 7000 : 3200, dismissible: true,
+    ...(action ? { actionLabel: action.label } : {}),
+  }];
+}
+function runToastAction(item: ToastItem): void {
+  const action = toastActions.get(item.id);
+  toastActions.delete(item.id);
+  action?.();
 }
 function readGuestSnapshot(): CloudSnapshot {
   return { pages: readPages(), todayTasks: readTodayTasks(), preferences: readPreferences(), databaseViewStates: readDatabaseViewStates() };
@@ -455,7 +510,7 @@ function revealSidebar(): void {
 }
 function scheduleSidebarClose(keepWhenFocused = false): void {
   if (sidebarCloseTimer !== undefined) window.clearTimeout(sidebarCloseTimer);
-  if (mobileSidebarOpen.value) return;
+  if (mobileSidebarOpen.value || sidebarMode.value === 'fixed' || pageContextMenuOpen.value) return;
   sidebarCloseTimer = window.setTimeout(() => {
     const navigation = document.getElementById('knote-navigation');
     if (keepWhenFocused && navigation?.contains(document.activeElement)) return;
@@ -575,41 +630,140 @@ function toggleFavorite(page: WorkspacePage): void {
   touchPage(page);
   notify(page.favorite ? 'Añadido a favoritos' : 'Quitado de favoritos', page.title);
 }
-function descendantIds(rootId: string): Set<string> {
-  const result = new Set([rootId]);
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const page of pages.value) {
-      if (page.parentId && result.has(page.parentId) && !result.has(page.id)) { result.add(page.id); changed = true; }
-    }
-  }
-  return result;
-}
-function deleteCurrentPage(): void {
-  const page = activePage.value;
-  if (!page) return;
-  const removedIds = descendantIds(page.id);
-  const count = removedIds.size;
-  if (!window.confirm('¿Eliminar “' + (page.title || 'Sin título') + '”' + (count > 1 ? ' y ' + (count === 2 ? 'la página que contiene' : 'las ' + (count - 1) + ' páginas que contiene') : '') + '?')) return;
+/** Every page type can be deleted. Nothing is lost for good until the undo toast disappears. */
+function deletePage(page: WorkspacePage): void {
+  const removedIds = descendantPageIds(pages.value, page.id);
+  const removed = pages.value.filter((item) => removedIds.has(item.id));
   pages.value = pages.value.filter((item) => !removedIds.has(item.id));
-  setActive('home');
+  if (removedIds.has(selectedId.value)) setActive('home');
+  if (detailPageId.value && removedIds.has(detailPageId.value)) entryInspectorOpen.value = false;
   persist();
-  notify('Página eliminada', page.title, 'info');
+  const extra = removed.length - 1;
+  notify(
+    page.type === 'folder' ? 'Carpeta eliminada' : 'Página eliminada',
+    (page.title || 'Sin título') + (extra > 0 ? ` y ${extra === 1 ? 'la página que contenía' : extra + ' páginas que contenía'}` : ''),
+    'info',
+    { label: 'Deshacer', run: () => restorePages(removed) },
+  );
 }
-async function copyCurrentLink(): Promise<void> {
-  if (!activePage.value) return;
+function restorePages(removed: readonly WorkspacePage[]): void {
+  const existing = new Set(pages.value.map((item) => item.id));
+  const restored = removed.filter((item) => !existing.has(item.id));
+  if (!restored.length) return;
+  pages.value = [...pages.value, ...restored];
+  persist();
+  notify('Página restaurada', restored[0].title || 'Sin título');
+}
+function duplicatePage(page: WorkspacePage): void {
+  const timestamp = Date.now();
+  const copy: WorkspacePage = {
+    ...JSON.parse(JSON.stringify(page)) as WorkspacePage,
+    id: makeId(), title: (page.title || 'Sin título') + ' (copia)', favorite: false, createdAt: timestamp, updatedAt: timestamp,
+  };
+  delete copy.sortOrder;
+  pages.value = [...pages.value, copy];
+  movePage(pages.value, copy.id, page.id, 'after');
+  persist();
+  notify('Página duplicada', copy.title, 'success', { label: 'Abrir', run: () => setActive(copy.id) });
+}
+function moveToFolder(page: WorkspacePage, folderId: string | null): void {
+  if (!movePageToParent(pages.value, page.id, folderId)) {
+    notify('No se pudo mover', 'Una carpeta no puede ir dentro de sí misma.', 'warning');
+    return;
+  }
+  queueSave();
+  const folder = folderId ? pages.value.find((item) => item.id === folderId) : null;
+  if (folder) revealInSidebar(folder.id);
+  notify('Página movida', (page.title || 'Sin título') + ' → ' + (folder?.title || 'Privado'));
+}
+function revealInSidebar(id: string): void {
+  const ancestors: string[] = [];
+  let cursor = pages.value.find((item) => item.id === id);
+  while (cursor?.parentId) {
+    ancestors.push(cursor.parentId);
+    cursor = pages.value.find((item) => item.id === cursor?.parentId);
+  }
+  sidebarRef.value?.reveal(id, ancestors);
+}
+function focusPageTitle(page: WorkspacePage): void {
+  setActive(page.id);
+  void nextTick(() => {
+    const input = document.getElementById('title-' + page.id);
+    if (input instanceof HTMLInputElement) { input.focus(); input.select(); }
+  });
+}
+async function copyPageLink(page: WorkspacePage | null = activePage.value): Promise<void> {
+  if (!page) return;
   try {
-    await navigator.clipboard.writeText(window.location.origin + window.location.pathname + window.location.search + '#' + encodeURIComponent(activePage.value.id));
+    await navigator.clipboard.writeText(window.location.origin + window.location.pathname + window.location.search + '#' + encodeURIComponent(page.id));
     notify('Enlace copiado', 'Abre esta página en esta instalación. Los datos siguen guardados en este dispositivo.');
   } catch { notify('No se pudo copiar', 'El navegador no ha dado acceso al portapapeles.', 'warning'); }
 }
+function handlePageAction(page: WorkspacePage, id: string): void {
+  if (id === 'open') setActive(page.id);
+  if (id === 'add-inside') openCreatePage('doc', page.id);
+  if (id === 'rename') focusPageTitle(page);
+  if (id === 'favorite') toggleFavorite(page);
+  if (id === 'duplicate-page') duplicatePage(page);
+  if (id === 'copy-local-link') void copyPageLink(page);
+  if (id === 'delete') deletePage(page);
+  if (id.startsWith('move:')) moveToFolder(page, id === 'move:root' ? null : id.slice(5));
+}
 function onPageMenu(selection: MenuSelection): void {
-  if (selection.id === 'retry-save') persist();
-  if (selection.id === 'favorite' && activePage.value) toggleFavorite(activePage.value);
-  if (selection.id === 'share-page') shareDialogOpen.value = true;
-  if (selection.id === 'copy-local-link') void copyCurrentLink();
-  if (selection.id === 'delete') deleteCurrentPage();
+  if (selection.id === 'retry-save') { persist(); return; }
+  if (selection.id === 'share-page') { shareDialogOpen.value = true; return; }
+  if (activePage.value) handlePageAction(activePage.value, selection.id);
+}
+function onSidebarPageMenu(selection: MenuSelection): void {
+  const page = pageMenuTarget.value;
+  pageMenuTargetId.value = null;
+  if (page) handlePageAction(page, selection.id);
+}
+function openSidebarPageMenu(item: SidebarItem, point: { x: number; y: number }): void {
+  if (!pages.value.some((page) => page.id === item.id)) return;
+  pageMenuTargetId.value = item.id;
+  if (mobileSidebarOpen.value) {
+    // The phone drawer is a modal dialog: the menu could not appear above it, so it closes first.
+    mobileSidebarOpen.value = false;
+    window.setTimeout(() => pageContextMenu.value?.openAt(point.x, point.y), 220);
+    return;
+  }
+  revealSidebar();
+  void nextTick(() => pageContextMenu.value?.openAt(point.x, point.y));
+}
+function canDropSidebarPage(draggedId: string, targetId: string, position: SidebarDropPosition): boolean {
+  if (position === 'root') {
+    const page = pages.value.find((item) => item.id === draggedId);
+    return Boolean(page && effectiveParentId(pages.value, page) !== null);
+  }
+  return canMovePage(pages.value, draggedId, targetId, position);
+}
+function moveSidebarPage(draggedId: string, targetId: string | null, position: SidebarDropPosition): void {
+  const page = pages.value.find((item) => item.id === draggedId);
+  if (!page) return;
+  const previousParent = effectiveParentId(pages.value, page);
+  const moved = position === 'root' || !targetId
+    ? movePageToParent(pages.value, draggedId, null)
+    : movePage(pages.value, draggedId, targetId, position);
+  if (!moved) return;
+  queueSave();
+  const parent = effectiveParentId(pages.value, page);
+  if (parent) revealInSidebar(parent);
+  if (parent !== previousParent) {
+    const folder = parent ? pages.value.find((item) => item.id === parent) : null;
+    notify('Página movida', (page.title || 'Sin título') + ' → ' + (folder?.title || 'Privado'));
+  }
+}
+function setSidebarMode(mode: SidebarMode): void {
+  sidebarMode.value = mode;
+  sidebarCollapsed.value = mode !== 'fixed';
+  // The floating panel stays open while it holds focus, so release it when hiding.
+  const active = document.activeElement;
+  if (mode !== 'fixed' && active instanceof HTMLElement && document.getElementById('knote-navigation')?.contains(active)) active.blur();
+  try { localStorage.setItem(SIDEBAR_STORAGE_KEY, mode); } catch { /* The mode still applies for this visit. */ }
+}
+function toggleSidebarMode(): void {
+  setSidebarMode(sidebarMode.value === 'fixed' ? 'floating' : 'fixed');
 }
 async function onDetailEntryMenu(selection: MenuSelection): Promise<void> {
   if (selection.id === 'export-entry' && detailPage.value && detailEntry.value && !exportingTask.value) {
@@ -760,13 +914,17 @@ function todayTaskChanged(id: string, done: boolean): void {
   task.done = done;
   queueSave();
 }
-function removeToast(item: ToastItem): void { toasts.value = toasts.value.filter((toast) => toast.id !== item.id); }
+function removeToast(item: ToastItem): void {
+  toastActions.delete(item.id);
+  toasts.value = toasts.value.filter((toast) => toast.id !== item.id);
+}
 function onGlobalKeydown(event: KeyboardEvent): void {
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') { event.preventDefault(); openCreatePage(); }
+  if ((event.metaKey || event.ctrlKey) && (event.key === '\\' || event.code === 'Backslash')) { event.preventDefault(); toggleSidebarMode(); }
   if (event.key === 'Escape') {
     if (entryInspectorOpen.value && !event.defaultPrevented && !document.querySelector('dialog[open], [popover]:popover-open, [role="listbox"], [role="menu"]') && !deleteEntryModalOpen.value && !commandOpen.value) closeEntryDetails();
     mobileSidebarOpen.value = false;
-    sidebarCollapsed.value = true;
+    if (sidebarMode.value !== 'fixed') sidebarCollapsed.value = true;
     preferencesOpen.value = false;
     if (commandOpen.value) commandOpen.value = false;
   }
@@ -857,8 +1015,9 @@ onBeforeUnmount(() => {
       <strong>{{ cloudImportPreview ? 'Revisa tus espacios para continuar' : 'Abriendo tu espacio seguro…' }}</strong>
       <span>Los cambios locales se conservan.</span>
     </div>
-    <div v-else class="knote-shell" :data-density="preferences.density" :style="appPreferencesStyle">
+    <div v-else class="knote-shell" :data-density="preferences.density" :data-sidebar="sidebarMode" :style="appPreferencesStyle">
     <button
+      v-if="sidebarMode !== 'fixed'"
       class="knote-edge-trigger"
       type="button"
       aria-label="Mostrar navegación"
@@ -871,6 +1030,7 @@ onBeforeUnmount(() => {
     />
     <Sidebar
       id="knote-navigation"
+      ref="sidebarRef"
       v-model="selectedId"
       v-model:collapsed="sidebarCollapsed"
       v-model:mobile-open="mobileSidebarOpen"
@@ -883,11 +1043,15 @@ onBeforeUnmount(() => {
       rail-width="4.25rem"
       mobile-breakpoint-label="Abrir navegación"
       shortcut="b"
+      :can-drop="canDropSidebarPage"
       @pointerenter="revealSidebar"
       @pointerleave="handleSidebarPointerLeave"
       @focusin="revealSidebar"
       @focusout="handleSidebarFocusOut"
       @select="onSidebarSelect"
+      @item-menu="openSidebarPageMenu"
+      @item-add="(item) => openCreatePage('doc', item.id)"
+      @item-move="moveSidebarPage"
     >
       <template #header>
         <div class="knote-sidebar-header">
@@ -896,6 +1060,16 @@ onBeforeUnmount(() => {
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="MessageCircle" aria-label="Reuniones" title="Abrir reuniones" @click="openMeetings" />
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="NotebookPen" aria-label="Notas" title="Notas" @click="openCreatePage('doc')" />
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar" title="Buscar" @click="commandOpen = true" />
+            <Button
+              class="knote-sidebar-dock"
+              variant="soft"
+              color="neutral"
+              size="sm"
+              :prefix-icon="sidebarMode === 'fixed' ? PanelLeftClose : PanelLeftOpen"
+              :aria-label="sidebarMode === 'fixed' ? 'Ocultar barra lateral' : 'Fijar barra lateral'"
+              :title="(sidebarMode === 'fixed' ? 'Ocultar barra lateral' : 'Fijar barra lateral') + ' (Ctrl + \\)'"
+              @click="toggleSidebarMode"
+            />
           </div>
         </div>
       </template>
@@ -1041,6 +1215,7 @@ onBeforeUnmount(() => {
       <header class="knote-topbar" :class="{ 'knote-topbar--writing': activePage?.type === 'doc' }">
         <div class="knote-topbar-left">
           <Button class="knote-mobile-nav" variant="glass" color="neutral" size="sm" :prefix-icon="Menu" aria-label="Abrir navegación" @click="mobileSidebarOpen = true" />
+          <Button v-if="sidebarMode !== 'fixed'" class="knote-sidebar-show" variant="soft" color="neutral" size="sm" :prefix-icon="PanelLeftOpen" aria-label="Mostrar barra lateral" title="Mostrar barra lateral (Ctrl + \\)" @click="setSidebarMode('fixed')" />
           <Breadcrumb :items="breadcrumbItems" separator="slash" size="sm" aria-label="Ubicación actual" @navigate="goBreadcrumb" />
         </div>
         <div class="knote-topbar-actions">
@@ -1051,10 +1226,10 @@ onBeforeUnmount(() => {
             <Button v-if="cloudWorkspace.conflicts.value.length" variant="soft" color="destructive" size="sm" :disabled="cloudWorkspace.isResolving.value" @click="conflictDialogOpen = true">Revisar conflicto</Button>
             <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" aria-label="Compartir documento" title="Controla si este documento sigue privado o se publica con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
             <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
-            <DropdownMenu v-if="activePage" id="page-actions" label="Más acciones de página" align="end" variant="surface" :items="pageMenuItems" @select="onPageMenu">
-              <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>
-            </DropdownMenu>
           </template>
+          <DropdownMenu v-if="activePage" id="page-actions" label="Más acciones de página" align="end" variant="surface" :items="pageMenuItems" @select="onPageMenu">
+            <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>
+          </DropdownMenu>
         </div>
       </header>
 
@@ -1099,8 +1274,8 @@ onBeforeUnmount(() => {
               <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="activePage.iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
             </div>
             <Badge variant="outline" color="secondary" size="sm">CARPETA</Badge>
-            <h1>{{ activePage.title || 'Sin título' }}</h1>
-            <p>{{ pageChildren(activePage.id).length }} páginas dentro de esta rama</p>
+            <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Nombre de la carpeta" placeholder="Nueva carpeta" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
+            <p>{{ pageChildren(activePage.id).length === 1 ? '1 página' : pageChildren(activePage.id).length + ' páginas' }} dentro de esta carpeta</p>
           </header>
           <section class="knote-section knote-folder-contents">
             <div class="knote-section-heading knote-section-heading--compact"><div><span class="knote-overline">EN ESTA CARPETA</span><h2>Páginas</h2></div><Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="openCreatePage('doc', activePage.id)">Añadir</Button></div>
@@ -1337,6 +1512,8 @@ onBeforeUnmount(() => {
         v-model="preferencesOpen"
         v-model:active-tab="preferencesTab"
         :preferences="preferences"
+        :sidebar-mode="sidebarMode"
+        @set-sidebar-mode="setSidebarMode"
         @set-preference="setPreference"
         @set-width="(value) => setPreference('width', value)"
         @set-density="(value) => setPreference('density', value)"
@@ -1362,7 +1539,18 @@ onBeforeUnmount(() => {
       <CommandMenu id="knote-command-menu" v-model="commandOpen" v-model:query="commandQuery" label="Buscar en KNote" title="Buscar en tu espacio" description="Encuentra páginas o crea una nueva sin salir del teclado." :groups="commandGroups" mode="dialog" variant="surface" size="md" placeholder="Buscar páginas y acciones…" hotkey="k" @select="onCommandSelect">
         <template #empty><p class="knote-command-empty">No encontramos esa página. Prueba con otro término o crea una nueva.</p></template>
       </CommandMenu>
-      <ToastViewport v-model="toasts" position="bottom-end" label="Avisos de KNote" @dismiss="removeToast" />
+      <ContextMenu
+        id="knote-page-context-menu"
+        ref="pageContextMenu"
+        v-model="pageContextMenuOpen"
+        class="knote-page-context-anchor"
+        label="Acciones de la página"
+        variant="surface"
+        color="neutral"
+        :items="sidebarPageMenuItems"
+        @select="onSidebarPageMenu"
+      />
+      <ToastViewport v-model="toasts" position="bottom-end" label="Avisos de KNote" @dismiss="removeToast" @action="runToastAction" />
     </div>
     </div>
   </template>

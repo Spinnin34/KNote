@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, createApp, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, ChevronDown, Code2, Columns3, Copy, GripVertical, Highlighter, Image as ImageIcon, Italic,
-  Link2, List, ListOrdered, ListTodo, Minus, Plus, Quote, Sigma, Strikethrough, Table as TableIcon,
-  BookOpen, ListTree, SeparatorHorizontal, Trash2, Type, Underline, X,
+  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, Check, ChevronDown, Code2, Columns3, Copy, GripVertical, Highlighter, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic,
+  Heading1, Heading2, Heading3, Keyboard, Link2, List, ListOrdered, ListTodo, Minus, Plus, Quote, Repeat2, Sigma, Strikethrough, Table as TableIcon,
+  BookOpen, ListTree, SeparatorHorizontal, Trash2, Type, Underline, Unlink, X,
 } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import CommandMenu from '@/components/ui/CommandMenu.vue';
@@ -38,26 +38,64 @@ const linkInvalid = ref(false);
 const selectionOpen = ref(false);
 const selectedBold = ref(false);
 const selectedItalic = ref(false);
+const selectedUnderline = ref(false);
+const selectedStrike = ref(false);
+const selectedCode = ref(false);
+const selectedLink = ref(false);
 const formatBlocksOpen = ref(false);
 const formatQuery = ref('');
-const formatTrigger = ref<HTMLElement | null>(null);
 const formatGroups = ref<readonly CommandGroup[]>([]);
-const formatPosition = ref<Record<string, string>>({});
-const toolbarPosition = ref({ left: '8px', top: '8px' });
+const colorMenuOpen = ref(false);
+// The formatting bar grows away from the selected text, so its drawer never covers it.
+const toolbarPlacement = ref<'above' | 'below' | 'sheet'>('above');
+const toolbarPosition = ref<Record<string, string>>({ left: '8px', top: '8px' });
+const editorFocused = ref(false);
+const keyboardInset = ref(0);
+const selectedBlockLabel = ref('Texto');
+const TEXT_COLORS: readonly { id: string; label: string; color: string | null }[] = [
+  { id: 'default', label: 'Predeterminado', color: null },
+  { id: 'gray', label: 'Gris', color: '#9b9b9b' },
+  { id: 'brown', label: 'Marrón', color: '#ba856f' },
+  { id: 'orange', label: 'Naranja', color: '#c77d48' },
+  { id: 'yellow', label: 'Amarillo', color: '#ca9849' },
+  { id: 'green', label: 'Verde', color: '#529e72' },
+  { id: 'blue', label: 'Azul', color: '#5e87c9' },
+  { id: 'purple', label: 'Morado', color: '#9d68d3' },
+  { id: 'pink', label: 'Rosa', color: '#d15796' },
+  { id: 'red', label: 'Rojo', color: '#df5452' },
+];
+const formatDrawer = computed<'blocks' | 'color' | 'link' | null>(() =>
+  formatBlocksOpen.value ? 'blocks' : colorMenuOpen.value ? 'color' : linkEditorOpen.value ? 'link' : null);
+const formatPanelVisible = computed(() => formatDrawer.value !== null || (selectionOpen.value && !touchInterface.value));
+const mobileBarVisible = computed(() => touchInterface.value && editorFocused.value && !insertMenu.value);
 const insertMenu = ref<{ anchor: HTMLElement; source: 'slash' | 'button' } | null>(null);
 const insertQuery = ref('');
 const insertPosition = ref<Record<string, string>>({});
 const hoveredBlock = ref<HTMLElement | null>(null);
-const blockActionsPosition = ref({ left: '0px', top: '0px' });
+const blockActionsPosition = ref<{ left: string; top: string } | null>(null);
+// Hover controls are for a mouse. On touch screens they got in the way of every tap.
+const touchInterface = ref(typeof window !== 'undefined' && window.matchMedia?.('(hover: none)').matches === true);
+function deviceCanHover(): boolean {
+  return window.matchMedia?.('(hover: hover)').matches !== false;
+}
+const typingHidesBlockActions = ref(false);
 const draggedBlock = ref<HTMLElement | null>(null);
 const blockContextMenuOpen = ref(false);
 const contextTargetBlock = ref<HTMLElement | null>(null);
 const blockContextMenuId = `block-context-${props.pageId}-${Math.random().toString(36).slice(2, 8)}`;
+const TURN_INTO_OPTIONS: readonly [string, string, MenuItem['icon']][] = [
+  ['block:paragraph', 'Texto', Type], ['block:heading1', 'Encabezado 1', Heading1], ['block:heading2', 'Encabezado 2', Heading2],
+  ['block:heading3', 'Encabezado 3', Heading3], ['block:bullet', 'Lista con viñetas', List], ['block:numbered', 'Lista numerada', ListOrdered],
+  ['block:task', 'Lista de tareas', ListTodo], ['block:toggle', 'Desplegable', ChevronDown], ['block:quote', 'Cita', Quote],
+  ['block:callout-icon', 'Destacado', Highlighter], ['block:code', 'Código', Code2],
+];
 const blockContextMenuItems = computed<readonly MenuItem[]>(() => {
   const block = contextTargetBlock.value ?? hoveredBlock.value;
+  const turnInto = block ? TURN_INTO_OPTIONS.filter(([id]) => canApplyBlock(id, [block])) : [];
   return [
     ...(block?.matches('pre, .knote-callout, .knote-image-block') ? [{ id: 'settings', label: 'Configurar bloque' }] : []),
-    { id: 'duplicate', label: 'Duplicar', icon: Copy },
+    ...(turnInto.length ? [{ id: 'turn-into', label: 'Convertir en', icon: Repeat2, type: 'submenu' as const, children: turnInto.map(([id, label, icon]) => ({ id: 'turn:' + id, label, icon })) }] : []),
+    { id: 'duplicate', label: 'Duplicar', icon: Copy, shortcut: 'Ctrl+D' },
     { id: 'move-up', label: 'Mover arriba', icon: ArrowUp, disabled: !block?.previousElementSibling },
     { id: 'move-down', label: 'Mover abajo', icon: ArrowDown, disabled: !block?.nextElementSibling },
     { id: 'delete-block', label: 'Eliminar bloque', icon: Trash2, destructive: true },
@@ -243,7 +281,8 @@ function editorHitAreaContains(clientX: number): boolean {
   return clientX >= bounds.left - sideReach && clientX <= bounds.right + sideReach;
 }
 function showBlockActions(block: HTMLElement): void {
-  if (hoveredBlock.value === block) return;
+  if (touchInterface.value) return;
+  if (hoveredBlock.value === block && blockActionsPosition.value) return;
   hoveredBlock.value = block;
   blockActionsPosition.value = blockActionsAt(block);
 }
@@ -273,7 +312,7 @@ function rememberSelection(allowCollapsed = true): void {
   if (!root || !selection?.rangeCount) return;
   const range = selection.getRangeAt(0);
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return;
-  if (range.collapsed && (!allowCollapsed || formatBlocksOpen.value || linkEditorOpen.value)) return;
+  if (range.collapsed && (!allowCollapsed || formatDrawer.value)) return;
   savedRange = range.cloneRange();
   if (!range.collapsed && selection.toString().trim()) {
     savedSelectedBlocks = resolveSelectedBlocks(root, range);
@@ -296,13 +335,14 @@ function scheduleSelectionUpdate(): void {
     selectionFrame = 0;
     updateSelectionToolbar();
     if (insertMenu.value?.anchor.isConnected) insertPosition.value = commandPosition(insertMenu.value.anchor);
-    if (formatBlocksOpen.value && formatTrigger.value) formatPosition.value = commandPosition(formatTrigger.value, 'end');
     if (codeLanguageMenuOpen.value && codeLanguageTrigger.value) codeLanguagePosition.value = commandPosition(codeLanguageTrigger.value);
     if (hoveredBlock.value?.isConnected) blockActionsPosition.value = blockActionsAt(hoveredBlock.value);
+    updateLinePlaceholder();
     if (activeImage.value?.isConnected) imageResizePosition.value = imageResizeHandlesAt(activeImage.value);
   });
 }
 function updateHoveredBlockFromSelection(): void {
+  if (touchInterface.value) return;
   const root = rootElement();
   const selection = window.getSelection();
   if (!root || document.activeElement !== root || !selection?.anchorNode || !root.contains(selection.anchorNode)) return;
@@ -418,6 +458,7 @@ function normalizeEditorDom(root: HTMLElement): void {
       let summary = details.querySelector<HTMLElement>(':scope > summary');
       if (!summary) { summary = document.createElement('summary'); details.prepend(summary); }
       if (!summary.childNodes.length) summary.append(document.createElement('br'));
+      summary.dataset.empty = String(!hasVisibleEditorText(summary.textContent));
     });
     root.querySelectorAll<HTMLElement>('figure.knote-image-block').forEach((figure) => {
       if (!figure.querySelector('img')) { figure.remove(); return; }
@@ -429,8 +470,71 @@ function normalizeEditorDom(root: HTMLElement): void {
     restoreSelection();
   }
 }
+const BLOCK_LABELS: readonly [string, string][] = [
+  ['h1', 'Encabezado 1'], ['h2', 'Encabezado 2'], ['h3', 'Encabezado 3'], ['h4', 'Encabezado 4'],
+  ['ul:has(> li[data-task]), li[data-task]', 'Tareas'], ['ol, ol > li', 'Lista numerada'], ['ul, ul > li', 'Lista'],
+  ['blockquote', 'Cita'], ['.knote-callout', 'Destacado'], ['pre', 'Código'], ['details', 'Desplegable'], ['.knote-equation', 'Ecuación'],
+];
+function blockLabel(block: HTMLElement | undefined): string {
+  if (!block) return 'Texto';
+  return BLOCK_LABELS.find(([selector]) => block.matches(selector))?.[1] ?? 'Texto';
+}
+function viewportBox(): { top: number; left: number; width: number; height: number } {
+  const viewport = window.visualViewport;
+  return {
+    top: viewport?.offsetTop ?? 0,
+    left: viewport?.offsetLeft ?? 0,
+    width: viewport?.width ?? document.documentElement.clientWidth,
+    height: viewport?.height ?? window.innerHeight,
+  };
+}
+function updateKeyboardInset(): void {
+  const viewport = window.visualViewport;
+  keyboardInset.value = viewport ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) : 0;
+}
+/** Positions the single formatting panel next to the selection: above it when there is room, otherwise below. */
+function placeFormatPanel(range: Range | null): boolean {
+  const view = viewportBox();
+  const padding = 8;
+  const panel = toolbar.value;
+  const rowHeight = panel?.querySelector<HTMLElement>('.knote-format-row')?.offsetHeight || 40;
+  if (touchInterface.value) {
+    // On phones the drawer opens as a sheet just above the keyboard toolbar.
+    toolbarPlacement.value = 'sheet';
+    toolbarPosition.value = {
+      left: `${padding}px`, right: `${padding}px`,
+      bottom: `${keyboardInset.value + 56}px`,
+      '--knote-format-drawer-max': `${Math.max(160, Math.min(view.height * .5, view.height - 140))}px`,
+    };
+    return true;
+  }
+  if (!range) return false;
+  const rects = Array.from(range.getClientRects()).filter((rect) => rect.width || rect.height);
+  const union = range.getBoundingClientRect();
+  const first = rects[0] ?? union;
+  const topLimit = view.top + 52;
+  if (union.bottom < topLimit || union.top > view.top + view.height) return false;
+  const width = Math.min(panel?.offsetWidth || 400, view.width - padding * 2);
+  const drawerNeed = formatDrawer.value ? Math.min(320, view.height * .45) : 0;
+  const spaceAbove = union.top - topLimit - padding;
+  const spaceBelow = view.top + view.height - union.bottom - padding;
+  const need = rowHeight + drawerNeed + 8;
+  const placement = spaceAbove >= need || (spaceAbove >= spaceBelow && spaceBelow < need) ? 'above' : 'below';
+  const left = Math.max(view.left + padding, Math.min(view.left + view.width - width - padding, first.left - 6));
+  const available = (placement === 'above' ? spaceAbove : spaceBelow) - rowHeight - 12;
+  toolbarPlacement.value = placement;
+  toolbarPosition.value = placement === 'above'
+    ? { left: `${left}px`, bottom: `${window.innerHeight - Math.max(topLimit + rowHeight, union.top - 8)}px`, '--knote-format-drawer-max': `${Math.max(120, available)}px` }
+    : { left: `${left}px`, top: `${Math.min(view.top + view.height - rowHeight - padding, union.bottom + 8)}px`, '--knote-format-drawer-max': `${Math.max(120, available)}px` };
+  return true;
+}
 function updateSelectionToolbar(): void {
-  if (formatBlocksOpen.value || linkEditorOpen.value || insertMenu.value || blockContextMenuOpen.value) return;
+  if (insertMenu.value || blockContextMenuOpen.value) return;
+  if (formatDrawer.value) {
+    // While a drawer is open the selection lives in savedRange; keep the panel attached to it.
+    if (!placeFormatPanel(savedRange)) closeFormatDrawers();
+    return;
+  }
   const root = rootElement();
   const selection = window.getSelection();
   if (!root || !selection?.rangeCount) { selectionOpen.value = false; return; }
@@ -451,38 +555,14 @@ function updateSelectionToolbar(): void {
   savedSelectedBlocks = resolveSelectedBlocks(root, range);
   selectedBold.value = document.queryCommandState?.('bold') ?? false;
   selectedItalic.value = document.queryCommandState?.('italic') ?? false;
-  const rects = Array.from(range.getClientRects()).filter((rect) => rect.width || rect.height);
-  const rect = rects[rects.length - 1] || range.getBoundingClientRect();
-  if (rect.bottom < 48 || rect.top > window.innerHeight) { selectionOpen.value = false; return; }
-  const viewportPadding = 8;
-  const availableWidth = Math.max(0, window.innerWidth - viewportPadding * 2);
-  const width = Math.min(toolbar.value?.offsetWidth || 342, availableWidth);
-  const height = toolbar.value?.offsetHeight || 44;
-  const rightCandidate = rect.right + 12;
-  const leftCandidate = rect.left - width - 12;
-  let left: number;
-  let top: number;
-
-  if (rightCandidate + width <= window.innerWidth - viewportPadding) {
-    left = rightCandidate;
-    top = rect.top + rect.height / 2 - height / 2;
-  } else if (leftCandidate >= viewportPadding) {
-    left = leftCandidate;
-    top = rect.top + rect.height / 2 - height / 2;
-  } else {
-    left = Math.max(viewportPadding, Math.min(window.innerWidth - width - viewportPadding, rect.left + rect.width / 2 - width / 2));
-    const above = rect.top - height - 10;
-    const below = rect.bottom + 10;
-    if (above >= 56) top = above;
-    else if (below + height <= window.innerHeight - viewportPadding) top = below;
-    else top = rect.top + rect.height / 2 - height / 2;
-  }
-
-  const maxTop = Math.max(56, window.innerHeight - height - viewportPadding);
-  toolbarPosition.value = {
-    left: `${Math.max(viewportPadding, Math.min(window.innerWidth - width - viewportPadding, left))}px`,
-    top: `${Math.max(56, Math.min(maxTop, top))}px`,
-  };
+  selectedUnderline.value = document.queryCommandState?.('underline') ?? false;
+  selectedStrike.value = document.queryCommandState?.('strikeThrough') ?? false;
+  const anchorElement = range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement;
+  selectedCode.value = Boolean(anchorElement?.closest('code'));
+  selectedLink.value = Boolean(anchorElement?.closest('a'));
+  selectedBlockLabel.value = blockLabel(savedSelectedBlocks[0]);
+  if (touchInterface.value) { selectionOpen.value = true; return; }
+  if (!placeFormatPanel(range)) { selectionOpen.value = false; return; }
   selectionOpen.value = true;
 }
 function emitDocument(normalize = true, group = ''): void {
@@ -712,19 +792,32 @@ function positionInsideShell(element: HTMLElement, topOffset = 0, align: 'start'
   const left = align === 'end' ? Math.max(0, Math.min(width - 240, rect.right - bounds.left - 240)) : Math.max(0, rect.left - bounds.left);
   return { left: `${left}px`, top: `${Math.max(0, rect.top - bounds.top + topOffset)}px` };
 }
-function blockActionsAt(block: HTMLElement): { left: string; right?: string; top: string } {
-  const bounds = shell.value?.getBoundingClientRect();
-  if (!bounds) return { left: '-3.75rem', top: '0px' };
+const BLOCK_ACTIONS_GAP = 6;
+function blockActionsBoundary(): number {
+  // The controls may only use empty space inside the page, never the sidebar or a panel edge.
+  const container = shell.value?.closest<HTMLElement>('.knote-entry-inspector-scroll, .knote-main');
+  return Math.max(0, container?.getBoundingClientRect().left ?? 0);
+}
+/** Places the block controls in the left gutter, centred on the block's first line, or nowhere when they would cover text. */
+function blockActionsAt(block: HTMLElement): { left: string; top: string } | null {
+  const shellElement = shell.value;
+  if (!shellElement || !block.isConnected) return null;
+  const bounds = shellElement.getBoundingClientRect();
+  const actions = shellElement.querySelector<HTMLElement>('.knote-block-actions');
+  const actionsWidth = actions?.offsetWidth || 46;
+  const actionsHeight = actions?.offsetHeight || 24;
+  if (bounds.left - blockActionsBoundary() < actionsWidth + BLOCK_ACTIONS_GAP + 2) return null;
   const rect = block.getBoundingClientRect();
-  const actionsWidth = shell.value?.querySelector<HTMLElement>('.knote-block-actions')?.offsetWidth || 68;
-  const actionsHeight = shell.value?.querySelector<HTMLElement>('.knote-block-actions')?.offsetHeight || 36;
-  const lineHeight = Number.parseFloat(getComputedStyle(block).lineHeight);
-  const offset = Number.isFinite(lineHeight) ? (lineHeight - actionsHeight) / 2 : 0;
-  const compactPlacement = window.innerWidth <= 680;
-  const sideRailFits = !compactPlacement && bounds.left >= actionsWidth + 18;
-  const left = sideRailFits ? -(actionsWidth + 10) : compactPlacement ? 0 : Math.max(0, rect.left - bounds.left);
-  const top = rect.top - bounds.top + (sideRailFits ? offset : -actionsHeight - 6);
-  return { left: `${left}px`, top: `${top}px` };
+  const blockStyle = getComputedStyle(block);
+  const firstLine = block.matches('ul, ol') ? block.querySelector<HTMLElement>(':scope > li') ?? block : block;
+  const lineStyle = firstLine === block ? blockStyle : getComputedStyle(firstLine);
+  let lineHeight = Number.parseFloat(lineStyle.lineHeight);
+  if (!Number.isFinite(lineHeight)) lineHeight = (Number.parseFloat(lineStyle.fontSize) || 16) * 1.5;
+  const firstLineTop = firstLine === block
+    ? rect.top + (Number.parseFloat(blockStyle.paddingTop) || 0) + (Number.parseFloat(blockStyle.borderTopWidth) || 0)
+    : firstLine.getBoundingClientRect().top;
+  const top = firstLineTop - bounds.top + (lineHeight - actionsHeight) / 2;
+  return { left: `${-(actionsWidth + BLOCK_ACTIONS_GAP)}px`, top: `${Math.max(rect.top - bounds.top, top)}px` };
 }
 function handleBlockContextSelection(selection: MenuSelection): void {
   const block = contextTargetBlock.value ?? hoveredBlock.value;
@@ -733,6 +826,14 @@ function handleBlockContextSelection(selection: MenuSelection): void {
   if (selection.id === 'delete-block') deleteContextTargetBlock();
   if (selection.id === 'move-up' || selection.id === 'move-down') moveBlockByKeyboard(selection.id === 'move-up' ? -1 : 1, block);
   if (selection.id === 'settings') showComponentSettings(block);
+  if (selection.id.startsWith('turn:')) {
+    const range = document.createRange();
+    range.selectNodeContents(block);
+    savedRange = range;
+    savedSelectedBlocks = [block];
+    applyBlock(selection.id.slice('turn:'.length));
+    return;
+  }
   if (selection.id === 'duplicate') {
     const template = document.createElement('template');
     template.innerHTML = sanitizeNodes([block]);
@@ -1028,6 +1129,10 @@ function handleEditorPointerLeave(event: PointerEvent): void {
 }
 function handleEditorPointerMove(event: PointerEvent): void {
   if (event.pointerType === 'touch') return;
+  if (event.pointerType === 'mouse' && deviceCanHover()) {
+    touchInterface.value = false;
+    typingHidesBlockActions.value = false;
+  }
   const target = event.target;
   if (target instanceof Element && (target.closest('.knote-editor-control, [data-balsa="menu-list"]') || blockContextMenuOpen.value || insertMenu.value)) return;
   if (editorHitAreaContains(event.clientX)) {
@@ -1467,9 +1572,8 @@ function applyLink(): void {
     : range.startContainer.parentElement?.closest('a');
   if (!url) {
     if (selectedAnchor && rootElement()?.contains(selectedAnchor)) selectedAnchor.replaceWith(...Array.from(selectedAnchor.childNodes));
-    linkEditorOpen.value = false;
+    closeFormatDrawers();
     emitDocument();
-    scheduleSelectionUpdate();
     return;
   }
   if (selectedAnchor && range.endContainer && selectedAnchor.contains(range.endContainer)) {
@@ -1482,25 +1586,98 @@ function applyLink(): void {
     link.textContent = url;
     insertFragmentAtSelection(link);
   }
-  linkEditorOpen.value = false;
+  closeFormatDrawers();
   emitDocument();
-  scheduleSelectionUpdate();
+}
+function removeLink(): void {
+  linkDraft.value = '';
+  applyLink();
 }
 function startLinkEdit(): void {
-  closeFormatMenu();
+  if (linkEditorOpen.value) { closeFormatDrawers(true); return; }
+  rememberSelection();
   const selection = window.getSelection();
   const anchor = selection?.anchorNode instanceof Element
     ? selection.anchorNode.closest('a')
     : selection?.anchorNode?.parentElement?.closest('a');
-  linkDraft.value = anchor?.getAttribute('href') || 'https://';
+  linkDraft.value = anchor?.getAttribute('href') || '';
   linkInvalid.value = false;
-  linkEditorOpen.value = true;
-  void nextTick(() => document.getElementById(`block-link-${props.pageId}`)?.focus());
+  openFormatDrawer('link');
+  void nextTick(() => document.getElementById(`block-link-${props.pageId}`)?.focus({ preventScroll: true }));
 }
 function cancelLinkEdit(): void {
+  closeFormatDrawers(true);
+}
+function openFormatDrawer(kind: 'blocks' | 'color' | 'link'): void {
+  formatBlocksOpen.value = kind === 'blocks';
+  colorMenuOpen.value = kind === 'color';
+  linkEditorOpen.value = kind === 'link';
+  if (kind !== 'blocks') formatQuery.value = '';
+  void nextTick(() => placeFormatPanel(savedRange));
+}
+function closeFormatDrawers(restoreFocus = false): void {
+  const wasOpen = Boolean(formatDrawer.value);
+  formatBlocksOpen.value = false;
+  colorMenuOpen.value = false;
   linkEditorOpen.value = false;
-  restoreSelection();
+  formatQuery.value = '';
+  if (wasOpen && restoreFocus) restoreSelection();
   scheduleSelectionUpdate();
+}
+function toggleColorMenu(): void {
+  if (colorMenuOpen.value) { closeFormatDrawers(true); return; }
+  rememberSelection();
+  openFormatDrawer('color');
+}
+/** Splits the text nodes at the selection edges and returns the ones fully inside it. */
+function selectedTextNodes(range: Range): Text[] {
+  const root = rootElement();
+  if (!root) return [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const segments: { node: Text; start: number; end: number }[] = [];
+  while (walker.nextNode()) {
+    const node = walker.currentNode as Text;
+    if (!range.intersectsNode(node) || node.parentElement?.closest('[contenteditable="false"], pre')) continue;
+    const start = range.startContainer === node ? range.startOffset : 0;
+    const end = range.endContainer === node ? range.endOffset : node.length;
+    if (start < end) segments.push({ node, start, end });
+  }
+  return segments.map(({ node, start, end }) => {
+    const selected = end < node.length ? (node.splitText(end), node) : node;
+    return start ? selected.splitText(start) : selected;
+  });
+}
+function applyColor(kind: 'text' | 'background', color: string | null): void {
+  const root = rootElement();
+  const range = restoreSelection();
+  if (!root || !range || range.collapsed) { closeFormatDrawers(); return; }
+  history.remember(captureDocumentSelection(root));
+  const selector = kind === 'text' ? 'span[data-knote-text-color]' : 'mark';
+  const nodes = selectedTextNodes(range);
+  if (!nodes.length) { closeFormatDrawers(); return; }
+  // Replace the previous colour instead of nesting a new one inside it.
+  for (const node of nodes) {
+    let wrapper = node.parentElement?.closest<HTMLElement>(selector);
+    while (wrapper && root.contains(wrapper)) {
+      liftOut(node, wrapper);
+      wrapper = node.parentElement?.closest<HTMLElement>(selector);
+    }
+  }
+  const next = document.createRange();
+  next.setStart(nodes[0], 0);
+  next.setEnd(nodes[nodes.length - 1], nodes[nodes.length - 1].length);
+  savedRange = next;
+  colorMenuOpen.value = false;
+  const safeColor = safeBlockColor(color);
+  if (safeColor) {
+    wrapSelected(kind === 'text' ? 'span' : 'mark', kind === 'text'
+      ? { 'data-knote-text-color': safeColor, style: `color:${safeColor}` }
+      : { 'data-knote-color': safeColor, style: `--knote-highlight-color:${safeColor}` });
+  } else {
+    restoreSelection();
+    emitDocument();
+    scheduleSelectionUpdate();
+  }
 }
 
 function placeCaretAtEnd(target: HTMLElement | null, atStart = false): void {
@@ -1541,6 +1718,52 @@ function placeCaretAtEnd(target: HTMLElement | null, atStart = false): void {
   savedSelectedBlocks = [];
 }
 
+const LINE_PLACEHOLDERS: Record<string, string> = {
+  P: 'Escribe «/» para ver los comandos…', H1: 'Encabezado 1', H2: 'Encabezado 2', H3: 'Encabezado 3', H4: 'Encabezado 4', LI: 'Lista',
+};
+let linePlaceholderTarget: HTMLElement | null = null;
+/** Shows a hint on the empty line that holds the caret, like Notion's "Type '/' for commands". */
+function updateLinePlaceholder(): void {
+  const root = rootElement();
+  const selection = window.getSelection();
+  let next: HTMLElement | null = null;
+  if (root && document.activeElement === root && selection?.isCollapsed && selection.anchorNode && root.contains(selection.anchorNode) && !insertMenu.value && root.dataset.blank !== 'true') {
+    const line = lineAt(root, selection.anchorNode);
+    if (line?.matches('p, h1, h2, h3, h4, li') && isEmptyLine(line) && !line.closest('.knote-callout, blockquote, figure, summary, dl')) next = line;
+  }
+  if (next === linePlaceholderTarget) return;
+  linePlaceholderTarget?.removeAttribute('data-knote-line-placeholder');
+  linePlaceholderTarget = next;
+  if (next) next.setAttribute('data-knote-line-placeholder', next.matches('li[data-task]') ? 'Tarea' : LINE_PLACEHOLDERS[next.tagName] ?? '');
+}
+function caretBlock(): HTMLElement | null {
+  const root = rootElement();
+  const node = window.getSelection()?.anchorNode ?? null;
+  if (!root || !node || !root.contains(node)) return null;
+  const element = node instanceof Element ? node : node.parentElement;
+  const item = element?.closest('li');
+  return item instanceof HTMLLIElement && root.contains(item) ? item : directBlock(node);
+}
+function openMobileInsertMenu(): void {
+  rememberSelection();
+  const block = caretBlock() ?? rootElement()?.lastElementChild as HTMLElement | null;
+  if (block) showInsertMenu(block, 'button');
+}
+function indentAtCaret(outdent: boolean): void {
+  const item = caretBlock();
+  if (item instanceof HTMLLIElement) changeListIndent([item], outdent);
+}
+function handleShellFocusIn(): void {
+  editorFocused.value = document.activeElement === rootElement() || Boolean(shell.value?.contains(document.activeElement));
+  updateKeyboardInset();
+}
+function handleShellFocusOut(event: FocusEvent): void {
+  const next = event.relatedTarget;
+  if (next instanceof Node && shell.value?.contains(next)) return;
+  editorFocused.value = false;
+  linePlaceholderTarget?.removeAttribute('data-knote-line-placeholder');
+  linePlaceholderTarget = null;
+}
 function focusEnd(): void {
   const root = rootElement();
   if (!root) return;
@@ -1748,7 +1971,7 @@ function applyBlock(id: string, caretAtStart = false): HTMLElement | null {
   } else if (id === 'block:toggle') {
     const details = document.createElement('details');
     details.open = true;
-    const summary = document.createElement('summary'); summary.textContent = 'Mostrar contenido';
+    const summary = document.createElement('summary'); summary.append(document.createElement('br'));
     const body = document.createElement('div');
     targets[0].before(details);
     body.append(...targets);
@@ -1782,10 +2005,11 @@ function replaceTag(node: HTMLElement, tag: string): HTMLElement {
   node.replaceWith(replacement);
   return replacement;
 }
-function toggleFormatMenu(event: MouseEvent): void {
-  if (formatBlocksOpen.value) { closeFormatMenu(true); return; }
-  if (!(event.currentTarget instanceof HTMLElement)) return;
-  const targets = savedSelectedBlocks;
+function toggleFormatMenu(): void {
+  if (formatBlocksOpen.value) { closeFormatDrawers(true); return; }
+  rememberSelection();
+  const root = rootElement();
+  const targets = savedSelectedBlocks.length || !root || !savedRange ? savedSelectedBlocks : resolveSelectedBlocks(root, savedRange);
   const formats: CommandGroup = {
     id: 'text-size', label: 'Tamaño de letra',
     items: [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 64].map((size) => ({ id: `size:${size}`, label: `${size} pt`, icon: Type })),
@@ -1798,21 +2022,18 @@ function toggleFormatMenu(event: MouseEvent): void {
       { id: 'align:justify', label: 'Justificar texto' },
     ],
   };
-  formatGroups.value = [formats, alignment, ...slashBlockGroups.map((group) => ({
+  formatGroups.value = [...slashBlockGroups.map((group) => ({
     ...group,
+    label: group.id === 'insert-text' ? 'Convertir en' : group.label,
     items: group.items.filter((item) => canApplyBlock(item.id, targets)),
-  }))];
-  formatTrigger.value = event.currentTarget;
-  formatPosition.value = commandPosition(event.currentTarget, 'end');
-  formatBlocksOpen.value = true;
-  focusCommand('.knote-selection-format-menu');
+  })).filter((group) => group.items.length), alignment, formats];
+  openFormatDrawer('blocks');
+  // On touch screens focusing the search box would hide the list behind the keyboard.
+  if (!touchInterface.value) focusCommand('.knote-selection-format-menu');
 }
 function closeFormatMenu(restoreFocus = false): void {
   if (!formatBlocksOpen.value) return;
-  formatBlocksOpen.value = false;
-  formatQuery.value = '';
-  if (restoreFocus) restoreSelection();
-  scheduleSelectionUpdate();
+  closeFormatDrawers(restoreFocus);
 }
 function handleFormatSelection(item: CommandItem): void {
   closeFormatMenu();
@@ -1885,13 +2106,25 @@ function applyTypedBlockShortcut(): boolean {
   prefix.selectNodeContents(block);
   prefix.setEnd(range.startContainer, range.startOffset);
   const marker = prefix.toString();
-  const match = (item ? /^(\[[\sxX]?\])\s$/ : /^(#{1,4}|[-*+]|>|\d{1,9}\.|(?:[-*+]\s*)?\[[\sxX]?\])\s$/).exec(marker);
+  // "---" draws a divider and "```" opens a code block as soon as the third character is typed.
+  if (!item && (marker === '---' || marker === '```') && block.textContent === marker) {
+    prefix.deleteContents();
+    if (!block.querySelector('br')) block.append(document.createElement('br'));
+    savedRange = document.createRange();
+    savedRange.setStart(block, 0);
+    savedRange.collapse(true);
+    savedSelectedBlocks = [block];
+    if (marker === '---') insertBlockAt(block, 'block:divider');
+    else applyBlock('block:code', true);
+    return true;
+  }
+  const match = (item ? /^(\[[\sxX]?\])\s$/ : /^(#{1,4}|[-*+]|>|"|\d{1,9}\.|(?:[-*+]\s*)?\[[\sxX]?\])\s$/).exec(marker);
   if (!match) return false;
 
   const token = match[1];
   const blockId = token.startsWith('#')
     ? `block:heading${token.length}`
-    : token === '>'
+    : token === '>' || token === '"'
       ? 'block:quote'
       : /^\d+\.$/.test(token)
         ? 'block:numbered'
@@ -1921,6 +2154,44 @@ function applyTypedBlockShortcut(): boolean {
   }
   return true;
 }
+const INLINE_MARKDOWN: readonly { marker: string; tag: string; pattern: RegExp }[] = [
+  { marker: '**', tag: 'strong', pattern: /(?:^|[^*])\*\*([^*\s](?:[^*]*[^*\s])?)\*\*$/ },
+  { marker: '~~', tag: 's', pattern: /(?:^|[^~])~~([^~\s](?:[^~]*[^~\s])?)~~$/ },
+  { marker: '`', tag: 'code', pattern: /(?:^|[^`])`([^`\s](?:[^`]*[^`\s])?)`$/ },
+  { marker: '*', tag: 'em', pattern: /(?:^|[^*\w])\*([^*\s](?:[^*]*[^*\s])?)\*$/ },
+  { marker: '_', tag: 'em', pattern: /(?:^|[^_\w])_([^_\s](?:[^_]*[^_\s])?)_$/ },
+];
+/** Turns **bold**, *italic*, `code` and ~~strike~~ into formatting when the closing marker is typed. */
+function applyInlineMarkdown(data: string | null | undefined): boolean {
+  if (!data || !'*_`~'.includes(data)) return false;
+  const root = rootElement();
+  const selection = window.getSelection();
+  if (!root || !selection?.rangeCount || !selection.isCollapsed) return false;
+  const node = selection.anchorNode;
+  if (!(node instanceof Text) || !root.contains(node) || node.parentElement?.closest('pre, code, .knote-equation, summary')) return false;
+  const offset = selection.anchorOffset;
+  const before = node.data.slice(0, offset);
+  for (const { marker, tag, pattern } of INLINE_MARKDOWN) {
+    const match = pattern.exec(before);
+    if (!match) continue;
+    const inner = match[1];
+    const start = offset - inner.length - marker.length * 2;
+    if (start < 0) continue;
+    history.remember(captureDocumentSelection(root));
+    const after = node.splitText(offset);
+    const formatted = node.splitText(start);
+    const element = document.createElement(tag);
+    element.textContent = inner;
+    formatted.replaceWith(element);
+    // Keep typing outside the new formatting, like Notion does.
+    if (!after.data) after.data = '\u200b';
+    selection.collapse(after, after.data === '\u200b' ? 1 : 0);
+    rememberSelection();
+    emitDocument();
+    return true;
+  }
+  return false;
+}
 function handleEditorInput(event?: InputEvent): void {
   const root = rootElement();
   if (!root || composing || event?.isComposing || renderingVersion) return;
@@ -1933,6 +2204,7 @@ function handleEditorInput(event?: InputEvent): void {
     return;
   }
   if (typing && applyTypedBlockShortcut()) return;
+  if (event?.inputType === 'insertText' && applyInlineMarkdown(event.data)) return;
   const type = event?.inputType;
   const group = type === 'insertText' || type === 'deleteContentBackward' || type === 'deleteContentForward' ? type : '';
   emitDocument(false, group);
@@ -2235,6 +2507,18 @@ function deleteForwardAtBlockEnd(): boolean {
   commitEdit(caret);
   return true;
 }
+/** Ctrl/Cmd + Enter ticks the task the caret is in. */
+function toggleTaskAtCaret(): boolean {
+  const node = window.getSelection()?.anchorNode;
+  const task = (node instanceof Element ? node : node?.parentElement)?.closest<HTMLLIElement>('li[data-task]');
+  const checkbox = task?.querySelector<HTMLInputElement>(':scope > input[type="checkbox"]');
+  if (!task || !checkbox || !rootElement()?.contains(task)) return false;
+  checkbox.checked = !checkbox.checked;
+  checkbox.toggleAttribute('checked', checkbox.checked);
+  task.dataset.task = String(checkbox.checked);
+  emitDocument();
+  return true;
+}
 function leaveBlock(line: HTMLElement, block: HTMLElement): void {
   if (line !== block && isEmptyLine(line) && linesIn(block).length > 1) removeBlock(line);
   else trimTrailingBreaks(line);
@@ -2242,6 +2526,10 @@ function leaveBlock(line: HTMLElement, block: HTMLElement): void {
 }
 function handleEditorKeydown(event: KeyboardEvent): void {
   if (event.isComposing || composing || event.defaultPrevented) return;
+  // Like Notion, the block controls step aside while you type and come back when the mouse moves.
+  if (!event.ctrlKey && !event.metaKey && !event.altKey && (event.key.length === 1 || ['Enter', 'Backspace', 'Delete', 'Tab'].includes(event.key))) {
+    typingHidesBlockActions.value = true;
+  }
   if (event.altKey && event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
     const block = directBlock(window.getSelection()?.anchorNode ?? null);
     if (!block) return;
@@ -2264,6 +2552,10 @@ function handleEditorKeydown(event: KeyboardEvent): void {
       event.preventDefault();
       insertAfterBlock(last);
     }
+    return;
+  }
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.shiftKey && toggleTaskAtCaret()) {
+    event.preventDefault();
     return;
   }
   if (event.key === 'Enter') {
@@ -2433,15 +2725,53 @@ function handleEditorKeydown(event: KeyboardEvent): void {
       scheduleSelectionUpdate();
       return;
     }
-    const command = key === 'b' ? 'bold' : key === 'i' ? 'italic' : key === 'u' ? 'underline' : null;
-    if (command) {
+    const command = key === 'b' ? 'bold' : key === 'i' ? 'italic' : key === 'u' ? 'underline' : key === 'e' ? 'insertHTML' : null;
+    if (command && !event.altKey) {
       event.preventDefault();
       rememberSelection();
       applyInline(command);
       return;
     }
+    if (key === 'k' && !event.altKey) {
+      event.preventDefault();
+      rememberSelection();
+      if (savedRange && !savedRange.collapsed) startLinkEdit();
+      return;
+    }
+    if (key === 'd' && !event.altKey) {
+      const block = directBlock(window.getSelection()?.anchorNode ?? null);
+      if (block) {
+        event.preventDefault();
+        contextTargetBlock.value = block;
+        handleBlockContextSelection({ id: 'duplicate', type: 'action' });
+      }
+      return;
+    }
+    // Ctrl/Cmd + Alt + 0-8 turns the current block into another type, as in Notion.
+    const turnInto = event.altKey ? ({ '0': 'block:paragraph', '1': 'block:heading1', '2': 'block:heading2', '3': 'block:heading3', '4': 'block:task', '5': 'block:bullet', '6': 'block:numbered', '7': 'block:toggle', '8': 'block:code' } as Record<string, string>)[event.code.replace('Digit', '').replace('Numpad', '')] : undefined;
+    if (turnInto) {
+      event.preventDefault();
+      rememberSelection();
+      applyBlock(turnInto);
+      return;
+    }
   }
-  if (event.key === 'Escape') { selectionOpen.value = false; linkEditorOpen.value = false; }
+  if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey) {
+    const key = event.key.toLowerCase();
+    if (key === 's' || key === 'x') {
+      event.preventDefault();
+      rememberSelection();
+      applyInline('strikeThrough');
+      return;
+    }
+    if (key === 'h') {
+      event.preventDefault();
+      rememberSelection();
+      if (savedRange && !savedRange.collapsed) applyColor('background', '#ca9849');
+      return;
+    }
+  }
+  if (event.key === 'Escape') { selectionOpen.value = false; closeFormatDrawers(); }
 }
 function handleEditorBeforeInput(event: InputEvent): void {
   if (event.defaultPrevented || event.isComposing || composing) return;
@@ -2622,14 +2952,16 @@ function handleImageRejected(rejections: readonly { message: string }[]): void {
   imageError.value = rejections[0]?.message || 'No se pudo añadir esa imagen.';
 }
 function handleOutsidePointerDown(event: PointerEvent): void {
+  if (event.pointerType === 'touch' || event.pointerType === 'pen') {
+    touchInterface.value = true;
+    hoveredBlock.value = null;
+  } else if (event.pointerType === 'mouse' && deviceCanHover()) touchInterface.value = false;
   const target = event.target;
   if (!(target instanceof Element)) return;
-  if (!target.closest('.knote-block-insert-menu, .knote-block-actions')) closeInsertMenu();
-  if (!target.closest('.knote-selection-format-menu, .knote-format-toolbar')) closeFormatMenu();
-  if (!target.closest('.knote-link-editor, .knote-format-toolbar')) linkEditorOpen.value = false;
-  if (target.closest('[data-balsa="menu-list"], [data-balsa="popup-panel"], .knote-format-toolbar, .knote-link-editor, .knote-editor-control')) return;
+  if (!target.closest('.knote-block-insert-menu, .knote-block-actions, .knote-mobile-bar')) closeInsertMenu();
+  if (!target.closest('.knote-format-panel, .knote-mobile-bar') && formatDrawer.value) closeFormatDrawers();
+  if (target.closest('[data-balsa="menu-list"], [data-balsa="popup-panel"], .knote-format-panel, .knote-mobile-bar, .knote-editor-control')) return;
   selectionOpen.value = false;
-  linkEditorOpen.value = false;
   if (imagePickerOpen.value) cancelImageInsertion();
   if (shell.value?.contains(target)) {
     const isActiveComponent = activeCodeBlock.value?.contains(target)
@@ -2696,12 +3028,16 @@ onMounted(() => {
   window.addEventListener('resize', scheduleSelectionUpdate, { passive: true });
   window.visualViewport?.addEventListener('resize', scheduleSelectionUpdate);
   window.visualViewport?.addEventListener('scroll', scheduleSelectionUpdate);
+  window.visualViewport?.addEventListener('resize', updateKeyboardInset);
+  window.visualViewport?.addEventListener('scroll', updateKeyboardInset);
 });
 onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', scheduleSelectionUpdate);
   document.removeEventListener('pointerdown', handleOutsidePointerDown);
   window.visualViewport?.removeEventListener('resize', scheduleSelectionUpdate);
   window.visualViewport?.removeEventListener('scroll', scheduleSelectionUpdate);
+  window.visualViewport?.removeEventListener('resize', updateKeyboardInset);
+  window.visualViewport?.removeEventListener('scroll', updateKeyboardInset);
   document.removeEventListener('pointermove', handleEditorPointerMove);
   document.removeEventListener('pointermove', handleBlockPointerMove);
   document.removeEventListener('pointerup', handleBlockPointerUp);
@@ -2729,6 +3065,8 @@ onBeforeUnmount(() => {
     ref="shell"
     class="knote-block-editor-shell"
     @contextmenu="handleComponentContextMenu"
+    @focusin="handleShellFocusIn"
+    @focusout="handleShellFocusOut"
     @keydown.esc="clearActiveComponentSettings"
     @keydown.capture="handleHistoryKey"
     @beforeinput.capture="handleHistoryBeforeInput"
@@ -2762,7 +3100,7 @@ onBeforeUnmount(() => {
     />
 
     <div
-      v-if="hoveredBlock && !selectionOpen"
+      v-if="hoveredBlock && blockActionsPosition && !selectionOpen && !touchInterface && (!typingHidesBlockActions || blockContextMenuOpen || insertMenu?.source === 'button')"
       class="knote-block-actions knote-editor-control"
       :style="blockActionsPosition"
       role="toolbar"
@@ -2879,43 +3217,89 @@ onBeforeUnmount(() => {
 
 
     <div
-      v-if="selectionOpen"
+      v-if="formatPanelVisible"
       ref="toolbar"
-      class="knote-format-toolbar"
-      role="toolbar"
-      aria-label="Formato del texto seleccionado"
+      class="knote-format-panel"
+      :data-placement="toolbarPlacement"
+      :data-expanded="formatDrawer ? 'true' : 'false'"
+      :data-drawer="formatDrawer || undefined"
       :style="toolbarPosition"
       @pointerdown.stop
+      @keydown.esc.stop.prevent="formatDrawer ? closeFormatDrawers(true) : (selectionOpen = false)"
     >
-      <Button :variant="selectedBold ? 'soft' : 'glass'" color="neutral" size="sm" shape="fab" :prefix-icon="Bold" aria-label="Negrita" :aria-pressed="selectedBold" title="Negrita" @pointerdown.prevent @click="applyInline('bold')" />
-      <Button :variant="selectedItalic ? 'soft' : 'glass'" color="neutral" size="sm" shape="fab" :prefix-icon="Italic" aria-label="Cursiva" :aria-pressed="selectedItalic" title="Cursiva" @pointerdown.prevent @click="applyInline('italic')" />
-      <Button variant="glass" color="neutral" size="sm" shape="fab" :prefix-icon="Underline" aria-label="Subrayado" title="Subrayado" @pointerdown.prevent @click="applyInline('underline')" />
-      <Button variant="glass" color="neutral" size="sm" shape="fab" :prefix-icon="Strikethrough" aria-label="Tachado" title="Tachado" @pointerdown.prevent @click="applyInline('strikeThrough')" />
-      <Button variant="glass" color="neutral" size="sm" shape="fab" :prefix-icon="Link2" aria-label="Insertar enlace" title="Insertar enlace" @pointerdown.prevent @click="startLinkEdit" />
-      <Button variant="glass" color="neutral" size="sm" shape="fab" :prefix-icon="Code2" aria-label="Código en línea" title="Código en línea" @pointerdown.prevent @click="applyInline('insertHTML')" />
-      <Button variant="glass" color="neutral" size="sm" :prefix-icon="Type" :suffix-icon="ChevronDown" class="knote-format-menu" aria-label="Más formatos de texto" :aria-expanded="formatBlocksOpen" @pointerdown.prevent @click="toggleFormatMenu">Formato</Button>
+      <div v-if="!touchInterface" class="knote-format-row" role="toolbar" aria-label="Formato del texto seleccionado">
+        <button type="button" class="knote-format-button knote-format-button--wide" :aria-expanded="formatBlocksOpen" aria-haspopup="listbox" title="Convertir en otro tipo de bloque, tamaño y alineación" @pointerdown.prevent @click="toggleFormatMenu">
+          <span>{{ selectedBlockLabel }}</span><Icon :icon="ChevronDown" size="xs" class="knote-format-chevron" />
+        </button>
+        <span class="knote-format-divider" aria-hidden="true" />
+        <button type="button" class="knote-format-button" :aria-pressed="selectedBold" aria-label="Negrita" title="Negrita · Ctrl+B" @pointerdown.prevent @click="applyInline('bold')"><Icon :icon="Bold" size="sm" /></button>
+        <button type="button" class="knote-format-button" :aria-pressed="selectedItalic" aria-label="Cursiva" title="Cursiva · Ctrl+I" @pointerdown.prevent @click="applyInline('italic')"><Icon :icon="Italic" size="sm" /></button>
+        <button type="button" class="knote-format-button" :aria-pressed="selectedUnderline" aria-label="Subrayado" title="Subrayado · Ctrl+U" @pointerdown.prevent @click="applyInline('underline')"><Icon :icon="Underline" size="sm" /></button>
+        <button type="button" class="knote-format-button" :aria-pressed="selectedStrike" aria-label="Tachado" title="Tachado · Ctrl+Shift+S" @pointerdown.prevent @click="applyInline('strikeThrough')"><Icon :icon="Strikethrough" size="sm" /></button>
+        <button type="button" class="knote-format-button" :aria-pressed="selectedCode" aria-label="Código en línea" title="Código en línea · Ctrl+E" @pointerdown.prevent @click="applyInline('insertHTML')"><Icon :icon="Code2" size="sm" /></button>
+        <span class="knote-format-divider" aria-hidden="true" />
+        <button type="button" class="knote-format-button" :aria-pressed="selectedLink" :aria-expanded="linkEditorOpen" aria-label="Enlace" title="Enlace · Ctrl+K" @pointerdown.prevent @click="startLinkEdit"><Icon :icon="Link2" size="sm" /></button>
+        <button type="button" class="knote-format-button knote-format-color-trigger" :aria-expanded="colorMenuOpen" aria-label="Color del texto y del fondo" title="Color" @pointerdown.prevent @click="toggleColorMenu"><span aria-hidden="true">A</span><Icon :icon="ChevronDown" size="xs" class="knote-format-chevron" /></button>
+      </div>
+      <div class="knote-format-drawer" :aria-hidden="formatDrawer ? 'false' : 'true'">
+        <div class="knote-format-drawer-inner">
+          <div v-if="formatDrawer === 'blocks'" class="knote-selection-format-menu">
+            <CommandMenu
+              :id="`selection-formats-${pageId}`"
+              :model-value="true"
+              v-model:query="formatQuery"
+              label="Convertir el bloque y cambiar el formato"
+              placeholder="Convertir en…"
+              :groups="formatGroups"
+              size="sm"
+              variant="surface"
+              rounded="lg"
+              panel
+              @update:model-value="(open) => !open && closeFormatDrawers(true)"
+              @select="handleFormatSelection"
+            ><template #empty>No se encontraron formatos.</template></CommandMenu>
+          </div>
+          <div v-else-if="formatDrawer === 'color'" class="knote-format-colors">
+            <p class="knote-format-section-title">Color del texto</p>
+            <div class="knote-format-swatches" role="group" aria-label="Color del texto">
+              <button v-for="option in TEXT_COLORS" :key="'text-' + option.id" type="button" class="knote-format-swatch" :style="option.color ? { color: option.color } : undefined" :aria-label="'Texto ' + option.label.toLowerCase()" :title="option.label" @pointerdown.prevent @click="applyColor('text', option.color)">A</button>
+            </div>
+            <p class="knote-format-section-title">Color de fondo</p>
+            <div class="knote-format-swatches" role="group" aria-label="Color de fondo">
+              <button v-for="option in TEXT_COLORS" :key="'background-' + option.id" type="button" class="knote-format-swatch knote-format-swatch--background" :style="option.color ? { '--knote-swatch': option.color } : undefined" :aria-label="'Fondo ' + option.label.toLowerCase()" :title="option.label" @pointerdown.prevent @click="applyColor('background', option.color)">A</button>
+            </div>
+          </div>
+          <form v-else-if="formatDrawer === 'link'" class="knote-format-link" @submit.prevent="applyLink">
+            <input :id="`block-link-${pageId}`" v-model="linkDraft" type="url" inputmode="url" aria-label="Dirección del enlace" placeholder="Pega o escribe un enlace…" :aria-invalid="linkInvalid" @input="linkInvalid = false" @keydown.esc.stop.prevent="cancelLinkEdit" />
+            <button type="submit" class="knote-format-button knote-format-button--accent" aria-label="Aplicar enlace" title="Aplicar"><Icon :icon="Check" size="sm" /></button>
+            <button v-if="selectedLink" type="button" class="knote-format-button" aria-label="Quitar enlace" title="Quitar enlace" @pointerdown.prevent @click="removeLink"><Icon :icon="Unlink" size="sm" /></button>
+            <span v-if="linkInvalid" class="knote-link-error" role="alert">Escribe una dirección válida.</span>
+          </form>
+        </div>
+      </div>
     </div>
-    <div v-if="formatBlocksOpen" class="knote-editor-command knote-selection-format-menu knote-editor-control" :style="formatPosition" @keydown.esc.capture="handleCommandEscape($event, () => closeFormatMenu(true))">
-      <CommandMenu
-        :id="`selection-formats-${pageId}`"
-        :model-value="true"
-        v-model:query="formatQuery"
-        label="Cambiar el formato del texto"
-        placeholder="Buscar formatos…"
-        :groups="formatGroups"
-        size="sm"
-        variant="surface"
-        rounded="lg"
-        panel
-        @update:model-value="(open) => !open && closeFormatMenu()"
-        @select="handleFormatSelection"
-      ><template #empty>No se encontraron formatos.</template></CommandMenu>
-    </div>
-    <div v-if="linkEditorOpen" class="knote-link-editor" :style="{ '--knote-link-left': toolbarPosition.left, '--knote-link-top': toolbarPosition.top }" @keydown.esc="handleCommandEscape($event, cancelLinkEdit)">
-      <input :id="`block-link-${pageId}`" v-model="linkDraft" type="url" aria-label="Dirección del enlace" placeholder="https://…" :aria-invalid="linkInvalid" :title="linkInvalid ? 'Escribe una dirección válida' : undefined" @input="linkInvalid = false" @keydown.enter.stop.prevent="applyLink" />
-      <span v-if="linkInvalid" class="knote-link-error" role="alert">Dirección no válida</span>
-      <Button variant="glass" color="neutral" size="sm" @pointerdown.prevent @click="applyLink">Aplicar</Button>
-      <Button variant="soft" color="neutral" size="sm" @pointerdown.prevent @click="cancelLinkEdit">Cancelar</Button>
+
+    <div
+      v-if="mobileBarVisible"
+      class="knote-mobile-bar"
+      role="toolbar"
+      aria-label="Herramientas del editor"
+      :style="{ bottom: keyboardInset + 'px' }"
+      @pointerdown.prevent.stop
+    >
+      <button type="button" class="knote-format-button" aria-label="Insertar bloque" @click="openMobileInsertMenu"><Icon :icon="Plus" size="sm" /></button>
+      <button type="button" class="knote-format-button" :aria-expanded="formatBlocksOpen" aria-label="Convertir en" @click="toggleFormatMenu"><Icon :icon="Repeat2" size="sm" /></button>
+      <span class="knote-format-divider" aria-hidden="true" />
+      <button type="button" class="knote-format-button" aria-label="Negrita" @click="rememberSelection(); applyInline('bold')"><Icon :icon="Bold" size="sm" /></button>
+      <button type="button" class="knote-format-button" aria-label="Cursiva" @click="rememberSelection(); applyInline('italic')"><Icon :icon="Italic" size="sm" /></button>
+      <button type="button" class="knote-format-button" aria-label="Tachado" @click="rememberSelection(); applyInline('strikeThrough')"><Icon :icon="Strikethrough" size="sm" /></button>
+      <button type="button" class="knote-format-button" aria-label="Enlace" @click="startLinkEdit"><Icon :icon="Link2" size="sm" /></button>
+      <button type="button" class="knote-format-button knote-format-color-trigger" aria-label="Color" @click="toggleColorMenu"><span aria-hidden="true">A</span></button>
+      <span class="knote-format-divider" aria-hidden="true" />
+      <button type="button" class="knote-format-button" aria-label="Lista de tareas" @click="rememberSelection(); applyBlock('block:task')"><Icon :icon="ListTodo" size="sm" /></button>
+      <button type="button" class="knote-format-button" aria-label="Reducir sangría" @click="indentAtCaret(true)"><Icon :icon="IndentDecrease" size="sm" /></button>
+      <button type="button" class="knote-format-button" aria-label="Aumentar sangría" @click="indentAtCaret(false)"><Icon :icon="IndentIncrease" size="sm" /></button>
+      <button type="button" class="knote-format-button knote-mobile-bar-close" aria-label="Ocultar teclado" @click="editor?.blur()"><Icon :icon="Keyboard" size="sm" /></button>
     </div>
   </div>
 </template>

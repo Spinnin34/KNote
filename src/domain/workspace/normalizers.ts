@@ -98,6 +98,7 @@ export function normalizePages(stored: unknown): WorkspacePage[] {
         || /^knote-asset:[\da-f-]{20,}$/i.test(page.banner)
       ) ? page.banner : undefined,
       createdAt: Number(page.createdAt) || now, updatedAt: Number(page.updatedAt) || now,
+      ...(typeof page.sortOrder === 'number' && Number.isFinite(page.sortOrder) ? { sortOrder: page.sortOrder } : {}),
       entries,
       ...(Array.isArray(page.tagOptions) ? { tagOptions: [...new Set(page.tagOptions.filter((tag): tag is string => typeof tag === 'string' && Boolean(tag.trim())))] } : {}),
       ...(Array.isArray(page.fields) ? { fields: page.fields.filter((field): field is DatabaseField =>

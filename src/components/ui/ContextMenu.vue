@@ -143,6 +143,8 @@ function handleDocumentPointer(event: PointerEvent): void {
   close(false);
 }
 
+defineExpose({ openAt, close });
+
 watch(model, async (open) => {
   resolveContext();
   if (!open) return;

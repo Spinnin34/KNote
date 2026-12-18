@@ -90,7 +90,7 @@ export function createBlock(id: string): HTMLElement {
   if (id === 'block:toggle') {
     const details = document.createElement('details');
     const summary = document.createElement('summary');
-    summary.textContent = 'Mostrar contenido';
+    summary.append(document.createElement('br'));
     const body = document.createElement('div');
     body.append(blankElement('p'));
     details.append(summary, body);
