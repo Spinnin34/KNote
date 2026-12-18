@@ -117,6 +117,7 @@ function clear(): void { model.value = null; }
       :label="props.label"
       size="lg"
       align="start"
+      unified
       :rounded="props.rounded"
       :disabled="props.disabled"
       :trigger-aria-labelledby="`${props.id}-label`"

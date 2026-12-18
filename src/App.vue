@@ -136,6 +136,7 @@ const createType = ref<PageType>('doc');
 const createParentId = ref<string | null>(null);
 const quickCapture = ref('');
 const commandOpen = ref(false);
+const documentEditor = ref<{ focusEnd: () => void } | null>(null);
 // The phone navigation is a modal layer of its own: it has to leave before another dialog can be used.
 watch([createModalOpen, preferencesOpen, commandOpen], (open) => { if (open.some(Boolean)) mobileSidebarOpen.value = false; });
 const commandQuery = ref('');
@@ -1229,7 +1230,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code' }]">
+      <main :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
         <HomeDashboard
           v-if="!activePage"
           v-model:quick-capture="quickCapture"
@@ -1319,7 +1320,7 @@ onBeforeUnmount(() => {
           </header>
 
           <template v-if="activePage.type === 'doc'">
-            <BlockEditor :key="activePage.id + '-document-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Empieza a escribir…" class="knote-document-editor" @update:model-value="touchPage(activePage)" />
+            <BlockEditor ref="documentEditor" :key="activePage.id + '-document-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Empieza a escribir…" class="knote-document-editor" @update:model-value="touchPage(activePage)" />
           </template>
           <template v-else>
             <BlockEditor :key="activePage.id + '-page-content'" v-model="activePage.content" :page-id="activePage.id" :placeholder="activePage.type === 'calendar' ? 'Fechas y eventos de tu espacio…' : 'Organiza aquí el trabajo y las ideas del proyecto…'" class="knote-page-summary-editor" @update:model-value="touchPage(activePage)" />

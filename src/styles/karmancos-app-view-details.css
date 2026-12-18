@@ -559,3 +559,15 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-entry-detail-title-row label { position: absolute !important; width: 1px; height: 1px; margin: 0 !important; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .knote-entry-detail-title-row textarea.knote-entry-inspector-title { height: auto !important; field-sizing: content; }
 .knote-main--task-page .knote-task-path { visibility: hidden; }
+
+/* Every control on the right of a property row sits on the same axis as the section chevrons. */
+.knote-detail-property-row [data-balsa="select"] > .relative > svg[data-balsa="icon"],
+.knote-detail-property-row [data-balsa="select"] .knote-tag-select ~ svg[data-balsa="icon"] { right: 0 !important; width: 1rem; height: 1rem; }
+.knote-detail-property-row [data-balsa="popup"] > button { justify-content: space-between; padding-right: 0 !important; }
+.knote-detail-property-row [data-balsa="popup"] > button > svg { width: 1rem; height: 1rem; margin-right: -1px; color: var(--balsa-role-secondary); }
+.knote-task-disclosure > h3 > button > svg { width: 1rem; height: 1rem; }
+.knote-detail-property-row { column-gap: .5rem; }
+
+/* Room to keep scrolling, so the line being written never sticks to the bottom edge. */
+.knote-canvas--writing.knote-canvas { padding-bottom: 60vh; }
+.knote-entry-inspector-scroll { padding-bottom: 50vh; }

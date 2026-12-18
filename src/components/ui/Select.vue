@@ -27,7 +27,7 @@ import { type Shadow, type ThemeInput } from "./theme";
 import { useResolvedThemeProps } from "./theme-context";
 import { mergeClasses, withoutClassAttribute } from "./classes";
 import Icon from "./Icon.vue";
-import { beginPressSelect, morphIn } from "./menu-motion";
+import { beginPressSelect, collapseToTrigger, expandFromTrigger, fillMenuOrigin, glideStyle, placeOverTrigger } from "./menu-motion";
 
 export interface SelectOption {
   label: string;
@@ -95,7 +95,12 @@ const resolvedPalette = ref<string>();
 const portalPresentation = computed(() => theme.presentationForPortal(root.value));
 const trigger = ref<HTMLButtonElement | null>(null);
 const menu = ref<HTMLElement | null>(null);
+const origin = ref<HTMLElement | null>(null);
+const growsUp = ref(false);
+const glide = ref<Record<string, string> | null>(null);
 const isOpen = ref(false);
+/** Still on screen while it folds back into the field. */
+const isClosing = ref(false);
 const supportsPopover = ref(false);
 const activeOptionIndex = ref(-1);
 const menuLeft = ref(0);
@@ -173,7 +178,7 @@ const menuClasses = computed(() => [
   supportsPopover.value
     ? "fixed z-[70] m-0"
     : "absolute left-0 right-0 z-30 mt-balsa-xs",
-  isOpen.value
+  isOpen.value || isClosing.value
     ? "visible translate-y-0 opacity-100"
     : "pointer-events-none invisible -translate-y-1 opacity-0",
 ]);
@@ -234,10 +239,23 @@ function findNextEnabledOptionIndex(
 function positionMenu(): void {
   if (!isOpen.value || !trigger.value || !menu.value) return;
 
-  const position = getAnchoredPopupPosition(trigger.value, menu.value);
-  menuWidth.value = position.width;
-  menuLeft.value = position.left;
-  menuTop.value = position.top;
+  const { width } = getAnchoredPopupPosition(trigger.value, menu.value);
+  menuWidth.value = width;
+  void nextTick(() => {
+    if (!isOpen.value || !trigger.value || !menu.value) return;
+    const place = placeOverTrigger(trigger.value, menu.value);
+    growsUp.value = place.up;
+    menuLeft.value = place.left;
+    menuTop.value = place.top;
+  });
+}
+
+function syncGlide(): void {
+  glide.value = glideStyle(menu.value, menu.value?.querySelectorAll<HTMLElement>('[role="option"]')[activeOptionIndex.value]);
+}
+
+function fillOrigin(): void {
+  fillMenuOrigin(origin.value, trigger.value, menu.value, props.label);
 }
 
 async function openMenu(): Promise<void> {
@@ -254,35 +272,58 @@ async function openMenu(): Promise<void> {
   activeOptionIndex.value =
     selectedIndex >= 0 ? selectedIndex : findFirstEnabledOptionIndex();
   isOpen.value = true;
+  isClosing.value = false;
   await nextTick();
 
   if (supportsPopover.value && !menu.value?.matches(":popover-open")) {
     menu.value?.showPopover();
   }
+  fillOrigin();
   positionMenu();
   await nextTick();
-  if (isOpen.value) morphIn(trigger.value, menu.value);
+  await nextTick();
+  syncGlide();
+  if (isOpen.value) expandFromTrigger(trigger.value, menu.value);
 }
 
 function handleTriggerPointerDown(event: PointerEvent): void {
   if (isDisabled.value || isOpen.value || !trigger.value) return;
-  const button = trigger.value;
-  beginPressSelect(event, {
-    trigger: button,
-    panel: () => menu.value,
-    itemSelector: '[role="option"]:not([disabled])',
-    open: () => { button.focus({ preventScroll: true }); void openMenu(); },
-    close: closeMenu,
-    hover: (item) => activateOption(Array.from(menu.value?.querySelectorAll('[role="option"]') ?? []).indexOf(item)),
-  });
+  beginPressSelect(event, { ...pressOptions, trigger: trigger.value });
 }
 
 function closeMenu(): void {
-  if (supportsPopover.value && menu.value?.matches(":popover-open")) {
-    menu.value.hidePopover();
-  }
+  if (!isOpen.value) return;
   isOpen.value = false;
+  isClosing.value = true;
+  // The field already shows the new value: carry it along while the list folds back.
+  void nextTick(() => {
+    if (!isClosing.value) return;
+    fillOrigin();
+    collapseToTrigger(trigger.value, menu.value, () => {
+      if (isOpen.value) return;
+      isClosing.value = false;
+      if (supportsPopover.value && menu.value?.matches(":popover-open")) menu.value.hidePopover();
+    });
+  });
 }
+
+watch(activeOptionIndex, syncGlide, { flush: "post" });
+watch(selectedValues, () => { if (isOpen.value && props.multiple) { fillOrigin(); syncGlide(); } }, { flush: "post" });
+
+function handleMenuPointerDown(event: PointerEvent): void {
+  const list = menu.value;
+  // A long list still has to scroll under the finger.
+  if (!list || !(event.target as Element).closest('[role="option"]') || (event.pointerType !== "mouse" && list.scrollHeight > list.clientHeight + 1)) return;
+  beginPressSelect(event, { ...pressOptions, trigger: list, alreadyOpen: true });
+}
+
+const pressOptions = {
+  panel: () => menu.value,
+  itemSelector: '[role="option"]:not([disabled])',
+  open: () => { trigger.value?.focus({ preventScroll: true }); void openMenu(); },
+  close: closeMenu,
+  hover: (item: HTMLElement) => activateOption(Array.from(menu.value?.querySelectorAll('[role="option"]') ?? []).indexOf(item)),
+};
 
 function toggleMenu(): void {
   if (isOpen.value) {
@@ -467,8 +508,12 @@ onBeforeUnmount(() => {
         :style="[menuStyle, portalPresentation.style]"
         role="listbox"
         :aria-multiselectable="props.multiple || undefined"
+        :data-unified="growsUp ? 'up' : 'down'"
         @toggle="handleNativeToggle"
+        @pointerdown="handleMenuPointerDown"
       >
+        <div ref="origin" class="menu-origin" aria-hidden="true" @click="closeMenu"></div>
+        <span v-if="glide" class="menu-glide" :style="glide" aria-hidden="true"></span>
         <button
           v-for="option in props.options"
           :key="option.value"

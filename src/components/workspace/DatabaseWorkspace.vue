@@ -515,12 +515,12 @@ function renameKey(event: KeyboardEvent, entry: PageEntry) {
                   <Select id="database-status-filter" v-model="databaseStatusFilter" label="Filtrar por estado" :options="databaseStatusOptions" size="sm" variant="soft" rounded="md" class="knote-database-filter">
                     <template #selected="{ text }"><span class="knote-database-select-value"><Icon :icon="Filter" size="xs" />{{ text }}</span></template>
                   </Select>
-                  <DropdownMenu id="database-sort" label="Ordenar elementos" :items="databaseSortItems" side="bottom" align="end" variant="surface" rounded="lg" class="knote-database-menu knote-database-action" @select="handleDatabaseSort"><template #trigger><Icon :icon="ArrowUpDown" size="sm" /><span>Ordenar</span></template></DropdownMenu>
+                  <DropdownMenu id="database-sort" label="Ordenar elementos" :items="databaseSortItems" side="bottom" align="start" variant="surface" rounded="lg" class="knote-database-menu knote-database-action" @select="handleDatabaseSort"><template #trigger><Icon :icon="ArrowUpDown" size="sm" /><span>Ordenar</span></template></DropdownMenu>
                   <DropdownMenu v-if="activeView === 'table' && branchIds.length && !filtering" id="database-subtasks" label="Vista de subtareas" :items="branchMenu"
                     variant="surface" rounded="lg" align="end" class="knote-database-menu knote-database-action" @select="showBranches">
                     <template #trigger><Icon :icon="ListTree" size="sm" /><span>Subtareas</span></template>
                   </DropdownMenu>
-                  <DropdownMenu id="database-properties" label="Mostrar propiedades" :items="databasePropertyItems" side="bottom" align="end" variant="surface" rounded="lg" class="knote-database-menu knote-database-action" @select="toggleProperties"><template #trigger><Icon :icon="SlidersHorizontal" size="sm" /><span>Propiedades</span></template></DropdownMenu>
+                  <DropdownMenu id="database-properties" label="Mostrar propiedades" :items="databasePropertyItems" side="bottom" align="start" variant="surface" rounded="lg" class="knote-database-menu knote-database-action" @select="toggleProperties"><template #trigger><Icon :icon="SlidersHorizontal" size="sm" /><span>Propiedades</span></template></DropdownMenu>
                   <Button variant="solid" color="primary" size="sm" :prefix-icon="Plus" @click="openEntryModal(databaseStatusFilter === 'Todas' ? undefined : databaseStatusFilter as BoardStatus)">Nuevo</Button>
                 </div>
               </div>

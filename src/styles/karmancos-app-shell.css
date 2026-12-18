@@ -727,7 +727,7 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 
 /* Menu buttons give a little under the finger before their menu grows out of them. */
 [data-balsa="dropdown-menu"] > button, [data-balsa="popup"] > button { transition: scale 160ms cubic-bezier(.3, 1.3, .4, 1), background-color 120ms ease; }
-:is([data-balsa="dropdown-menu"], [data-balsa="popup"])[data-state="open"] > button { scale: .96; }
+:is([data-balsa="dropdown-menu"], [data-balsa="popup"])[data-state="open"] > button:not([data-menu-origin]) { scale: .96; }
 #knote-page-context-menu { transform-origin: 0 0; animation: knote-context-in 180ms cubic-bezier(.22, 1.12, .36, 1) both; }
 @keyframes knote-context-in { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
 .knote-drag-chip {
@@ -737,8 +737,18 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 }
 .knote-drag-chip > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: reduce) { .knote-segmented-thumb { transition: none; } #knote-page-context-menu { animation: none; } }
-.knote-entry-form { display: flex; flex-direction: column; gap: 1rem; }
-.knote-entry-form [data-balsa="input"] { width: 100%; }
+/* New entry: a big title, its state, and the same property rows as the task panel. */
+.knote-entry-form { display: grid; gap: 1.1rem; }
+.knote-entry-form > [data-balsa="input"] > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#page-entry-title[data-balsa-control] {
+  height: auto; min-height: 2.4rem; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important;
+  font-size: 1.35rem !important; font-weight: 640; letter-spacing: -.015em;
+}
+.knote-entry-form .knote-segmented { width: 100%; }
+.knote-entry-form .knote-segmented button { min-height: 2rem; }
+.knote-entry-rows { display: grid; gap: .1rem; padding-top: .7rem; border-top: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); }
+.knote-entry-rows .knote-detail-property-row { min-height: 2.4rem; }
+.knote-entry-footer { display: flex; width: 100%; justify-content: flex-end; gap: .5rem; }
 .knote-entry-fields { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
 .knote-sidebar-footer [data-balsa="button"] { flex: 0 0 auto; }
 html[data-palette="karmancos"][data-theme="karmancos"] .knote-shell[data-density="compact"] .knote-today-list > li,

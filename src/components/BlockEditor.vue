@@ -2215,7 +2215,25 @@ function applyInlineMarkdown(data: string | null | undefined): boolean {
   }
   return false;
 }
+/** Keeps the line being written around the upper two thirds of the screen instead of at the very bottom. */
+function keepCaretComfortable(): void {
+  const selection = window.getSelection();
+  const root = rootElement();
+  if (!root || !selection?.rangeCount || !root.contains(selection.anchorNode)) return;
+  const range = selection.getRangeAt(0);
+  const node = range.startContainer instanceof Element ? range.startContainer.childNodes[range.startOffset] ?? range.startContainer : range.startContainer;
+  const caret = Array.from(range.getClientRects()).at(-1) ?? (node instanceof Element ? node : node.parentElement)?.getBoundingClientRect();
+  if (!caret) return;
+  const inspector = root.closest<HTMLElement>('.knote-entry-inspector-scroll');
+  const frame = inspector?.getBoundingClientRect();
+  const view = viewportBox();
+  const top = Math.max(view.top, frame?.top ?? view.top);
+  const bottom = Math.min(view.top + view.height, frame?.bottom ?? Infinity);
+  const overflow = caret.bottom - (top + (bottom - top) * .68);
+  if (overflow > 0) (inspector ?? window).scrollBy({ top: overflow });
+}
 function handleEditorInput(event?: InputEvent): void {
+  void nextTick(keepCaretComfortable);
   const root = rootElement();
   if (!root || composing || event?.isComposing || renderingVersion) return;
   normalizeEditorDom(root);

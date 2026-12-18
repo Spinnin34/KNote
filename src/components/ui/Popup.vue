@@ -8,7 +8,7 @@ import {
   watch,
 } from "vue";
 import { mergeClasses } from "./classes";
-import { morphIn, morphOut } from "./menu-motion";
+import { collapseToTrigger, expandFromTrigger, fillMenuOrigin, morphIn, morphOut, placeOverTrigger } from "./menu-motion";
 import {
   getAnchoredLayerPosition,
   type AnchoredAlign,
@@ -37,6 +37,8 @@ const rawProps = withDefaults(
     rounded?: Rounded;
     shadow?: Shadow;
     contained?: boolean;
+    /** The trigger turns into the panel instead of showing it next to itself. */
+    unified?: boolean;
     disabled?: boolean;
     initialFocus?: boolean;
     dismissOnOutside?: boolean;
@@ -52,6 +54,7 @@ const rawProps = withDefaults(
     sideOffset: 8,
     alignOffset: 0,
     contained: false,
+    unified: false,
     disabled: false,
     initialFocus: true,
     dismissOnOutside: true,
@@ -70,6 +73,8 @@ const root = ref<HTMLElement | null>(null);
 const portalPresentation = computed(() => theme.presentationForPortal(root.value));
 const trigger = ref<HTMLButtonElement | null>(null);
 const panel = ref<HTMLElement | null>(null);
+const origin = ref<HTMLElement | null>(null);
+const growsUp = ref(false);
 const resolvedPalette = ref<string>();
 const resolvedSide = ref<AnchoredSide>(props.side);
 const position = ref({ left: 0, top: 0, maxWidth: 0, maxHeight: 0 });
@@ -118,6 +123,12 @@ function resolveContext(): void {
 
 function updatePosition(): void {
   if (!trigger.value || !panel.value || !model.value) return;
+  if (props.unified) {
+    const place = placeOverTrigger(trigger.value, panel.value, props.align);
+    growsUp.value = place.up;
+    position.value = { left: place.left, top: place.top, maxWidth: window.innerWidth - 16, maxHeight: window.innerHeight - 16 };
+    return;
+  }
   const next = getAnchoredLayerPosition(trigger.value, panel.value, {
     side: props.side,
     align: props.align,
@@ -132,6 +143,11 @@ function updatePosition(): void {
     maxHeight: next.maxHeight,
   };
   resolvedSide.value = next.side;
+}
+
+function leave(element: Element, done: () => void): void {
+  if (props.unified) collapseToTrigger(trigger.value, element as HTMLElement, done);
+  else morphOut(trigger.value, element, done);
 }
 
 function focusPanel(): void {
@@ -165,11 +181,14 @@ watch(
     resolveContext();
     if (!open) return;
     await nextTick();
+    if (props.unified && !previous[0]) fillMenuOrigin(origin.value, trigger.value, panel.value, props.label, props.align);
     updatePosition();
     if (props.initialFocus) focusPanel();
     if (previous[0]) return;
     await nextTick();
-    if (model.value) morphIn(trigger.value, panel.value);
+    if (!model.value) return;
+    if (props.unified) expandFromTrigger(trigger.value, panel.value);
+    else morphIn(trigger.value, panel.value);
   },
   { immediate: true },
 );
@@ -222,7 +241,7 @@ onMounted(() => {
     </button>
 
     <Teleport to="body" :disabled="props.contained">
-      <Transition :css="false" @leave="(element, done) => morphOut(trigger, element, done)">
+      <Transition :css="false" @leave="leave">
         <section
           v-if="model"
           :id="props.id"
@@ -232,6 +251,7 @@ onMounted(() => {
           :data-theme-base="portalPresentation.base"
           :data-palette="resolvedPalette"
           :data-side="resolvedSide"
+          :data-unified="props.unified ? (growsUp ? 'up' : 'down') : undefined"
           :data-variant="props.variant"
           :data-rounded="props.rounded"
           :data-shadow="props.shadow"
@@ -242,6 +262,7 @@ onMounted(() => {
           :style="[panelStyle, portalPresentation.style]"
           @keydown="handleKeydown"
         >
+          <div v-if="props.unified" ref="origin" class="menu-origin" aria-hidden="true" @click="close()"></div>
           <slot :close="close" />
         </section>
       </Transition>

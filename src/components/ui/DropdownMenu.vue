@@ -17,7 +17,7 @@ import { mergeClasses } from "./classes";
 import { roundedClasses, type Rounded } from "./form";
 import MenuList from "./MenuList.vue";
 import type { MenuItem, MenuSelection, MenuVariant } from "./menu";
-import { beginPressSelect, morphIn, morphOut } from "./menu-motion";
+import { beginPressSelect, collapseToTrigger, expandFromTrigger, fillMenuOrigin, morphIn, morphOut, placeOverTrigger } from "./menu-motion";
 import type { Shadow, ThemeInput } from "./theme";
 import type { ActionColor } from "./types";
 import { useResolvedThemeProps } from "./theme-context";
@@ -70,7 +70,9 @@ const root = ref<HTMLElement | null>(null);
 const portalPresentation = computed(() => theme.presentationForPortal(root.value));
 const trigger = ref<HTMLButtonElement | null>(null);
 const layer = ref<HTMLElement | null>(null);
-const list = ref<{ focusFirst: () => void } | null>(null);
+const list = ref<{ focusFirst: () => void; syncGlide: () => void; element: HTMLElement | null } | null>(null);
+const origin = ref<HTMLElement | null>(null);
+const growsUp = ref(false);
 const resolvedPalette = ref<string>();
 const resolvedSide = ref<AnchoredSide>(props.side);
 const position = ref({ left: 0, top: 0, maxHeight: 0 });
@@ -84,6 +86,8 @@ const triggerClasses = computed(() =>
     attrs.class,
   ),
 );
+// The button itself turns into the menu, except when it doubles as a drag handle or opens sideways.
+const unified = computed(() => props.pressToSelect && !props.openOnHover && !props.contained && props.side === "bottom");
 const layerClasses = computed(() => [
   "z-[65]",
   props.contained ? "absolute" : "fixed",
@@ -102,6 +106,13 @@ function resolveContext(): void {
 
 function updatePosition(): void {
   if (!trigger.value || !layer.value || !model.value) return;
+  const surface = list.value?.element;
+  if (unified.value && surface) {
+    const place = placeOverTrigger(trigger.value, surface, props.align);
+    growsUp.value = place.up;
+    position.value = { left: place.left, top: place.top, maxHeight: window.innerHeight - 16 };
+    return;
+  }
   const next = getAnchoredLayerPosition(trigger.value, layer.value, {
     side: props.side,
     align: props.align,
@@ -122,7 +133,7 @@ function close(restoreFocus = true): void {
   model.value = false;
   if (restoreFocus) void nextTick(() => {
     const focused = document.activeElement;
-    if (focused === document.body || root.value?.contains(focused) || dismissedLayer?.contains(focused)) {
+    if (focused === document.body || unified.value || root.value?.contains(focused) || dismissedLayer?.contains(focused)) {
       trigger.value?.focus({ preventScroll: true });
     }
   });
@@ -154,19 +165,35 @@ function handleTriggerKeydown(event: KeyboardEvent): void {
   }
 }
 
+function fillOrigin(): void {
+  if (unified.value) fillMenuOrigin(origin.value, trigger.value, list.value?.element ?? null, props.label, props.align);
+}
+
+function leave(element: Element, done: () => void): void {
+  if (unified.value) collapseToTrigger(trigger.value, element.querySelector<HTMLElement>('[data-balsa="menu-list"]'), done);
+  else morphOut(trigger.value, element, done);
+}
+
+function hoverItem(item: HTMLElement): void {
+  item.focus({ preventScroll: true });
+  if (item.getAttribute("aria-haspopup") && item.getAttribute("aria-expanded") !== "true") item.click();
+}
+
+const pressOptions = {
+  panel: () => layer.value,
+  itemSelector: '[role^="menuitem"]:not([disabled])',
+  open: () => { model.value = true; },
+  close: () => close(false),
+  hover: hoverItem,
+};
+
+function handleLayerPointerDown(event: PointerEvent): void {
+  if (layer.value && (event.target as Element).closest('[role^="menuitem"]')) beginPressSelect(event, { ...pressOptions, trigger: layer.value, alreadyOpen: true });
+}
+
 function handleTriggerPointerDown(event: PointerEvent): void {
   if (!props.pressToSelect || props.openOnHover || props.disabled || model.value || !trigger.value) return;
-  beginPressSelect(event, {
-    trigger: trigger.value,
-    panel: () => layer.value,
-    itemSelector: '[role^="menuitem"]:not([disabled])',
-    open: () => { model.value = true; },
-    close: () => close(false),
-    hover: (item) => {
-      item.focus({ preventScroll: true });
-      if (item.getAttribute("aria-haspopup") && item.getAttribute("aria-expanded") !== "true") item.click();
-    },
-  });
+  beginPressSelect(event, { ...pressOptions, trigger: trigger.value });
 }
 
 function handleTriggerClick(event: MouseEvent): void {
@@ -183,11 +210,15 @@ watch(
     resolveContext();
     if (!open) return;
     await nextTick();
+    if (!previous[0]) fillOrigin();
     updatePosition();
     list.value?.focusFirst();
     if (previous[0]) return;
     await nextTick();
-    if (model.value) morphIn(trigger.value, layer.value);
+    list.value?.syncGlide();
+    if (!model.value) return;
+    if (unified.value) expandFromTrigger(trigger.value, list.value?.element ?? null);
+    else morphIn(trigger.value, layer.value);
   },
   { immediate: true },
 );
@@ -238,7 +269,7 @@ onBeforeUnmount(() => {
     </button>
 
     <Teleport to="body" :disabled="props.contained">
-      <Transition :css="false" @leave="(element, done) => morphOut(trigger, element, done)">
+      <Transition :css="false" @leave="leave">
         <div
           v-if="model"
           ref="layer"
@@ -249,6 +280,7 @@ onBeforeUnmount(() => {
           :data-shadow="props.shadow"
           :class="layerClasses"
           :style="[layerStyle, portalPresentation.style]"
+          @pointerdown="handleLayerPointerDown"
         >
           <MenuList
             :id="props.id"
@@ -260,9 +292,12 @@ onBeforeUnmount(() => {
             :rounded="props.rounded"
             :theme="theme.input.value"
             :palette="resolvedPalette"
+            :data-unified="unified ? (growsUp ? 'up' : 'down') : undefined"
             @select="handleSelection"
             @dismiss="close"
-          />
+          >
+            <template v-if="unified" #origin><div ref="origin" class="menu-origin" aria-hidden="true" @click="close()"></div></template>
+          </MenuList>
         </div>
       </Transition>
     </Teleport>

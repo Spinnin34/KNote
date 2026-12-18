@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Check, ChevronRight, Circle } from "@lucide/vue";
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from "vue";
 import { roundedClasses, type Rounded } from "./form";
 import type { Shadow, ThemeInput } from "./theme";
 import type { ActionColor } from "./types";
@@ -10,6 +10,7 @@ import {
   type MenuSelection,
   type MenuVariant,
 } from "./menu";
+import { glideStyle } from "./menu-motion";
 import { useResolvedThemeProps } from "./theme-context";
 import Icon from "./Icon.vue";
 
@@ -77,7 +78,7 @@ const colorClasses: Readonly<Record<ActionColor, Record<MenuVariant, string[]>>>
 const rootClasses = computed(() => [
   "min-w-52 max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto border p-balsa-3xs shadow-balsa-panel outline-none",
   roundedClasses[props.rounded],
-  props.submenu ? "absolute left-full top-0 z-[70] ml-balsa-3xs" : "",
+  props.submenu ? "absolute left-full top-0 z-[70] ml-balsa-3xs" : "relative",
   ...variantClasses[props.variant],
   ...(props.color ? colorClasses[props.color][props.variant] : []),
 ]);
@@ -218,15 +219,31 @@ onMounted(() => {
       // The item sits inside the parent's padding and border, so clear those too.
       placement.right = "calc(100% + 0.5rem)";
       placement.marginLeft = "0";
+    } else if (rect.right > window.innerWidth - margin) {
+      // Narrow screens have no free side: unfold right under the row that opened it.
+      placement.left = "auto";
+      placement.right = "0";
+      placement.top = "100%";
+      placement.marginLeft = "0";
     }
-    if (rect.bottom > window.innerHeight - margin) {
+    if (placement.top === undefined && rect.bottom > window.innerHeight - margin) {
       placement.top = `${Math.round(window.innerHeight - margin - rect.bottom)}px`;
     }
     submenuPlacement.value = placement;
   });
 });
 
-defineExpose({ focusFirst: focusActive });
+// One highlight that slides from option to option instead of each option lighting up on its own.
+const glide = ref<Record<string, string> | null>(null);
+function syncGlide(): void {
+  glide.value = glideStyle(root.value, root.value?.querySelector<HTMLElement>(`:scope > div > [data-menu-index="${activeIndex.value}"]`));
+}
+watch([activeIndex, () => props.items], syncGlide, { flush: "post" });
+// With a heading still to be filled in, the opener places the highlight once the layout is final.
+const slots = useSlots();
+onMounted(() => { if (!slots.origin) syncGlide(); });
+
+defineExpose({ focusFirst: focusActive, element: root, syncGlide });
 </script>
 
 <template>
@@ -246,6 +263,8 @@ defineExpose({ focusFirst: focusActive });
     :class="rootClasses"
     :style="[theme.explicitPresentation.value?.style, submenuPlacement]"
   >
+    <slot name="origin" />
+    <span v-if="glide" class="menu-glide" :data-destructive="props.items[activeIndex]?.destructive || undefined" :style="glide" aria-hidden="true"></span>
     <template v-for="(item, index) in props.items" :key="item.id">
       <div
         v-if="item.type === 'separator'"
