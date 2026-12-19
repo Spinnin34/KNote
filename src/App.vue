@@ -178,6 +178,9 @@ const karmancosDisplayName = computed(() => {
   const nameFromParts = [profile.givenName, profile.familyName].filter((part): part is string => Boolean(part)).join(' ');
   return nameFromParts || profile.fullName || 'Nombre no disponible';
 });
+const accountTriggerName = computed(() => karmancosProfile.value?.username
+  || karmancosProfile.value?.fullName
+  || 'Mi espacio');
 const karmancosAvatarLabel = computed(() => karmancosProfile.value
   ? `Foto de perfil de ${karmancosDisplayName.value}`
   : 'Identidad de KNote');
@@ -1126,7 +1129,7 @@ onBeforeUnmount(() => {
               loading="eager"
               class="knote-workspace-avatar"
             />
-            <span class="knote-workspace-trigger-copy"><strong>Mi espacio</strong><small>Personal</small></span>
+            <span class="knote-workspace-trigger-copy"><strong>{{ accountTriggerName }}</strong><small>Personal</small></span>
           </Button>
           <template v-else>
             <span class="knote-workspace-mark">K</span>
