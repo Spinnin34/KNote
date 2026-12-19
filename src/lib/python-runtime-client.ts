@@ -62,7 +62,9 @@ function createSharedRuntime(): PythonRuntimeConnection {
       if (worker === nextWorker) broadcast(event.data);
     });
     nextWorker.addEventListener('error', (event) => {
-      if (worker === nextWorker) broadcast({ type: 'fatal', message: event.message || 'El trabajador de Python encontró un error.' });
+      if (worker !== nextWorker) return;
+      // WebKit reports a worker that it refused to load (network, cache or COEP) without a message.
+      broadcast({ type: 'fatal', message: event.message || 'No se pudo cargar el trabajador de Python. Recarga la página; si continúa, borra los datos del sitio en el navegador.' });
     });
     nextWorker.postMessage({ type: 'initialize', inputControl: inputControlBuffer, inputData: inputDataBuffer, interruptBuffer });
     return nextWorker;

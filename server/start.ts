@@ -1,6 +1,7 @@
 import { file, serve } from 'bun';
 import { resolve, sep } from 'node:path';
 import { dispatchApiRequest } from './api-dispatch.js';
+import { crossOriginIsolationHeaders } from './cross-origin-isolation.js';
 
 const root = resolve('dist');
 const origin = new URL(process.env.KARMANCOSID_REDIRECT_URI || 'http://localhost:3000').origin;
@@ -44,8 +45,11 @@ const server = serve({
   maxRequestBodySize: 12 * 1024 * 1024,
   async fetch(request) {
     const response = await respond(request);
-    response.headers.set('Cross-Origin-Opener-Policy', 'same-origin');
-    response.headers.set('Cross-Origin-Embedder-Policy', 'credentialless');
+    const document = response.headers.get('content-type')?.startsWith('text/html') ?? false;
+    for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers.get('user-agent'), { document }))) {
+      if (name === 'Vary') response.headers.append(name, value);
+      else response.headers.set(name, value);
+    }
     response.headers.set('X-Content-Type-Options', 'nosniff');
     return response;
   },

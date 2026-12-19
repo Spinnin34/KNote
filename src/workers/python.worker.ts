@@ -17,6 +17,8 @@ interface PythonWorkerGlobalScope {
   location: Location;
   postMessage(message: unknown): void;
   addEventListener(type: 'message', listener: (event: MessageEvent<WorkerMessage>) => void): void;
+  addEventListener(type: 'error', listener: (event: ErrorEvent) => void): void;
+  addEventListener(type: 'unhandledrejection', listener: (event: PromiseRejectionEvent) => void): void;
 }
 
 const workerScope = self as unknown as PythonWorkerGlobalScope;
@@ -356,8 +358,23 @@ async function handleMessage(message: WorkerMessage): Promise<void> {
   if (message.type === 'analyze') return await analyze(message);
 }
 
+function describeFailure(failure: unknown): string {
+  if (failure instanceof Error) return failure.message || failure.name;
+  return String(failure);
+}
+
+// Report failures with their reason instead of letting the page receive an empty error event.
+workerScope.addEventListener('error', (event) => {
+  event.preventDefault();
+  send({ type: 'fatal', message: describeFailure(event.error ?? event.message) });
+});
+workerScope.addEventListener('unhandledrejection', (event) => {
+  event.preventDefault();
+  send({ type: 'fatal', message: describeFailure(event.reason) });
+});
+
 workerScope.addEventListener('message', (event: MessageEvent<WorkerMessage>) => {
   taskQueue = taskQueue.then(() => handleMessage(event.data)).catch((error: unknown) => {
-    send({ type: 'fatal', message: error instanceof Error ? error.message : String(error) });
+    send({ type: 'fatal', message: describeFailure(error) });
   });
 });

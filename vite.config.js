@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import vue from '@vitejs/plugin-vue';
 import { fileURLToPath } from 'node:url';
+import { crossOriginIsolationHeaders } from './server/cross-origin-isolation.ts';
 
 const localAuthVariables = [
   'KARMANCOSID_ISSUER',
@@ -14,6 +15,23 @@ const localAuthVariables = [
   'KNOTE_MONGODB_DB',
   'KNOTE_ASSET_DIR',
 ];
+
+function setCrossOriginIsolation(request, response, next) {
+  // Like the production server: only HTML documents pick their embedder policy by browser.
+  const document = request.headers['sec-fetch-dest'] === 'document' || (request.headers.accept ?? '').includes('text/html');
+  for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers['user-agent'], { document }))) {
+    response.setHeader(name, value);
+  }
+  next();
+}
+
+function crossOriginIsolation() {
+  return {
+    name: 'knote-cross-origin-isolation',
+    configureServer(server) { server.middlewares.use(setCrossOriginIsolation); },
+    configurePreviewServer(server) { server.middlewares.use(setCrossOriginIsolation); },
+  };
+}
 
 function localKarmancosAuth() {
   return {
@@ -87,22 +105,19 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [
-      vue(), tailwindcss(), localKarmancosAuth(),
+      vue(), tailwindcss(), crossOriginIsolation(), localKarmancosAuth(),
       viteStaticCopy({ targets: ['cmaps', 'standard_fonts', 'wasm', 'iccs'].map((name) => ({
         src: `node_modules/pdfjs-dist/${name}`, dest: 'pdf-resources', rename: { stripBase: 2 },
       })) }),
     ],
     server: {
       strictPort: true,
-      headers: {
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'credentialless',
-      },
     },
-    preview: {
-      headers: {
-        'Cross-Origin-Opener-Policy': 'same-origin',
-        'Cross-Origin-Embedder-Policy': 'credentialless',
+    build: {
+      rolldownOptions: {
+        // Cloudflare may still hold workers cached with the old per-browser embedder policy.
+        // A new name per asset generation makes browsers fetch them again with the current header.
+        output: { assetFileNames: 'assets/[name]-[hash]-i2[extname]' },
       },
     },
     resolve: {
