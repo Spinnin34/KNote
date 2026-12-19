@@ -39,6 +39,10 @@
 .knote-block-editor-shell.knote-task-detail-editor > .knote-block-editor { width: 100%; margin-inline: 0 !important; padding-left: 0 !important; }
 .knote-database-table[data-balsa="table"] { width: 100%; overscroll-behavior-inline: contain; }
 .knote-board { width: 100%; margin-inline: 0; overflow-x: auto; overscroll-behavior-inline: contain; }
+.knote-board:has(> .knote-board-column:only-child) { grid-template-columns: minmax(0, 1fr); }
+.knote-board-column:only-child .knote-board-cards {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); align-items: start;
+}
 .knote-board-card { backdrop-filter: none; }
 .knote-block-editor li[data-task] input[type="checkbox"] {
   display: inline-grid; width: 1.1rem; height: 1.1rem; place-content: center; margin: 0 .48rem 0 0;
@@ -73,14 +77,13 @@
   .knote-topbar-left [data-balsa="breadcrumb"] { min-width: 0; overflow: hidden; }
   .knote-topbar-left [data-balsa="breadcrumb"] ol { min-width: 0; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
   .knote-topbar-left [data-balsa="breadcrumb"] ol > li:not(:first-child):not(:last-child) { display: none; }
-  .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child { min-width: 0; overflow: hidden; }
+  .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child { display: flex; align-items: center; min-width: 0; overflow: hidden; }
   .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child::before { margin: 0 .25rem; color: var(--balsa-role-muted-foreground); content: "/"; }
   .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child > span { max-width: 8.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .knote-topbar-actions { min-width: 0; flex: 0 0 auto; }
   .knote-topbar-copy-link[data-balsa="button"] { width: 2.2rem; min-width: 2.2rem; flex: 0 0 2.2rem; gap: 0 !important; padding-inline: 0 !important; font-size: 0 !important; }
   .knote-topbar-copy-link [data-balsa="icon"] { flex: 0 0 auto; margin: 0 !important; }
   .knote-canvas--document { width: 100%; padding: 1rem .85rem 1.6rem; }
-  .knote-board { grid-template-columns: repeat(3, minmax(15rem, 1fr)); }
   .knote-entry-detail-properties { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -481,10 +484,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 :is(.knote-block-editor, .knote-public-content) dd { min-height: 1.5em; margin: .1rem 0 .3rem; padding-left: .85rem; border-left: 2px solid var(--balsa-role-border); }
 
 .knote-database-table thead .knote-sort-column { gap: .4rem; border: 0; background: transparent; color: inherit; box-shadow: none; font: inherit; }
-.knote-view-tabs [data-balsa="tabs-list"] { border: 0 !important; border-radius: 0 !important; background: transparent !important; padding: 0 !important; }
-.knote-view-tabs [data-balsa="tabs-list"]::before { display: none; }
-.knote-view-tabs [data-balsa="tabs-list"] [role="tab"] { border-radius: 0 !important; border-bottom: 2px solid transparent !important; }
-.knote-view-tabs [data-balsa="tabs-list"] [role="tab"][aria-selected="true"] { border-bottom-color: var(--balsa-role-foreground) !important; }
 
 .knote-entry-inspector-header-actions > [data-balsa="button"] { padding: .28rem !important; border-radius: .48rem; }
 .knote-entry-inspector-header-actions > [data-balsa="button"] svg { width: 1rem; height: 1rem; }

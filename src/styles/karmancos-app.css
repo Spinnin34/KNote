@@ -7,7 +7,10 @@
 
 /* More specific component transitions otherwise override the universal motion rule. */
 @media (prefers-reduced-motion: reduce) {
-  .knote-shell .knote-sidebar,
+  .knote-shell[data-sidebar] .knote-sidebar,
+  .knote-shell .knote-main,
+  .knote-shell .knote-board-card,
+  .knote-shell button[id^="page-icon-"][id$="-trigger"],
   .knote-shell .knote-glass-surface,
   .knote-shell .knote-quick-capture,
   .knote-shell .knote-focus-card,

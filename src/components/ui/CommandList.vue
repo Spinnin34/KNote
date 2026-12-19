@@ -40,20 +40,30 @@ const query = defineModel<string>("query", { default: "" });
 const activeIndex = ref(0);
 const listbox = ref<HTMLElement | null>(null);
 
-const normalizedQuery = computed(() => normalize(query.value.trim()));
-const filteredGroups = computed(() =>
-  props.groups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) => {
-        if (!normalizedQuery.value) return true;
-        return normalize([item.label, ...(item.keywords ?? [])].join(" "))
-          .includes(normalizedQuery.value);
-      }),
-    }))
-    .filter((group) => group.items.length > 0),
-);
+// Normalize long document bodies once per change, independently of the typed query.
+const searchIndex = computed(() => props.groups.map(group => ({
+  group,
+  entries: group.items.map(item => {
+    const title = normalize(item.label);
+    return { item, title, text: [title, normalize((item.keywords ?? []).join(" "))].join(" ") };
+  }),
+})));
+const filteredGroups = computed(() => {
+  const queryText = normalize(query.value.trim());
+  if (!queryText) return props.groups.filter(group => group.items.length > 0);
+  const words = queryText.split(/\s+/);
+  return searchIndex.value.map(({ group, entries }) => {
+    const titles: CommandItem[] = [];
+    const others: CommandItem[] = [];
+    for (const { item, title, text } of entries) {
+      if (words.every(word => title.includes(word))) titles.push(item);
+      else if (words.every(word => text.includes(word))) others.push(item);
+    }
+    return { ...group, items: [...titles, ...others] };
+  }).filter(group => group.items.length > 0);
+});
 const items = computed(() => filteredGroups.value.flatMap((group) => group.items));
+const itemIndexes = computed(() => new Map(items.value.map((item, index) => [item.id, index])));
 const activeItem = computed(() => items.value[activeIndex.value]);
 const activeId = computed(() =>
   props.open && activeItem.value && !activeItem.value.disabled ? `${props.id}-item-${activeItem.value.id}` : undefined,
@@ -169,7 +179,7 @@ function itemClasses(item: CommandItem, index: number): string[] {
 }
 
 function itemIndex(item: CommandItem): number {
-  return items.value.findIndex((candidate) => candidate.id === item.id);
+  return itemIndexes.value.get(item.id) ?? -1;
 }
 
 function scrollActiveIntoView(): void {

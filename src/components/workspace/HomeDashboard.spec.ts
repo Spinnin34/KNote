@@ -28,13 +28,9 @@ function mountDashboard() {
     props: {
       dateLabel: 'sábado, 31 de octubre',
       greeting: 'Buenos días',
-      homeTasksRemaining: 1,
-      pageCount: 1,
-      favoriteCount: 0,
       todayDoneCount: 0,
       todayTasks: [{ id: 'today-1', title: 'Revisar el espacio', done: false, group: 'Trabajo' }],
-      recentPages: [project],
-      recentFolder,
+      pages: [{ ...project, parentId: recentFolder.id }, recentFolder],
       focusProject: project,
       projectCompletion: 0,
       pageIcon: () => FileText,
@@ -68,7 +64,7 @@ describe('HomeDashboard', () => {
 
   it('keeps quick capture available when the workspace is empty', async () => {
     const wrapper = mountDashboard();
-    await wrapper.setProps({ todayTasks: [], recentPages: [], focusProject: null, recentFolder: null });
+    await wrapper.setProps({ todayTasks: [], pages: [], focusProject: null });
     expect(wrapper.text()).toContain('No tienes tareas para hoy');
     expect(wrapper.text()).toContain('crea tu primera página');
     await wrapper.get('.knote-home-heading button').trigger('click');
@@ -86,6 +82,33 @@ describe('HomeDashboard', () => {
     expect(wrapper.emitted('capture-quick-note')).toBeUndefined();
     await input.trigger('keydown', { key: 'Enter' });
     expect(wrapper.emitted('capture-quick-note')).toHaveLength(1);
+  });
+
+  it('filters favorites and emits changes without opening the page', async () => {
+    const wrapper = mountDashboard();
+    await wrapper.get('.knote-home-star').trigger('click');
+    expect(wrapper.emitted('toggle-favorite')?.[0]?.[0]).toMatchObject({ id: project.id });
+    expect(wrapper.emitted('select-page')).toBeUndefined();
+    await wrapper.findAll('[role="tab"]')[1].trigger('click');
+    expect(wrapper.text()).toContain('Marca una página');
+    await wrapper.setProps({ pages: [project, { ...recentFolder, favorite: true }] });
+    expect(wrapper.get('.knote-recent-list').text()).toContain('Trabajo');
+    expect(wrapper.get('.knote-recent-list').text()).not.toContain('Proyecto nuevo');
+  });
+
+  it('adds a trimmed task once and lets the user remove a task', async () => {
+    const wrapper = mountDashboard();
+    const input = wrapper.get('#today-task');
+    await input.setValue('   ');
+    await input.trigger('keydown', { key: 'Enter' });
+    await input.setValue('  Preparar la reunión  ');
+    await input.trigger('keydown', { key: 'Enter', isComposing: true });
+    await input.trigger('keydown', { key: 'Enter' });
+    await input.trigger('keydown', { key: 'Enter', repeat: true });
+    expect(wrapper.emitted('add-today-task')).toEqual([['Preparar la reunión']]);
+    expect((input.element as HTMLInputElement).value).toBe('');
+    await wrapper.get('.knote-remove-task').trigger('click');
+    expect(wrapper.emitted('remove-today-task')).toEqual([['today-1']]);
   });
 
   it('emits a task update without mutating a prop', async () => {

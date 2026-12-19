@@ -29,51 +29,91 @@ textarea.knote-title-field {
   textarea.knote-title-field { font-size: 1.75rem !important; }
 }
 
-.knote-home-dashboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; max-width: 65rem; margin: 0 auto; }
-.knote-home-heading { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
-.knote-home-heading p { margin: 0 0 .35rem; font-size: .9rem; color: var(--balsa-role-secondary); }
+.knote-home-dashboard { max-width: 64rem; margin-inline: auto; container-type: inline-size; }
+.knote-home-heading { display: flex; align-items: end; justify-content: space-between; gap: .75rem; }
+.knote-home-heading p { margin: 0 0 .4rem; font-size: .85rem; color: var(--balsa-role-secondary); }
 .knote-home-heading p::first-letter { text-transform: uppercase; }
-.knote-home-heading h1 { margin: 0; font-size: clamp(1.85rem, 3.2vw, 2.85rem); line-height: 1.12; font-weight: 680; letter-spacing: -.045em; }
-.knote-home-dashboard .knote-quick-capture { margin: .4rem 0 0; padding: .5rem .85rem; }
+.knote-home-heading h1 { margin: 0; font-size: clamp(1.75rem, 4.5cqi, 2.5rem); line-height: 1.12; font-weight: 680; letter-spacing: -.04em; }
+.knote-home-heading button { flex-shrink: 0; font-size: .88rem; }
+.knote-home-dashboard .knote-quick-capture {
+  margin: 1.4rem 0 1.75rem; padding: .42rem .75rem; border-radius: var(--balsa-radius-control) !important;
+  background: var(--balsa-role-surface) !important; box-shadow: none !important;
+}
 .knote-quick-capture input { min-height: 2.5rem !important; font-size: 1rem; }
 .knote-home-dashboard .knote-quick-capture:focus-within { border-color: var(--balsa-role-accent) !important; }
-.knote-stat-line { flex-wrap: wrap; gap: .8rem; }
-.knote-stat-line strong { font-variant-numeric: tabular-nums; }
-.knote-stat-line span { font-size: .84rem; }
-.knote-dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 1.75rem; margin-top: .75rem; }
-.knote-dashboard-secondary { display: grid; align-content: start; gap: 1.5rem; }
+.knote-dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr); gap: clamp(2rem, 5cqi, 3.5rem); }
+.knote-dashboard-secondary { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 2rem; }
 .knote-dashboard-grid .knote-section { margin: 0; min-width: 0; }
-.knote-dashboard-grid .knote-section-heading { margin-bottom: .65rem; min-height: 2rem; }
-.knote-dashboard-grid h2 { font-size: 1.15rem; flex-shrink: 0; }
-.knote-dashboard-grid a { min-width: 0; color: var(--balsa-role-foreground); }
-.knote-dashboard-grid .knote-page-link { background: transparent; text-decoration: none; min-height: 2.5rem; }
-.knote-dashboard-grid .knote-page-link:hover { background: var(--balsa-role-muted); }
-.knote-page-link svg { flex-shrink: 0; }
-.knote-page-link span, .knote-focus-topline strong, .knote-section-heading a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.knote-dashboard-grid .knote-recent-list li { min-height: 3rem; gap: .5rem; }
-.knote-recent-time { min-width: 4.7rem; text-align: end; }
-.knote-today-list li[data-done="true"] label { color: var(--balsa-role-secondary); text-decoration: line-through; }
-.knote-home-empty { padding-block: .8rem; margin: 0; color: var(--balsa-role-secondary); font-size: .9rem; }
-@media (max-width: 850px) {
-  .knote-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
-  .knote-dashboard-secondary { grid-template-columns: minmax(0, 1fr); }
+.knote-dashboard-grid .knote-section-heading { margin: 0 0 .4rem; min-height: 2.1rem; border-bottom: 1px solid var(--balsa-role-border); }
+.knote-dashboard-grid h2 { font-size: .95rem; flex-shrink: 0; }
+.knote-dashboard-grid a { min-width: 0; max-width: 100%; color: var(--balsa-role-foreground); }
+.knote-home-tabs { min-width: 0; }
+.knote-home-tabs [role="tab"] { font-size: .9rem; font-weight: 550; }
+.knote-home-tabs [role="tabpanel"] { margin-top: .4rem; padding: 0; }
+.knote-recent-list > li { position: relative; min-height: 3.65rem; padding: .4rem .3rem; border: 0; border-radius: var(--balsa-radius-control); }
+.knote-recent-list > li:is(:hover, :focus-within) { background: color-mix(in oklab, var(--balsa-role-foreground) 5%, transparent); }
+.knote-home-page-icon { flex: none; color: var(--knote-page-icon-color); }
+.knote-home-page-info { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .08rem; }
+.knote-home-page-info a { background: transparent; padding: 0; height: auto; text-decoration: none; }
+.knote-home-page-info a > span, .knote-task-group, .knote-focus-topline strong, .knote-section-heading a {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-@media (max-width: 540px) {
-  .knote-home-heading { align-items: end; }
-  .knote-home-heading h1 { font-size: clamp(1.45rem, 7.6vw, 1.85rem); }
+.knote-home-page-info .knote-page-link { font-weight: 560; font-size: .94rem; line-height: 1.4; }
+.knote-page-link::after { position: absolute; inset: 0; content: ""; }
+.knote-home-location, .knote-task-group, .knote-task-count, .knote-recent-time {
+  color: var(--balsa-role-secondary); font-size: .75rem; line-height: 1.45; font-variant-numeric: tabular-nums;
+}
+.knote-home-location { display: flex; align-items: baseline; gap: .35rem; white-space: nowrap; }
+.knote-home-location a { position: relative; font: inherit; color: inherit; }
+.knote-home-location a:hover { color: var(--balsa-role-foreground); text-decoration: underline; }
+.knote-dashboard-grid :is(.knote-home-star, .knote-remove-task)[data-balsa="button"] {
+  position: relative; width: 2rem; flex: none; padding-inline: 0 !important; color: var(--balsa-role-secondary); background: transparent;
+}
+.knote-dashboard-grid button.knote-home-star[aria-pressed="true"] { color: var(--balsa-role-warning); }
+.knote-home-star[aria-pressed="true"] svg { fill: currentColor; }
+.knote-dashboard-grid :is(.knote-home-star, .knote-remove-task)[data-balsa="button"]:hover { background: var(--balsa-role-muted); }
+.knote-today-list > li { gap: .45rem; border-top-color: color-mix(in oklab, var(--balsa-role-border) 55%, transparent); }
+.knote-today-list li:focus-within { background: color-mix(in oklab, var(--balsa-role-accent) 8%, transparent); }
+.knote-today-list label { overflow-wrap: anywhere; padding-block: .4rem; }
+.knote-today-list li[data-done="true"] label { color: var(--balsa-role-secondary); text-decoration: line-through; }
+.knote-task-group { max-width: 28%; }
+.knote-add-task { display: flex; align-items: center; gap: .4rem; margin-top: .5rem; }
+.knote-add-task > div { flex: 1; min-width: 0; }
+.knote-add-task label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.knote-add-task input { font-size: .88rem; }
+.knote-focus-card .knote-focus-bottom a { text-decoration: none; font-weight: 500; font-size: .83rem; }
+.knote-focus-card .knote-focus-bottom a:hover { text-decoration: underline; }
+.knote-home-empty { padding-block: 1.25rem; margin: 0; color: var(--balsa-role-secondary); font-size: .9rem; }
+@media (hover: hover) and (pointer: fine) {
+  .knote-dashboard-grid li:not(:hover, :focus-within) :is(.knote-home-star[aria-pressed="false"], .knote-remove-task) { opacity: 0; }
+}
+@container (max-width: 43rem) {
+  .knote-dashboard-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@container (max-width: 28rem) {
   .knote-home-heading p { font-size: .75rem; }
-  .knote-stat-line { gap: .55rem; }
-  .knote-stat-line span { font-size: .75rem; }
-  .knote-dashboard-grid .knote-recent-list [data-balsa="badge"] { display: none; }
-  .knote-dashboard-grid .knote-list-card { padding: .3rem .6rem !important; }
+  .knote-home-heading button { padding-inline: .55rem !important; font-size: .8rem; }
+  .knote-home-tabs [role="tab"] { padding-inline: .55rem; font-size: .85rem; }
+  .knote-recent-list > li { padding-inline: 0; gap: .5rem; }
+  .knote-home-dashboard .knote-quick-capture { gap: .35rem; padding-inline: .55rem; }
+  .knote-home-tabs [role="tab"] svg, .knote-quick-capture > svg { display: none; }
+  .knote-add-task input { font-size: 1rem; }
+}
+@container (max-width: 21rem) {
+  .knote-home-heading button span, .knote-recent-time { display: none; }
+  .knote-home-star { margin-left: auto; }
+  .knote-quick-capture input { text-overflow: ellipsis; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .knote-canvas { animation: knote-page-in 170ms var(--balsa-motion-easing); }
-  .knote-entry-inspector { animation: knote-panel-in 190ms var(--balsa-motion-easing); }
-  .knote-today-list label { transition: color 140ms ease; }
+  .knote-canvas, .knote-home-tabs [role="tabpanel"] { animation: knote-page-in 150ms var(--balsa-motion-easing); }
+  .knote-entry-inspector { animation: knote-panel-in 180ms var(--balsa-motion-easing); }
+  .knote-today-list label, .knote-recent-list > li { transition: color 140ms ease, background-color 120ms ease; }
+  .knote-home-star, .knote-remove-task { transition: opacity 120ms ease, color 120ms ease, background-color 120ms ease; }
+  .knote-home-star[aria-pressed="true"]:focus svg, .knote-is-favorite:focus svg { animation: knote-star-in 210ms ease-out; }
 }
-@keyframes knote-page-in { from { opacity: .6; transform: translateY(4px); } }
-@keyframes knote-panel-in { from { opacity: .5; transform: translateX(10px); } }
+@keyframes knote-star-in { 50% { transform: scale(1.18); } }
+@keyframes knote-page-in { from { opacity: .7; } }
+@keyframes knote-panel-in { from { opacity: .45; transform: translateX(12px); } }
 
 .knote-sidebar-header { padding: .25rem .5rem .35rem; }
 .knote-sidebar > footer { padding: .45rem .6rem !important; }

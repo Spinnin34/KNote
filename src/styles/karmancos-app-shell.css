@@ -9,10 +9,6 @@
 
 html, body, #app { min-width: 320px; min-height: 100%; margin: 0; }
 html { scrollbar-gutter: stable; scrollbar-color: color-mix(in oklab, var(--balsa-role-secondary) 54%, transparent) transparent; scrollbar-width: thin; }
-html:has(.knote-canvas--home) { scrollbar-gutter: auto; scrollbar-width: none; }
-html:has(.knote-canvas--home)::-webkit-scrollbar { display: none; }
-html:has(.knote-canvas--home) .knote-sidebar nav { scrollbar-width: none; }
-html:has(.knote-canvas--home) .knote-sidebar nav::-webkit-scrollbar { display: none; }
 body {
   color: var(--balsa-role-foreground);
   background: var(--balsa-role-background);
@@ -99,11 +95,15 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 .knote-tree-row > .knote-tree-link { min-width: 0; width: 100%; flex: 1 1 auto; gap: .55rem; padding-inline: .58rem; }
 .knote-tree-icon-wrap { display: grid; width: 1.45rem; height: 1.45rem; flex: 0 0 auto; place-items: center; }
 .knote-tree-icon { color: var(--knote-item-icon-color, var(--balsa-role-accent)); transition: opacity 120ms ease, transform 120ms ease; }
-.knote-sidebar-tree .knote-tree-expand { position: absolute !important; z-index: 2; top: 50%; left: .48rem; width: 1.55rem !important; height: 1.55rem !important; min-height: 1.55rem !important; flex: 0 0 auto; padding: 0 !important; border-color: transparent !important; background: color-mix(in oklab, var(--balsa-role-surface) 82%, transparent) !important; color: var(--balsa-role-foreground) !important; opacity: 0; pointer-events: none; transform: translateY(-50%) scale(.86); transition: opacity 130ms ease, transform 130ms ease, background-color 130ms ease; }
-.knote-sidebar-tree .knote-tree-row[data-has-children="true"]:hover .knote-tree-expand,
-.knote-sidebar-tree .knote-tree-row[data-has-children="true"]:focus-within .knote-tree-expand { opacity: 1; pointer-events: auto; transform: translateY(-50%) scale(1); }
-.knote-sidebar-tree .knote-tree-row[data-has-children="true"]:hover .knote-tree-icon,
-.knote-sidebar-tree .knote-tree-row[data-has-children="true"]:focus-within .knote-tree-icon { opacity: 0; }
+.knote-sidebar-tree .knote-tree-row[data-has-children="true"] > .knote-tree-link { padding-left: 1.8rem; }
+.knote-sidebar-tree .knote-tree-expand {
+  position: absolute !important; z-index: 2; top: 50%; left: .1rem;
+  width: 1.65rem !important; height: 1.65rem !important; min-height: 1.65rem !important;
+  padding: 0 !important; border-color: transparent !important; background: transparent !important;
+  color: var(--balsa-role-secondary) !important; transform: translateY(-50%);
+}
+.knote-sidebar-tree .knote-tree-expand svg { transition: transform 160ms var(--balsa-motion-easing); }
+.knote-sidebar-tree .knote-tree-expand[aria-expanded="true"] svg { transform: rotate(90deg); }
 .knote-sidebar-tree .knote-tree-expand:hover { border-color: color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent) !important; background: color-mix(in oklab, var(--balsa-role-muted) 84%, transparent) !important; color: var(--balsa-role-foreground) !important; }
 .knote-sidebar > .flex.min-h-14 {
   position: relative;
@@ -281,11 +281,23 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   backdrop-filter: blur(14px);
 }
 .knote-topbar-left, .knote-topbar-actions { display: flex; min-width: 0; align-items: center; gap: .55rem; }
-.knote-topbar-actions { gap: .35rem; }
+.knote-topbar-actions { flex: 0 0 auto; gap: .35rem; }
+.knote-topbar-left > button { flex-shrink: 0; }
+.knote-topbar-left [data-balsa="breadcrumb"] ol { flex-wrap: nowrap; white-space: nowrap; }
+.knote-topbar-left [data-balsa="breadcrumb"] li[aria-hidden] { flex: none; }
+.knote-topbar-left [data-balsa="breadcrumb"] li > :is(a, [aria-current]) {
+  display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; line-height: 1.75rem;
+}
+.knote-topbar-left [data-balsa="breadcrumb"] li:first-child { flex: none; }
+.knote-topbar-left [data-balsa="breadcrumb"] li:last-child { flex-shrink: .6; }
 .knote-is-favorite { color: var(--balsa-role-foreground) !important; }
 .knote-topbar-actions .lucide-star { fill: transparent; transition: fill 200ms ease; }
 .knote-topbar-actions .knote-is-favorite .lucide-star { fill: currentColor; }
 .knote-mobile-nav { display: none !important; }
+.knote-home-search { font-size: .82rem; }
+@media (min-width: 1024px) {
+  .knote-shell[data-sidebar="fixed"]:not([data-sidebar-hidden]) .knote-home-search { display: none; }
+}
 
 .knote-canvas {
   box-sizing: border-box;
@@ -397,17 +409,6 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   font-size: .88rem;
   line-height: 1.6;
 }
-.knote-stat-line {
-  display: flex;
-  align-items: center;
-  gap: 1.2rem;
-  padding: .1rem .2rem;
-}
-.knote-stat-line > div:not(.knote-stat-separator) { display: flex; align-items: baseline; gap: .45rem; }
-.knote-stat-line strong { color: var(--balsa-role-foreground); font-size: 1.1rem; font-weight: 620; }
-.knote-stat-line span { color: var(--balsa-role-secondary); font-size: .75rem; }
-.knote-stat-separator { height: 1.15rem !important; border-color: var(--balsa-role-border) !important; }
-
 .knote-today-list, .knote-recent-list, .knote-folder-list, .knote-agenda-list {
   margin: 0;
   padding: 0;
@@ -422,9 +423,8 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 }
 .knote-today-list > li:first-child, .knote-recent-list > li:first-child, .knote-folder-list > li:first-child { border-top: 0; }
 .knote-today-list [data-balsa="checkbox"] { min-width: 0; flex: 1; }
-.knote-today-list [data-balsa="badge"], .knote-recent-list [data-balsa="badge"], .knote-folder-list [data-balsa="badge"] { flex: 0 0 auto; }
+.knote-folder-list [data-balsa="badge"] { flex: 0 0 auto; }
 .knote-recent-list > li { gap: .75rem; }
-.knote-recent-list > li > a:first-child { min-width: 0; flex: 1; justify-content: flex-start; }
 .knote-recent-time { margin-left: auto; color: var(--balsa-role-secondary); font-size: .7rem; white-space: nowrap; }
 .knote-focus-section { margin-bottom: 2.4rem; }
 .knote-focus-card {
@@ -567,7 +567,6 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 .knote-folder-list > li { min-height: 3.1rem; }
 .knote-list-icon { display: grid; width: 1.25rem; place-items: center; color: var(--knote-page-icon-color, var(--balsa-role-accent)); }
 .knote-folder-list > li > a { min-width: 0; flex: 1; justify-content: flex-start; }
-.knote-page-link [data-balsa="icon"] { color: var(--knote-page-icon-color, var(--balsa-role-accent)); }
 .knote-empty-row, .knote-column-empty {
   padding: 1.1rem 0;
   color: var(--balsa-role-secondary);
@@ -793,7 +792,18 @@ button[role="tab"].bg-balsa-selected { color: var(--balsa-role-background); }
 }
 
 /* Classic docked navigation: a real column that pushes the page instead of floating over it. */
-.knote-main { transition: margin-left 220ms cubic-bezier(.22,.72,.2,1); }
+@media (min-width: 1024px) and (prefers-reduced-motion: no-preference) {
+  .knote-main { transition: margin-left 220ms cubic-bezier(.22,.72,.2,1); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .knote-branch-enter-active, .knote-branch-leave-active {
+    display: grid; transition: grid-template-rows 160ms var(--balsa-motion-easing), opacity 120ms ease;
+    grid-template-rows: 1fr; overflow: clip;
+  }
+  .knote-branch-enter-active > ul, .knote-branch-leave-active > ul { min-height: 0; }
+  .knote-branch-enter-from, .knote-branch-leave-to { grid-template-rows: 0fr; opacity: 0; }
+  .knote-branch-leave-active { pointer-events: none; }
+}
 .knote-shell[data-sidebar="fixed"] .knote-main { margin-left: var(--knote-sidebar-width); }
 .knote-shell[data-sidebar="fixed"] .knote-sidebar {
   inset: 0 auto 0 0;
@@ -881,13 +891,6 @@ button[role="tab"].bg-balsa-selected { color: var(--balsa-role-background); }
   .knote-mobile-nav { display: inline-flex !important; }
 }
 
-/* Touch screens cannot hover, so folders always show their chevron in place of the icon. */
-@media (hover: none) {
-  /* Touch: the folder keeps its own icon and colour; the chevron sits beside the row actions. */
-  .knote-sidebar-tree .knote-tree-row[data-has-children="true"] > .knote-tree-expand { right: 3.5rem; left: auto; background: transparent !important; opacity: .7; pointer-events: auto; transform: translateY(-50%); }
-  .knote-sidebar-tree .knote-tree-row[data-has-children="true"] .knote-tree-icon { opacity: 1 !important; }
-  .knote-sidebar-tree .knote-tree-row[data-has-children="true"] > .knote-tree-link { padding-right: 5.2rem; }
-}
 .knote-drawer-header { margin: -.25rem 0 .75rem; }
 .knote-drawer-header .knote-sidebar-header { padding: 0 0 .5rem; }
 

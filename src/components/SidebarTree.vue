@@ -9,7 +9,7 @@ const dropTarget = ref<{ id: string; position: SidebarDropPosition } | null>(nul
 
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue';
-import { ChevronDown, ChevronRight, MoreHorizontal, Plus } from '@lucide/vue';
+import { ChevronRight, MoreHorizontal, Plus } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import Icon from '@/components/ui/Icon.vue';
 import type { SidebarCollapse, SidebarItem } from '@/components/ui/Sidebar.vue';
@@ -172,7 +172,7 @@ onBeforeUnmount(clearExpandTimer);
           :aria-current="props.activeId === item.id ? 'page' : undefined"
           :class="[props.itemClasses(item), 'knote-tree-link']"
           :style="item.iconColor ? { '--knote-item-icon-color': item.iconColor } : undefined"
-          :title="railCollapsed() ? item.label : undefined"
+          :title="item.label"
           @click="hasChildren(item) ? emit('open', item) : emit('select', item)"
           @dragstart="startDrag(item, $event)"
           @dragend="endDrag"
@@ -188,7 +188,7 @@ onBeforeUnmount(clearExpandTimer);
           size="sm"
           shape="fab"
           class="knote-tree-expand"
-          :prefix-icon="props.expanded.has(item.id) ? ChevronDown : ChevronRight"
+          :prefix-icon="ChevronRight"
           :aria-label="(props.expanded.has(item.id) ? 'Contraer ' : 'Expandir ') + item.label"
           :aria-expanded="props.expanded.has(item.id)"
           @click.stop="emit('select', item)"
@@ -213,26 +213,29 @@ onBeforeUnmount(clearExpandTimer);
         </span>
       </div>
 
-      <SidebarTree
-        v-if="hasChildren(item) && props.expanded.has(item.id) && !railCollapsed()"
-        :items="item.children!"
-        :active-id="props.activeId"
-        :collapsed="props.collapsed"
-        :collapsible="props.collapsible"
-        :expanded="props.expanded"
-        :item-classes="props.itemClasses"
-        :label-classes="props.labelClasses"
-        :reorderable="props.reorderable"
-        :can-drop="props.canDrop"
-        :depth="props.depth + 1"
-        class="ml-balsa-xl mt-balsa-3xs border-l border-balsa-border pl-balsa-xs"
-        @select="emit('select', $event)"
-        @open="emit('open', $event)"
-        @expand="emit('expand', $event)"
-        @menu="(item, point) => emit('menu', item, point)"
-        @add="emit('add', $event)"
-        @move="(dragged, target, position) => emit('move', dragged, target, position)"
-      />
+      <Transition name="knote-branch">
+        <div v-if="hasChildren(item) && props.expanded.has(item.id) && !railCollapsed()">
+          <SidebarTree
+            :items="item.children!"
+            :active-id="props.activeId"
+            :collapsed="props.collapsed"
+            :collapsible="props.collapsible"
+            :expanded="props.expanded"
+            :item-classes="props.itemClasses"
+            :label-classes="props.labelClasses"
+            :reorderable="props.reorderable"
+            :can-drop="props.canDrop"
+            :depth="props.depth + 1"
+            class="ml-balsa-xl mt-balsa-3xs border-l border-balsa-border pl-balsa-xs"
+            @select="emit('select', $event)"
+            @open="emit('open', $event)"
+            @expand="emit('expand', $event)"
+            @menu="(item, point) => emit('menu', item, point)"
+            @add="emit('add', $event)"
+            @move="(dragged, target, position) => emit('move', dragged, target, position)"
+          />
+        </div>
+      </Transition>
     </li>
     <li
       v-if="props.reorderable && props.depth === 0 && draggedItemId"

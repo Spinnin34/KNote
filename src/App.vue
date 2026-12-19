@@ -50,6 +50,7 @@ import type { NavigationLink } from '@/components/ui/navigation';
 import type { SidebarGroup, SidebarItem } from '@/components/ui/Sidebar.vue';
 import type { SidebarDropPosition } from '@/components/SidebarTree.vue';
 import { canMovePage, compareByPageOrder, descendantPageIds, effectiveParentId, movePage, movePageToParent } from '@/domain/workspace/page-order';
+import { walkTasks } from '@/domain/workspace/task-tree';
 import { pageAppearance } from '@/domain/workspace/page-appearance';
 import { deleteBlockImage, saveBlockImage } from '@/lib/block-images';
 import { getDesktopVaultError, isDesktopRuntime } from '@/lib/desktop-vault';
@@ -211,19 +212,8 @@ const sortedPages = computed(() => [...pages.value].sort((left, right) => right.
 // Navigation keeps creation order (or the order chosen by dragging) instead of jumping on every edit.
 const orderedPages = computed(() => [...pages.value].sort(compareByPageOrder));
 const agendaPage = computed(() => sortedPages.value.find((page) => page.type === 'calendar') ?? null);
-const recentPages = computed(() => sortedPages.value.filter((page) => page.type !== 'folder').slice(0, 7));
-const recentFolder = computed(() => {
-  for (const page of recentPages.value) {
-    const folder = pages.value.find((candidate) => candidate.id === page.parentId && candidate.type === 'folder');
-    if (folder) return folder;
-  }
-  return null;
-});
 const meetingsFolder = computed(() => pages.value.find((page) => page.type === 'folder'
   && page.title.trim().toLocaleLowerCase('es') === 'reuniones') ?? null);
-const homeTasksRemaining = computed(() => todayTasks.value.filter((task) => !task.done).length);
-const pageCount = computed(() => pages.value.filter((page) => page.type !== 'folder').length);
-const favoriteCount = computed(() => pages.value.filter((page) => page.favorite).length);
 const todayDoneCount = computed(() => todayTasks.value.filter((task) => task.done).length);
 const greeting = computed(() => {
   const hour = new Date(currentTime.value).getHours();
@@ -296,12 +286,15 @@ function sidebarItemsFor(parentId: string | null): SidebarGroup['items'] {
   });
 }
 const sidebarGroups = computed<readonly SidebarGroup[]>(() => {
-  const recentItems = recentPages.value.slice(0, 7).map((page) => ({
-    id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: pageAppearance(pages.value, page).iconColor, menu: true,
-    ...(page.favorite ? { badge: '★' } : {}),
+  const shortcuts = (items: WorkspacePage[]) => items.map((page) => ({
+    id: page.id, label: page.title || 'Sin título', icon: pageIcon(page),
+    iconColor: pageAppearance(pages.value, page).iconColor, menu: true,
   }));
+  const favorites = shortcuts(orderedPages.value.filter(page => page.favorite));
+  const recent = shortcuts(sortedPages.value.filter(page => page.type !== 'folder' && !page.favorite).slice(0, 5));
   return [
-    { id: 'recents', label: 'Recientes', items: recentItems },
+    ...(favorites.length ? [{ id: 'favorites', label: 'Favoritos', items: favorites }] : []),
+    ...(recent.length ? [{ id: 'recents', label: 'Recientes', items: recent }] : []),
     { id: 'private', label: 'Privado', items: sidebarItemsFor(null), reorderable: true },
   ];
 });
@@ -366,10 +359,34 @@ const detailEntryMenuItems = computed<readonly MenuItem[]>(() => [
   { id: 'detail-entry-menu-separator', type: 'separator' },
   { id: 'delete-entry', label: 'Eliminar tarea', icon: Trash2, destructive: true },
 ]);
+const pageCommands = computed(() => {
+  if (!commandOpen.value) return [];
+  const titles = new Map(pages.value.map(page => [page.id, page.title || 'Sin título']));
+  return sortedPages.value.map(page => {
+    const folder = page.parentId && titles.get(page.parentId);
+    const description = [pageTypeLabel(page.type), folder].filter(Boolean).join(' · ');
+    return {
+      id: 'page:' + page.id, label: page.title || 'Sin título', description, icon: pageIcon(page),
+      keywords: [description, page.type === 'code' ? page.content : entryDescription(page)],
+    };
+  });
+});
+const searchingEntries = computed(() => commandOpen.value && Boolean(commandQuery.value.trim()));
+const entryCommands = computed(() => searchingEntries.value ? sortedPages.value.flatMap(page =>
+  Array.from(walkTasks(page.entries), entry => ({
+    id: 'entry:' + encodeURIComponent(page.id) + ':' + encodeURIComponent(entry.id),
+    label: entry.title || 'Sin título', icon: entryIcon(entry),
+    description: [page.title || 'Sin título', entry.status].join(' · '),
+    keywords: [page.title, entry.status, entryDescription(entry), ...entryTags(entry), entry.due || '', entry.priority || ''],
+    page, entry,
+  })),
+) : []);
 const commandGroups = computed(() => [
-  { id: 'pages', label: 'Páginas', items: commandOpen.value ? sortedPages.value.map((page) => ({
-    id: 'page:' + page.id, label: page.title || 'Sin título',
-    keywords: [pageTypeLabel(page.type), page.type === 'code' ? page.content : entryDescription(page)], icon: pageIcon(page),
+  { id: 'pages', label: 'Páginas', items: pageCommands.value },
+  { id: 'entries', label: 'Tareas y eventos', items: entryCommands.value },
+  { id: 'today', label: 'Tareas de hoy', items: searchingEntries.value ? todayTasks.value.map(task => ({
+    id: 'today:' + task.id, label: task.title, description: task.group, icon: ListTodo,
+    keywords: [task.group, 'hoy', task.done ? 'completada' : 'pendiente'],
   })) : [] },
   { id: 'create', label: 'Crear', items: [
     { id: 'new:doc', label: 'Nuevo documento', keywords: ['página', 'nota'], icon: FileText },
@@ -647,7 +664,8 @@ function captureQuickNote(): void {
 }
 function toggleFavorite(page: WorkspacePage): void {
   page.favorite = !page.favorite;
-  touchPage(page);
+  // Starring a page should not move the row under the pointer or change its edit time.
+  queueSave();
   notify(page.favorite ? 'Añadido a favoritos' : 'Quitado de favoritos', page.title || 'Sin título', 'success', undefined, 'favorite');
 }
 /** Every page type can be deleted. Nothing is lost for good until the undo toast disappears. */
@@ -931,12 +949,59 @@ async function importWorkspaceTransfer(transfer: PreparedWorkspaceTransfer): Pro
   }
 }
 function onCommandSelect(item: { id: string }): void {
+  if (item.id.startsWith('today:')) {
+    commandOpen.value = false;
+    goHome();
+    void nextTick(() => {
+      const checkbox = document.getElementById('today-' + item.id.slice(6));
+      checkbox?.focus({ preventScroll: true });
+      checkbox?.scrollIntoView({ block: 'center' });
+    });
+    return;
+  }
+  if (item.id.startsWith('entry:')) {
+    const result = entryCommands.value.find(command => command.id === item.id);
+    if (!result) return;
+    commandOpen.value = false;
+    expandedTask.value = false;
+    setActive(result.page.id);
+    if (result.page.type === 'calendar' && result.entry.due) {
+      const date = new Date(result.entry.due.length === 10 ? result.entry.due + 'T12:00:00' : result.entry.due);
+      if (!Number.isNaN(date.getTime())) selectedDate.value = date;
+    }
+    openEntryDetails(result.page, result.entry);
+    return;
+  }
   if (item.id.startsWith('page:')) { setActive(item.id.slice(5)); commandOpen.value = false; return; }
   if (item.id.startsWith('new:')) {
     const type = item.id.slice(4) as PageType;
     commandOpen.value = false;
     openCreatePage(type);
   }
+}
+function addTodayTask(title: string): void {
+  if (!title.trim() || title.length > 500 || todayTasks.value.length >= 500) return;
+  todayTasks.value.push({ id: makeId(), title: title.trim(), done: false, group: '' });
+  queueSave();
+}
+function removeTodayTask(id: string): void {
+  const tasks = todayTasks.value;
+  const index = tasks.findIndex(task => task.id === id);
+  if (index < 0) return;
+  const [removed] = tasks.splice(index, 1);
+  queueSave();
+  notify('Tarea eliminada', removed.title, 'success', {
+    label: 'Deshacer',
+    run: () => {
+      if (todayTasks.value !== tasks || tasks.some(task => task.id === id)) return;
+      if (tasks.length >= 500) {
+        notify('No se pudo recuperar la tarea', 'Has alcanzado el límite de 500 tareas.', 'warning');
+        return;
+      }
+      tasks.splice(index, 0, removed);
+      queueSave();
+    },
+  });
 }
 function todayTaskChanged(id: string, done: boolean): void {
   const task = todayTasks.value.find((item) => item.id === id);
@@ -1016,6 +1081,7 @@ onMounted(() => {
       cloudWorkspace.activateGuest(readGuestSnapshot());
     }
     if (cloudWorkspace.ready.value) {
+      syncPageFromHistory();
       persistenceEnabled.value = true;
       persist();
     }
@@ -1093,7 +1159,7 @@ onBeforeUnmount(() => {
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="House" @click="goHome">Inicio</Button>
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="MessageCircle" aria-label="Reuniones" title="Abrir reuniones" @click="openMeetings" />
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="NotebookPen" aria-label="Nueva página" title="Nueva página (Ctrl + N)" @click="openCreatePage('doc')" />
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar" title="Buscar" @click="commandOpen = true" />
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar" title="Buscar (Ctrl + K)" @click="commandOpen = true" />
             <Button
               class="knote-sidebar-dock"
               variant="soft"
@@ -1253,13 +1319,16 @@ onBeforeUnmount(() => {
           <Breadcrumb :items="breadcrumbItems" separator="slash" size="sm" aria-label="Ubicación actual" @navigate="goBreadcrumb" />
         </div>
         <div class="knote-topbar-actions">
+          <Button v-if="!activePage" class="knote-home-search" variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar en tu espacio" title="Buscar (Ctrl + K)" @click="commandOpen = true">
+            Buscar
+          </Button>
           <div v-if="activePage?.type === 'code'" id="knote-code-actions-target" class="knote-code-actions-target" />
           <template v-else>
             <span v-if="activePage?.type === 'doc'" class="knote-document-save-status" :data-state="saveState" role="status">{{ cloudSaveLabel }}</span>
             <Badge v-else-if="cloudWorkspace.active.value" variant="outline" :color="saveState === 'error' || saveState === 'conflict' ? 'warning' : 'info'" size="sm" class="knote-cloud-save-status" :aria-label="cloudSaveLabel">{{ cloudSaveLabel }}</Badge>
             <Button v-if="cloudWorkspace.conflicts.value.length" variant="soft" color="destructive" size="sm" :disabled="cloudWorkspace.isResolving.value" @click="conflictDialogOpen = true">Revisar conflicto</Button>
             <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" aria-label="Compartir documento" title="Controla si este documento sigue privado o se publica con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
-            <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
+            <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
           </template>
           <DropdownMenu v-if="activePage" id="page-actions" label="Más acciones de página" align="end" variant="surface" :items="pageMenuItems" @select="onPageMenu">
             <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>
@@ -1273,13 +1342,9 @@ onBeforeUnmount(() => {
           v-model:quick-capture="quickCapture"
           :date-label="dateLabel"
           :greeting="greeting"
-          :home-tasks-remaining="homeTasksRemaining"
-          :page-count="pageCount"
-          :favorite-count="favoriteCount"
           :today-done-count="todayDoneCount"
           :today-tasks="todayTasks"
-          :recent-pages="recentPages"
-          :recent-folder="recentFolder"
+          :pages="sortedPages"
           :focus-project="focusProject"
           :project-completion="projectCompletion"
           :page-icon="pageIcon"
@@ -1289,6 +1354,9 @@ onBeforeUnmount(() => {
           @create-page="openCreatePage"
           @select-page="setActive"
           @capture-quick-note="captureQuickNote"
+          @toggle-favorite="toggleFavorite"
+          @add-today-task="addTodayTask"
+          @remove-today-task="removeTodayTask"
           @today-task-changed="todayTaskChanged"
         />
 
@@ -1569,8 +1637,8 @@ onBeforeUnmount(() => {
         @save="saveEntry"
       />
 
-      <CommandMenu id="knote-command-menu" v-model="commandOpen" v-model:query="commandQuery" label="Buscar en KNote" title="Buscar en tu espacio" description="Encuentra páginas o crea una nueva sin salir del teclado." :groups="commandGroups" mode="dialog" variant="surface" size="md" placeholder="Buscar páginas y acciones…" hotkey="k" @select="onCommandSelect">
-        <template #empty><p class="knote-command-empty">No encontramos esa página. Prueba con otro término o crea una nueva.</p></template>
+      <CommandMenu id="knote-command-menu" v-model="commandOpen" v-model:query="commandQuery" label="Buscar en KNote" title="Buscar en tu espacio" description="Busca por título, contenido o etiqueta." :groups="commandGroups" mode="dialog" variant="surface" size="md" placeholder="Buscar páginas, tareas y acciones…" hotkey="k" @select="onCommandSelect">
+        <template #empty><p class="knote-command-empty">Sin resultados. Prueba con otra palabra o etiqueta.</p></template>
       </CommandMenu>
       <ContextMenu
         id="knote-page-context-menu"
