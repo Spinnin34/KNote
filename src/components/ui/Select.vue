@@ -66,6 +66,7 @@ const rawProps = withDefaults(
     statusMessage?: string;
     required?: boolean;
     multiple?: boolean;
+    detached?: boolean;
     rounded?: Rounded;
     shadow?: Shadow;
     theme?: ThemeInput;
@@ -240,9 +241,16 @@ function positionMenu(): void {
   if (!isOpen.value || !trigger.value || !menu.value) return;
 
   const { width } = getAnchoredPopupPosition(trigger.value, menu.value);
-  menuWidth.value = width;
+  menuWidth.value = rawProps.detached ? Math.min(width, 280) : width;
   void nextTick(() => {
     if (!isOpen.value || !trigger.value || !menu.value) return;
+    if (rawProps.detached) {
+      const place = getAnchoredPopupPosition(trigger.value, menu.value);
+      menuLeft.value = place.left;
+      menuTop.value = place.top;
+      syncGlide();
+      return;
+    }
     const place = placeOverTrigger(trigger.value, menu.value);
     growsUp.value = place.up;
     menuLeft.value = place.left;
@@ -283,7 +291,7 @@ async function openMenu(): Promise<void> {
   await nextTick();
   await nextTick();
   syncGlide();
-  if (isOpen.value) expandFromTrigger(trigger.value, menu.value);
+  if (isOpen.value && !rawProps.detached) expandFromTrigger(trigger.value, menu.value);
 }
 
 function handleTriggerPointerDown(event: PointerEvent): void {
@@ -294,6 +302,10 @@ function handleTriggerPointerDown(event: PointerEvent): void {
 function closeMenu(): void {
   if (!isOpen.value) return;
   isOpen.value = false;
+  if (rawProps.detached) {
+    if (supportsPopover.value && menu.value?.matches(":popover-open")) menu.value.hidePopover();
+    return;
+  }
   isClosing.value = true;
   // The field already shows the new value: carry it along while the list folds back.
   void nextTick(() => {
@@ -508,11 +520,12 @@ onBeforeUnmount(() => {
         :style="[menuStyle, portalPresentation.style]"
         role="listbox"
         :aria-multiselectable="props.multiple || undefined"
+        :data-detached="rawProps.detached || undefined"
         :data-unified="growsUp ? 'up' : 'down'"
         @toggle="handleNativeToggle"
         @pointerdown="handleMenuPointerDown"
       >
-        <div ref="origin" class="menu-origin" aria-hidden="true" @click="closeMenu"></div>
+        <div v-if="!rawProps.detached" ref="origin" class="menu-origin" aria-hidden="true" @click="closeMenu"></div>
         <span v-if="glide" class="menu-glide" :style="glide" aria-hidden="true"></span>
         <button
           v-for="option in props.options"

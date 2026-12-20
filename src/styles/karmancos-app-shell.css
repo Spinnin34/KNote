@@ -728,7 +728,7 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 
 /* Menu buttons give a little under the finger before their menu grows out of them. */
 [data-balsa="dropdown-menu"] > button, [data-balsa="popup"] > button { transition: scale 160ms cubic-bezier(.3, 1.3, .4, 1), background-color 120ms ease; }
-:is([data-balsa="dropdown-menu"], [data-balsa="popup"])[data-state="open"] > button:not([data-menu-origin]) { scale: .96; }
+:is([data-balsa="dropdown-menu"], [data-balsa="popup"])[data-state="open"] > button:not([data-menu-origin], :has(.lucide-ellipsis)) { scale: .96; }
 #knote-page-context-menu { transform-origin: 0 0; animation: knote-context-in 180ms cubic-bezier(.22, 1.12, .36, 1) both; }
 @keyframes knote-context-in { from { opacity: 0; transform: scale(.86); } to { opacity: 1; transform: none; } }
 .knote-drag-chip {

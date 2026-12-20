@@ -34,6 +34,7 @@ import ToastViewport, { type ToastItem } from '@/components/ui/ToastViewport.vue
 import Attachment from '@/components/ui/Attachment.vue';
 import PageIconPicker from '@/components/PageIconPicker.vue';
 import WorkspaceTransfer from '@/components/WorkspaceTransfer.vue';
+import McpAccess from '@/components/workspace/McpAccess.vue';
 import HomeDashboard from '@/components/workspace/HomeDashboard.vue';
 import CreatePageDialog from '@/components/workspace/CreatePageDialog.vue';
 import WorkspacePreferencesDialog from '@/components/workspace/WorkspacePreferencesDialog.vue';
@@ -1242,6 +1243,7 @@ onBeforeUnmount(() => {
             <div><dt>Nombre</dt><dd>{{ karmancosProfile.givenName || 'No disponible' }}</dd></div>
             <div><dt>Apellidos</dt><dd>{{ karmancosProfile.familyName || 'No disponible' }}</dd></div>
           </dl>
+          <McpAccess v-if="accountModalOpen" :key="karmancosProfile.subject" />
         </template>
         <p v-else class="knote-account-intro">
           Inicia sesión con Karmancos ID para sincronizar tus páginas con MongoDB y publicar documentos mediante enlaces que puedes revocar.
@@ -1544,11 +1546,17 @@ onBeforeUnmount(() => {
               <div class="knote-entry-detail-properties">
                 <div v-if="detailParent || (detailPage.type !== 'calendar' && detailPage.type !== 'tasks')" class="knote-detail-property-row">
                   <Icon :icon="CircleDot" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
-                  <Select id="entry-detail-status" :model-value="detailEntry.status" label="Estado" :options="statusOptions" size="sm" variant="surface" @update:model-value="setDetailStatus" />
+                  <Select id="entry-detail-status" :model-value="detailEntry.status" label="Estado" :options="statusOptions" size="sm" variant="surface" @update:model-value="setDetailStatus" detached>
+                    <template #selected="{ text }"><span class="knote-property-value" :data-value="text">{{ text }}</span></template>
+                    <template #option="{ option }"><span class="knote-property-value" :data-value="option.label">{{ option.label }}</span></template>
+                  </Select>
                 </div>
                 <div class="knote-detail-property-row">
                   <Icon :icon="Flag" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
-                  <Select id="entry-detail-priority" :model-value="detailEntry.priority || 'Sin prioridad'" label="Prioridad" :options="priorityOptions" size="sm" variant="surface" @update:model-value="setDetailPriority" />
+                  <Select id="entry-detail-priority" :model-value="detailEntry.priority || 'Sin prioridad'" label="Prioridad" :options="priorityOptions" size="sm" variant="surface" @update:model-value="setDetailPriority" detached>
+                    <template #selected="{ text }"><span class="knote-property-value" :data-value="text">{{ text }}</span></template>
+                    <template #option="{ option }"><span class="knote-property-value" :data-value="option.label">{{ option.label }}</span></template>
+                  </Select>
                 </div>
                 <div class="knote-detail-property-row">
                   <Icon :icon="CalendarDays" size="sm" class="knote-detail-property-icon" aria-hidden="true" />

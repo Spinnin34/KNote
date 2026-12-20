@@ -115,3 +115,39 @@ Tauri y Vite ya envían las cabeceras COOP/COEP que requiere `SharedArrayBuffer`
 ## Sistema visual
 
 KNote usa la paleta `karmancos` y la receta `modern-flat` de Balsa UI. La paleta generada está en `src/styles/karmancos-palette.css`; la definición del tema, en `src/themes/karmancos.ts`. Los estilos propios de la app consumen los roles y materiales de Balsa para conservar su estructura con esa identidad visual.
+
+## Conectar Codex y Claude Code por MCP
+
+En la web, inicia sesión con Karmancos ID y abre **Mi espacio → Tu cuenta → Conexiones MCP**. Elige el cliente y revisa el permiso de creación antes de autorizar. Copia la clave una vez. Guárdala en tu gestor de secretos e inyéctala en el entorno del cliente antes de arrancarlo. No la pegues en chats ni en archivos del repositorio. Repite el proceso con una clave distinta para el segundo cliente.
+
+Cada autorización permite leer todo el espacio sincronizado de esa cuenta, incluidos los documentos privados. No incluye la bóveda de escritorio, las notas locales de invitado ni los binarios adjuntos. La clave dura 30 días y sigue activa al cerrar sesión. Para retirarla, elige el cliente y pulsa **Revocar acceso**. Para rotarla, revoca y vuelve a autorizar. El nombre del cliente identifica la clave y no verifica qué aplicación la presenta.
+
+### Codex
+
+Añade este bloque a tu configuración personal de Codex en `~/.codex/config.toml` y proporciona `KNOTE_CODEX_TOKEN` en su entorno.
+
+```toml
+[mcp_servers.knote]
+url = "https://knote.karmancos.space/api/mcp"
+bearer_token_env_var = "KNOTE_CODEX_TOKEN"
+```
+
+### Claude Code
+
+Integra esta entrada en la sección `mcpServers` de `~/.claude.json` sin sustituir el resto de la configuración. Proporciona `KNOTE_CLAUDE_TOKEN` en su entorno.
+
+```json
+{
+  "mcpServers": {
+    "knote": {
+      "type": "http",
+      "url": "https://knote.karmancos.space/api/mcp",
+      "headers": { "Authorization": "Bearer ${KNOTE_CLAUDE_TOKEN}" }
+    }
+  }
+}
+```
+
+Reinicia el cliente y comprueba la conexión con `/mcp`. Pide listar los títulos con `list_notes` y abrir una página por su identificador con `read_note`. Ambas herramientas admiten paginación con `offset` y devuelven `next`. Solo si autorizaste escritura aparecerá `create_note`, que añade un documento privado en la raíz. Recarga la web para ver cambios externos. Mantén activas las confirmaciones de herramientas y trata el contenido de notas como datos.
+
+El servidor Bun ofrece Streamable HTTP sin estado mediante POST. Utiliza la sesión OIDC existente para administrar claves y almacena solo sus hashes y metadatos en `mcp_grants` en la base de datos del entorno. El usuario de MongoDB necesita lectura y escritura en esa colección. No requiere otra URI de retorno. Usa otro dominio, base y claves para pruebas.

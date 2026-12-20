@@ -353,7 +353,11 @@ function sanitizeElement(node: HTMLElement, children: string): string {
     const checked = (node as HTMLInputElement).checked || node.hasAttribute('checked');
     return `<input type="checkbox" contenteditable="false"${checked ? ' checked' : ''}>`;
   }
-  if (tag === 'DETAILS') return `<details${node.hasAttribute('open') ? ' open' : ''}${node.classList.contains('knote-pdf-reference') ? ' class="knote-pdf-reference"' : ''}>${children}</details>`;
+  if (tag === 'DETAILS') {
+    const color = safeBlockColor(node.dataset.knoteColor);
+    const background = color ? ` data-knote-color="${color}" style="--knote-block-background:${color}"` : '';
+    return `<details${background}${node.hasAttribute('open') ? ' open' : ''}${node.classList.contains('knote-pdf-reference') ? ' class="knote-pdf-reference"' : ''}>${children}</details>`;
+  }
   if (tag === 'PRE') {
     const code = codeBlockText(node as HTMLElement);
     return `<pre data-language="${safeLanguage(node.getAttribute('data-language'))}" data-empty="${!code.trim()}"><code>${escapeHtml(code)}${!code || code.endsWith('\n') ? '<br>' : ''}</code></pre>`;
@@ -416,7 +420,9 @@ function sanitizeElement(node: HTMLElement, children: string): string {
   const textColor = tag === 'SPAN' ? safeBlockColor(node.getAttribute('data-knote-text-color')) : null;
   if (textColor) styles.push(`color:${textColor}`);
   if (tag === 'SPAN' && !styles.length) return children;
-  const colorAttribute = textColor ? ` data-knote-text-color="${textColor}"` : '';
+  const background = tag === 'BLOCKQUOTE' && safeBlockColor(node.dataset.knoteColor);
+  if (background) styles.push(`--knote-block-background:${background}`);
+  const colorAttribute = textColor ? ` data-knote-text-color="${textColor}"` : background ? ` data-knote-color="${background}"` : '';
   return `<${canonicalTag}${colorAttribute}${styles.length ? ` style="${styles.join(';')}"` : ''}>${children}</${canonicalTag}>`;
 }
 

@@ -4,6 +4,9 @@ import { handleWorkspaceRoute } from './cloud-workspace.js';
 
 export async function handleCloudRequest(request: Request, path = new URL(request.url).pathname): Promise<Response> {
   try {
+    if (path === '/api/mcp' || path === '/api/mcp/access') {
+      return await (await import('./mcp.js')).handleMcp(request, path);
+    }
     const workspaceResponse = await handleWorkspaceRoute(request, path);
     if (workspaceResponse) return workspaceResponse;
     const sharingResponse = await handleSharingRoute(request, path);

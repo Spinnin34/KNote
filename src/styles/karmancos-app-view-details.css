@@ -571,3 +571,26 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 /* Room to keep scrolling, so the line being written never sticks to the bottom edge. */
 .knote-canvas--writing.knote-canvas { padding-bottom: 60vh; }
 .knote-entry-inspector-scroll { padding-bottom: 50vh; }
+
+:is(.knote-block-editor, .knote-public-content) :is(blockquote, details)[data-knote-color] {
+  background: color-mix(in oklab, var(--knote-block-background) 16%, var(--balsa-role-surface));
+  border-color: var(--knote-block-background); padding: .65rem .9rem; border-radius: .45rem;
+}
+.knote-property-value { display: inline-flex; align-items: center; gap: .55rem; font-size: .82rem; font-weight: 500; }
+.knote-property-value::before {
+  content: ""; width: .62rem; height: .62rem; border-radius: 50%;
+  border: 2px solid var(--property-color, var(--balsa-role-secondary));
+}
+.knote-property-value:is([data-value="En curso"], [data-value="Baja"]) { --property-color: var(--balsa-role-info); }
+.knote-property-value[data-value="Hecho"] { --property-color: var(--balsa-role-success); }
+.knote-property-value:is([data-value="Media"], [data-value="Alta"]) { --property-color: var(--balsa-role-warning); }
+.knote-property-value[data-value="Urgente"] { --property-color: var(--balsa-role-destructive); }
+.knote-property-value:not([data-value="Por hacer"], [data-value="Sin prioridad"])::before { background: var(--property-color); }
+[data-balsa="select-popover"][data-detached] {
+  padding: .32rem !important; border-radius: .7rem !important;
+  box-shadow: 0 8px 26px color-mix(in oklab, var(--balsa-role-background) 42%, transparent) !important;
+}
+[data-balsa="select-popover"][data-detached] [role="option"] > svg { width: .95rem; height: .95rem; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-balsa="select-popover"][data-detached]:popover-open { animation: knote-page-in 120ms ease-out; }
+}

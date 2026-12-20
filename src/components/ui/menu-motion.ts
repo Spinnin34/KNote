@@ -133,6 +133,22 @@ export function fillMenuOrigin(origin: HTMLElement | null, trigger: HTMLElement 
   origin.dataset.iconOnly = String(iconOnly);
   origin.style.height = `${rect.height}px`;
   origin.style.padding = iconOnly ? `0 ${(rect.width - (content.firstElementChild?.getBoundingClientRect().width || 16)) / 2}px` : `0 ${look.paddingRight} 0 ${look.paddingLeft}`;
+  // Keep the dots out of the flex row. At button width even the title gap
+  // would otherwise push the cloned SVG past the edge of the opening menu.
+  const dots = trigger.querySelector("svg.lucide-ellipsis");
+  if (iconOnly && dots && align === "end") {
+    const icon = dots.getBoundingClientRect();
+    content.style.position = "absolute";
+    content.style.right = `${rect.right - icon.right}px`;
+    origin.style.padding = "0";
+    const title = origin.querySelector<HTMLElement>(".menu-origin-title");
+    if (title) {
+      title.style.position = "absolute";
+      title.style.left = "12px";
+      title.style.right = `${rect.right - icon.left + 8}px`;
+    }
+    origin.dataset.pinnedDots = "";
+  }
   origin.style.setProperty("--menu-pad-top", panel.paddingTop);
   origin.style.setProperty("--menu-pad-bottom", panel.paddingBottom);
   origin.style.setProperty("--menu-pad-x", panel.paddingLeft);
@@ -151,10 +167,13 @@ function runMorph(trigger: HTMLElement, surface: HTMLElement, opening: boolean, 
   surface.style.setProperty("--menu-content-width", `${surface.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight)}px`);
   surface.setAttribute("data-morphing", opening ? "open" : "close");
   const seeThrough = { borderColor: "transparent", backgroundColor: getComputedStyle(trigger).backgroundColor };
+  const pinned = surface.querySelector("[data-pinned-dots]");
+  const dx = pinned ? parseFloat(padding.borderRightWidth) : 0;
+  const dy = pinned ? (surface.dataset.unified === "up" ? parseFloat(padding.borderBottomWidth) : -parseFloat(padding.borderTopWidth)) : 0;
   const small: Keyframe = {
     ...seeThrough,
     width: `${button.width}px`, height: `${button.height}px`, borderRadius: getComputedStyle(trigger).borderRadius,
-    transform: `translate(${button.left - full.left}px, ${button.top - full.top}px)`, boxShadow: "0 0 0 transparent",
+    transform: `translate(${button.left - full.left + dx}px, ${button.top - full.top + dy}px)`, boxShadow: "0 0 0 transparent",
   };
   const big: Keyframe = {
     width: `${full.width}px`, height: `${full.height}px`, borderRadius: padding.borderRadius, transform: "translate(0px, 0px)",

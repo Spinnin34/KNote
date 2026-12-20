@@ -3,6 +3,8 @@ import { handleCloudRequest } from './cloud-router.js';
 
 function supportedMethods(path: string): readonly string[] | null {
   switch (path) {
+    case '/api/mcp':
+    case '/api/mcp/access': return ['POST'];
     case '/api/workspace': return ['GET'];
     case '/api/workspace/state': return ['PUT'];
     case '/api/workspace/import': return ['POST'];

@@ -44,6 +44,7 @@ function localKarmancosAuth() {
         const requestUrl = new URL(request.url ?? '/', `${protocol}://${host}`);
         const authRoute = ['/auth/login', '/auth/callback', '/auth/session', '/auth/logout', '/auth/backchannel-logout'].includes(requestUrl.pathname);
         const cloudRoute = requestUrl.pathname.startsWith('/api/workspace')
+          || requestUrl.pathname.startsWith('/api/mcp')
           || requestUrl.pathname.startsWith('/api/conflicts/')
           || requestUrl.pathname.startsWith('/api/shares/')
           || requestUrl.pathname.startsWith('/api/public/')

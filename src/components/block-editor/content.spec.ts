@@ -10,6 +10,15 @@ function parse(html: string): DocumentFragment {
 }
 
 describe('document content', () => {
+  it('keeps safe block backgrounds across saves and drops invalid styles', () => {
+    const html = initialHtml(RICH_PREFIX + '<blockquote data-knote-color="#123ABC"><p>Cita</p></blockquote>'
+      + '<details open data-knote-color="#abcdef"><summary>Texto</summary></details>'
+      + '<blockquote data-knote-color="red;display:none">Visible</blockquote>');
+    expect(html).toContain('--knote-block-background:#123abc');
+    expect(html).toContain('--knote-block-background:#abcdef');
+    expect(html).not.toContain('display:none');
+    expect(initialHtml(RICH_PREFIX + html)).toBe(html);
+  });
   it('round-trips blank lines, checked nested tasks, disclosure state and list numbering', () => {
     const original = '<p>Primera<br><br>Segunda</p><p><br></p>'
       + '<details open><summary>Notas</summary><div><ol start="4"><li>Cuatro</li></ol></div></details>'

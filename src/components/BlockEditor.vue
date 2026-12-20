@@ -1692,7 +1692,33 @@ function applyColor(kind: 'text' | 'background', color: string | null): void {
   savedRange = next;
   colorMenuOpen.value = false;
   const safeColor = safeBlockColor(color);
-  if (safeColor) {
+  const surfaces = kind === 'background' && nodes.map(node => node.parentElement?.closest<HTMLElement>('.knote-callout, blockquote, details'));
+  if (surfaces && surfaces.some(Boolean)) {
+    nodes.forEach((node, index) => {
+      const block = surfaces[index];
+      if (block) {
+        const property = block.matches('.knote-callout') ? '--knote-callout-color' : '--knote-block-background';
+        if (safeColor) {
+          block.dataset.knoteColor = safeColor;
+          block.style.setProperty(property, safeColor);
+        } else {
+          delete block.dataset.knoteColor;
+          block.style.removeProperty(property);
+        }
+      } else if (safeColor) {
+        const mark = document.createElement('mark');
+        mark.dataset.knoteColor = safeColor;
+        mark.style.setProperty('--knote-highlight-color', safeColor);
+        node.replaceWith(mark);
+        mark.append(node);
+      }
+    });
+    next.setStart(nodes[0], 0);
+    next.setEnd(nodes[nodes.length - 1], nodes[nodes.length - 1].length);
+    restoreSelection();
+    emitDocument();
+    scheduleSelectionUpdate();
+  } else if (safeColor) {
     wrapSelected(kind === 'text' ? 'span' : 'mark', kind === 'text'
       ? { 'data-knote-text-color': safeColor, style: `color:${safeColor}` }
       : { 'data-knote-color': safeColor, style: `--knote-highlight-color:${safeColor}` });
