@@ -10,7 +10,7 @@ import Select from '@/components/ui/Select.vue';
 import { compareByPageOrder } from '@/domain/workspace/page-order';
 import Tabs from '@/components/ui/Tabs.vue';
 import type { PageType, WorkspacePage } from '@/domain/workspace/types';
-import { CalendarDays, Code2, FileText, FileUp, Folder, LayoutDashboard, ListTodo, Plus, Table2 } from '@lucide/vue';
+import { CalendarDays, Code2, Presentation, FileText, FileUp, Folder, LayoutDashboard, ListTodo, Plus, Table2 } from '@lucide/vue';
 
 const props = defineProps<{
   pages: WorkspacePage[];
@@ -91,6 +91,7 @@ async function convertPdf() {
 
 const createTypeTabs = [
   { id: 'doc', label: 'Documento', icon: FileText },
+  { id: 'whiteboard', label: 'Pizarra', icon: Presentation },
   { id: 'code', label: 'Código', icon: Code2 },
   { id: 'board', label: 'Tablero', icon: LayoutDashboard },
   { id: 'database', label: 'Tabla', icon: Table2 },
@@ -119,6 +120,7 @@ function submitPage(close?: () => void): void {
           <p v-if="failure" class="knote-cloud-inline-error" role="alert">{{ failure }}</p>
         </template>
         <template #doc>Una página abierta para notas, ideas y texto.</template>
+        <template #whiteboard>Conecta figuras con flechas, dibuja a mano y añade cuadros de texto.</template>
         <template #code>Un editor Python local con ejecución y análisis integrados.</template>
         <template #board>Un tablero con tareas agrupadas por estado.</template>
         <template #database>Una tabla de elementos que también puedes ver como tablero.</template>

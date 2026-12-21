@@ -70,7 +70,7 @@ function cloneSamplePage(page: WorkspacePage): WorkspacePage {
 }
 export function normalizePages(stored: unknown): WorkspacePage[] {
   if (!Array.isArray(stored)) return samplePages.map(cloneSamplePage);
-  const supportedTypes: readonly PageType[] = ['folder', 'doc', 'code', 'board', 'database', 'calendar', 'tasks'];
+  const supportedTypes: readonly PageType[] = ['folder', 'doc', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks'];
   const normalized = stored.filter((page: unknown): page is Record<string, unknown> => isRecord(page) && typeof page.title === 'string').map((page) => {
     const type = typeof page.type === 'string' && supportedTypes.includes(page.type as PageType) ? page.type as PageType : 'doc';
     const entries: PageEntry[] = Array.isArray(page.entries)

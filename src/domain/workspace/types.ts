@@ -1,4 +1,4 @@
-export type PageType = 'folder' | 'doc' | 'code' | 'board' | 'database' | 'calendar' | 'tasks';
+export type PageType = 'folder' | 'doc' | 'code' | 'whiteboard' | 'board' | 'database' | 'calendar' | 'tasks';
 export type BoardStatus = 'Por hacer' | 'En curso' | 'Hecho';
 export type TaskPriority = 'Baja' | 'Media' | 'Alta' | 'Urgente';
 export type DatabaseProperty = 'content' | 'status' | 'priority' | 'due' | 'tags';

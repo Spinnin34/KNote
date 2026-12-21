@@ -58,7 +58,7 @@ export function safeId(value: unknown): value is string {
 
 export function safePage(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value)) return false;
-  const allowedTypes = new Set(['doc', 'folder', 'code', 'board', 'database', 'calendar', 'tasks']);
+  const allowedTypes = new Set(['doc', 'folder', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks']);
   return safeId(value.id)
     && typeof value.title === 'string' && value.title.length <= 500
     && typeof value.content === 'string' && value.content.length <= 2_000_000

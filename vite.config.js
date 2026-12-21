@@ -107,6 +107,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [
       vue(), tailwindcss(), crossOriginIsolation(), localKarmancosAuth(),
+      viteStaticCopy({ targets: [{ src: 'node_modules/@excalidraw/excalidraw/dist/prod/fonts', dest: 'whiteboard', rename: { stripBase: 5 } }] }),
       viteStaticCopy({ targets: ['cmaps', 'standard_fonts', 'wasm', 'iccs'].map((name) => ({
         src: `node_modules/pdfjs-dist/${name}`, dest: 'pdf-resources', rename: { stripBase: 2 },
       })) }),

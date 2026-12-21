@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { LucideIcon } from '@lucide/vue';
 import {
-  ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, CircleDot, Code2, Copy, FileText, Flag, Folder, FolderInput, House, LayoutDashboard,
+  ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, CircleDot, Code2, Presentation, Copy, FileText, Flag, Folder, FolderInput, House, LayoutDashboard,
   Link2, ListTodo, LogIn, LogOut, Menu, MessageCircle, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings2,
   Star, Table2, Tag, Trash2, X,
 } from '@lucide/vue';
@@ -71,6 +71,7 @@ import { makeId } from '@/domain/workspace/ids';
 import type { CloudSnapshot } from '@/lib/cloud-cache';
 
 const BlockEditor = defineAsyncComponent({ loader: () => import('@/components/BlockEditor.vue'), delay: 120, timeout: 15000 });
+const WhiteboardWorkspace = defineAsyncComponent(() => import('@/components/workspace/WhiteboardWorkspace.vue'));
 const CodeWorkspace = defineAsyncComponent({ loader: () => import('@/components/workspace/CodeWorkspace.vue'), delay: 100, timeout: 15000 });
 const isPublicRoute = /^\/p\/[\da-zA-Z_-]{40,64}\/?$/.test(window.location.pathname);
 const browserHadStoredWorkspace = !isDesktopRuntime() && [PAGE_STORAGE_KEY, TASK_STORAGE_KEY, PREFERENCES_STORAGE_KEY, DATABASE_VIEWS_STORAGE_KEY]
@@ -236,10 +237,10 @@ const projectCompletion = computed(() => {
   return entries.length ? Math.round(entries.filter((entry) => entry.status === 'Hecho').length / entries.length * 100) : 0;
 });
 function pageTypeLabel(type: PageType): string {
-  return { folder: 'Carpeta', doc: 'Documento', code: 'Código', board: 'Tablero', database: 'Tabla', calendar: 'Calendario', tasks: 'Lista de tareas' }[type];
+  return { folder: 'Carpeta', doc: 'Documento', whiteboard: 'Pizarra', code: 'Código', board: 'Tablero', database: 'Tabla', calendar: 'Calendario', tasks: 'Lista de tareas' }[type];
 }
 function pageTypeIcon(type: PageType): LucideIcon {
-  return { folder: Folder, doc: FileText, code: Code2, board: LayoutDashboard, database: Table2, calendar: CalendarDays, tasks: ListTodo }[type];
+  return { folder: Folder, doc: FileText, whiteboard: Presentation, code: Code2, board: LayoutDashboard, database: Table2, calendar: CalendarDays, tasks: ListTodo }[type];
 }
 function pageIcon(page: WorkspacePage): LucideIcon {
   const { icon } = pageAppearance(pages.value, page);
@@ -320,7 +321,7 @@ const breadcrumbItems = computed(() => {
 });
 const pageMenuItems = computed<readonly MenuItem[]>(() => [
   { id: 'favorite', label: activePage.value?.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star, disabled: !activePage.value },
-  { id: 'share-page', label: 'Compartir o publicar documento', icon: Link2, disabled: !activePage.value },
+  { id: 'share-page', label: 'Compartir o publicar documento', icon: Link2, disabled: !activePage.value || activePage.value.type === 'whiteboard' },
   { id: 'copy-local-link', label: 'Copiar enlace local', icon: Link2, disabled: !activePage.value },
   ...(saveState.value === 'pending' || saveState.value === 'error'
     ? [{ id: 'retry-save', label: 'Reintentar guardado', icon: CircleAlert }] : []),
@@ -392,6 +393,7 @@ const commandGroups = computed(() => [
   })) : [] },
   { id: 'create', label: 'Crear', items: [
     { id: 'new:doc', label: 'Nuevo documento', keywords: ['página', 'nota'], icon: FileText },
+    { id: 'new:whiteboard', label: 'Nueva pizarra', keywords: ['dibujo', 'diagrama', 'lienzo'], icon: Presentation },
     { id: 'new:code', label: 'Nuevo editor Python', keywords: ['código', 'python', 'script', 'programar'], icon: Code2 },
     { id: 'new:board', label: 'Nuevo tablero', keywords: ['kanban', 'proyecto'], icon: LayoutDashboard },
     { id: 'new:database', label: 'Nueva tabla', keywords: ['base de datos', 'lista'], icon: Table2 },
@@ -521,6 +523,11 @@ function setActive(id: string, updateHistory = true): void {
     if (window.location.hash !== fragment) window.history.pushState({ pageId: id }, '', window.location.pathname + window.location.search + fragment);
   }
 }
+function updateWhiteboard(page: WorkspacePage, content: string): void {
+  if (page.type !== 'whiteboard' || page.content === content) return;
+  page.content = content;
+  touchPage(page);
+}
 function updatePythonCode(pageId: string, code: string): void {
   const page = pages.value.find((item) => item.id === pageId);
   if (page?.type !== 'code' || page.content === code) return;
@@ -635,7 +642,7 @@ function defaultEntries(type: PageType): PageEntry[] {
 }
 function submitNewPage(close?: () => void, pdf?: ImportedPdf): void {
   if (pdf) createType.value = 'doc';
-  const titles: Record<PageType, string> = { folder: 'Nueva carpeta', doc: 'Sin título', code: 'Python', board: 'Nuevo tablero', database: 'Nueva tabla', calendar: 'Calendario', tasks: 'Lista de tareas' };
+  const titles: Record<PageType, string> = { folder: 'Nueva carpeta', doc: 'Sin título', whiteboard: 'Nueva pizarra', code: 'Python', board: 'Nuevo tablero', database: 'Nueva tabla', calendar: 'Calendario', tasks: 'Lista de tareas' };
   const title = createTitle.value.trim().slice(0, 500) || pdf?.title || titles[createType.value];
   const timestamp = Date.now();
   const page: WorkspacePage = {
@@ -1332,7 +1339,7 @@ onBeforeUnmount(() => {
             <span v-if="activePage?.type === 'doc'" class="knote-document-save-status" :data-state="saveState" role="status">{{ cloudSaveLabel }}</span>
             <Badge v-else-if="cloudWorkspace.active.value" variant="outline" :color="saveState === 'error' || saveState === 'conflict' ? 'warning' : 'info'" size="sm" class="knote-cloud-save-status" :aria-label="cloudSaveLabel">{{ cloudSaveLabel }}</Badge>
             <Button v-if="cloudWorkspace.conflicts.value.length" variant="soft" color="destructive" size="sm" :disabled="cloudWorkspace.isResolving.value" @click="conflictDialogOpen = true">Revisar conflicto</Button>
-            <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" aria-label="Compartir documento" title="Controla si este documento sigue privado o se publica con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
+            <Button v-if="activePage && activePage.type !== 'whiteboard'" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" aria-label="Compartir documento" title="Controla si este documento sigue privado o se publica con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
             <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
           </template>
           <DropdownMenu v-if="activePage" id="page-actions" label="Más acciones de página" align="end" variant="surface" :items="pageMenuItems" @select="onPageMenu">
@@ -1341,7 +1348,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main :key="selectedId" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
+      <main :key="selectedId" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code' || activePage?.type === 'whiteboard' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
         <HomeDashboard
           v-if="!activePage"
           v-model:quick-capture="quickCapture"
@@ -1399,15 +1406,16 @@ onBeforeUnmount(() => {
           <BlockEditor :key="activePage.id + '-folder-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Añade una nota sobre esta carpeta…" class="knote-folder-description" @update:model-value="touchPage(activePage)" />
         </template>
 
-        <template v-else-if="activePage.type === 'code'">
+        <template v-else-if="activePage.type === 'code' || activePage.type === 'whiteboard'">
           <header class="knote-page-heading knote-document-heading knote-code-page-heading">
             <div class="knote-page-glyph knote-page-glyph-controls">
               <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="pageAppearance(pages, activePage).iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
             </div>
-            <Badge variant="outline" color="secondary" size="sm">PYTHON</Badge>
-            <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Título de la página" placeholder="Python" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
+            <Badge v-if="activePage.type === 'code'" variant="outline" color="secondary" size="sm">PYTHON</Badge>
+            <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Título de la página" :placeholder="activePage.type === 'code' ? 'Python' : 'Nueva pizarra'" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
           </header>
-          <CodeWorkspace :key="activePage.id + '-python-editor'" :code="activePage.content" :page-id="activePage.id" :page-title="activePage.title" @update-code="updatePythonCode" />
+          <WhiteboardWorkspace v-if="activePage.type === 'whiteboard'" :page="activePage" @change="updateWhiteboard" />
+          <CodeWorkspace v-else :key="activePage.id + '-python-editor'" :code="activePage.content" :page-id="activePage.id" :page-title="activePage.title" @update-code="updatePythonCode" />
         </template>
 
         <template v-else>
