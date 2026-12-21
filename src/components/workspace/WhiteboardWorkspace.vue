@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { CaptureUpdateAction, Excalidraw, FONT_FAMILY, newElementWith, hashElementsVersion, getNonDeletedElements } from '@excalidraw/excalidraw';
+import { CaptureUpdateAction, Excalidraw, MainMenu, FONT_FAMILY, newElementWith, hashElementsVersion, getNonDeletedElements } from '@excalidraw/excalidraw';
 import type { ExcalidrawImperativeAPI, ExcalidrawProps, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types';
 import '@excalidraw/excalidraw/index.css';
 import type { WorkspacePage } from '@/domain/workspace/types';
@@ -32,6 +32,7 @@ const boldIcons = new Set<ToolType>(['arrow', 'line', 'text', 'laser', 'frame'])
 const api = shallowRef<ExcalidrawImperativeAPI>();
 const active = ref<string>('selection');
 const locked = ref(false);
+const popupOpen = ref(false);
 const dots = ref(true);
 const focused = ref(false);
 const inspector = ref(false);
@@ -142,6 +143,8 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
   }
   active.value = state.activeTool.type;
   locked.value = state.activeTool.locked;
+  // Excalidraw's menus live inside the canvas layer, so the floating bars step aside while one is open.
+  popupOpen.value = Boolean(state.contextMenu || state.openMenu || state.openPopup || state.openDialog);
   selected.value = Object.keys(state.selectedElementIds).length > 0;
   const sample = selected.value ? elements.find(el => state.selectedElementIds[el.id] && !el.isDeleted) : undefined;
   textOnly.value = sample ? sample.type === 'text' && !elements.some(el =>
@@ -178,7 +181,21 @@ function render() {
     onChange: save, handleKeyboardGlobally: false,
     UIOptions: { tools: { image: false } },
   };
-  root.render(createElement(Excalidraw, options));
+  // Only the actions that make sense inside KNote: no social links or theme switch.
+  const { DefaultItems } = MainMenu;
+  const menu = createElement(MainMenu, null,
+    createElement(DefaultItems.SaveAsImage),
+    createElement(DefaultItems.Export),
+    createElement(DefaultItems.LoadScene),
+    createElement(MainMenu.Separator),
+    createElement(DefaultItems.SearchMenu),
+    createElement(DefaultItems.Help),
+    createElement(MainMenu.Separator),
+    createElement(DefaultItems.ClearCanvas),
+    createElement(MainMenu.Separator),
+    createElement(DefaultItems.ChangeCanvasBackground),
+  );
+  root.render(createElement(Excalidraw, options, menu));
 }
 watch(() => props.page.title, render);
 onMounted(() => {
@@ -222,7 +239,7 @@ onBeforeUnmount(() => {
     </div>
   </Teleport>
 
-  <div class="board-stage">
+  <div class="board-stage" :class="{ 'has-popup': popupOpen }">
     <nav class="board-dock" aria-label="Herramientas de dibujo">
       <template v-for="(group, index) in toolGroups" :key="index">
         <span v-if="index" class="board-divider" aria-hidden="true" />
@@ -376,6 +393,7 @@ onBeforeUnmount(() => {
   background: var(--board-island-bg);
   box-shadow: var(--board-island-shadow);
   backdrop-filter: blur(14px) saturate(1.4);
+  transition: opacity 120ms ease;
 }
 .board-dock {
   top: var(--board-gap);
@@ -597,6 +615,221 @@ onBeforeUnmount(() => {
   border-radius: .95rem;
   box-shadow: var(--board-island-shadow);
 }
+/* Pop-up menus, pickers and the style panel use KNote's elevated menu surface. */
+.knote-whiteboard .excalidraw {
+  --board-menu-bg: var(--balsa-role-surface-elevated, var(--balsa-role-surface));
+  --board-menu-border: color-mix(in oklab, var(--balsa-role-foreground) 15%, transparent);
+  --board-menu-shadow: 0 18px 55px -8px rgb(0 0 0 / .55), 0 2px 6px rgb(0 0 0 / .18);
+  --board-hover: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent);
+  --board-pressed: color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent);
+  --popup-bg-color: var(--board-menu-bg);
+  --popup-secondary-bg-color: var(--board-menu-bg);
+  --popup-text-color: var(--balsa-role-foreground);
+  --popup-text-inverted-color: var(--balsa-role-background);
+  --text-primary-color: var(--balsa-role-foreground);
+  --color-primary: var(--balsa-role-accent);
+  --color-primary-darker: color-mix(in oklab, var(--balsa-role-accent) 85%, black);
+  --color-primary-darkest: color-mix(in oklab, var(--balsa-role-accent) 70%, black);
+  --color-primary-light: color-mix(in oklab, var(--balsa-role-accent) 22%, transparent);
+  --color-primary-hover: color-mix(in oklab, var(--balsa-role-accent) 85%, black);
+  --button-gray-1: var(--board-hover);
+  --button-gray-2: var(--board-pressed);
+  --button-gray-3: var(--board-menu-border);
+  --input-bg-color: color-mix(in oklab, var(--balsa-role-foreground) 5%, transparent);
+  --input-border-color: var(--board-menu-border);
+  --input-hover-bg-color: var(--board-hover);
+  --input-label-color: var(--balsa-role-secondary);
+  --overlay-bg-color: rgb(0 0 0 / .45);
+  --border-radius-md: .5rem;
+}
+.knote-whiteboard { position: relative; z-index: 1; }
+.board-stage.has-popup :is(.board-dock, .board-style, .board-view) {
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+.knote-whiteboard .excalidraw :is(.context-menu, .dropdown-menu .dropdown-menu-container, .popover, .picker, .color-picker-content, .App-menu__left .Island) {
+  border: 1px solid var(--board-menu-border) !important;
+  border-radius: .75rem !important;
+  background: var(--board-menu-bg) !important;
+  box-shadow: var(--board-menu-shadow) !important;
+  color: var(--balsa-role-foreground);
+  backdrop-filter: none;
+}
+
+/* Context menu */
+.knote-whiteboard .excalidraw .context-menu {
+  min-width: 15rem;
+  max-width: min(22rem, calc(100vw - 1rem));
+  padding: .25rem !important;
+  font-size: .875rem;
+}
+.knote-whiteboard .excalidraw .context-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  min-width: 0;
+  min-height: 1.95rem;
+  padding: .3rem .6rem .3rem .7rem;
+  border-radius: .5rem;
+  color: var(--balsa-role-foreground);
+  font-size: .875rem;
+  line-height: 1.25;
+}
+.knote-whiteboard .excalidraw .context-menu-item:is(:hover, :focus-visible) {
+  background: var(--board-hover);
+  color: var(--balsa-role-foreground);
+}
+.knote-whiteboard .excalidraw .context-menu-item__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.knote-whiteboard .excalidraw .context-menu-item__shortcut {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--balsa-role-secondary);
+  font-size: .72rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .01em;
+  opacity: 1;
+}
+.knote-whiteboard .excalidraw .context-menu-item__shortcut:empty { display: none; }
+.knote-whiteboard .excalidraw .context-menu-item.dangerous,
+.knote-whiteboard .excalidraw .context-menu-item.dangerous .context-menu-item__label { color: var(--balsa-role-destructive); }
+.knote-whiteboard .excalidraw .context-menu-item.dangerous:hover {
+  background: color-mix(in oklab, var(--balsa-role-destructive) 14%, transparent);
+  color: var(--balsa-role-destructive);
+}
+.knote-whiteboard .excalidraw .context-menu-item-separator {
+  height: 1px;
+  margin: .25rem .4rem;
+  border: 0;
+  background: var(--balsa-role-border);
+}
+
+/* Main menu */
+.knote-whiteboard .excalidraw .dropdown-menu { margin-top: .4rem; }
+.knote-whiteboard .excalidraw .dropdown-menu .dropdown-menu-container {
+  width: 18.5rem;
+  padding: .25rem !important;
+}
+.knote-whiteboard .excalidraw :is(.dropdown-menu-item, .dropdown-menu-item-base) {
+  height: 2.1rem;
+  min-height: 2.1rem;
+  padding: 0 .6rem;
+  border-radius: .5rem;
+  color: var(--balsa-role-foreground);
+  font-size: .875rem;
+  column-gap: .6rem;
+}
+.knote-whiteboard .excalidraw .dropdown-menu-item:is(:hover, .dropdown-menu-item--hovered, :focus-visible) { background: var(--board-hover); }
+.knote-whiteboard .excalidraw .dropdown-menu-item--selected { background: var(--board-pressed); }
+.knote-whiteboard .excalidraw .dropdown-menu-item__icon { width: 1rem; height: 1rem; color: color-mix(in oklab, var(--balsa-role-foreground) 72%, transparent); }
+.knote-whiteboard .excalidraw .dropdown-menu-item__shortcut {
+  color: var(--balsa-role-secondary);
+  font-size: .72rem;
+  opacity: 1;
+}
+.knote-whiteboard .excalidraw .dropdown-menu-container hr,
+.knote-whiteboard .excalidraw .dropdown-menu-container [role="separator"] {
+  height: 1px;
+  margin: .25rem .4rem;
+  border: 0;
+  background: var(--balsa-role-border);
+}
+.knote-whiteboard .excalidraw :is(.dropdown-menu-item-bare, .dropdown-menu-item-custom) { padding: .4rem .6rem .5rem; }
+.knote-whiteboard .excalidraw .dropdown-menu-item { height: auto; padding-block: .45rem; }
+.knote-whiteboard .excalidraw .dropdown-menu-item__text { white-space: normal; line-height: 1.25; text-align: start; }
+.knote-whiteboard .excalidraw .dropdown-menu-container > div:not([class]):has(> div:not([class])) { padding: .35rem .6rem .45rem; }
+.knote-whiteboard .excalidraw .color-picker__top-picks { gap: .2rem; }
+.knote-whiteboard .excalidraw .dropdown-menu-item-bare > div { font-size: .72rem; font-weight: 600; color: var(--balsa-role-secondary); }
+.knote-whiteboard .excalidraw .dropdown-menu-group-title {
+  margin: .4rem .6rem .25rem;
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--balsa-role-secondary);
+}
+
+/* Style panel (opened from the style bar) */
+.knote-whiteboard .excalidraw .App-menu__left { margin-top: .4rem; }
+.knote-whiteboard .excalidraw .App-menu__left .Island { padding: .3rem .25rem .2rem !important; }
+.knote-whiteboard .excalidraw .App-menu__left .panelColumn { row-gap: .7rem; padding: .5rem .55rem; }
+.knote-whiteboard .excalidraw .App-menu__left :is(h3, legend, .control-label) {
+  margin: 0 0 .35rem;
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--balsa-role-secondary);
+}
+.knote-whiteboard .excalidraw .App-menu__left .buttonList { gap: .25rem; }
+.knote-whiteboard .excalidraw :is(.App-menu__left, .popover) .buttonList :is(.ToolIcon_type_radio + .ToolIcon__icon, .ToolIcon_type_button, label) {
+  border-radius: .5rem;
+}
+.knote-whiteboard .excalidraw .App-menu__left .buttonList :is(label, .ToolIcon_type_button) {
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid transparent;
+  border-radius: .5rem;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent);
+  box-shadow: none;
+}
+.knote-whiteboard .excalidraw .App-menu__left .buttonList :is(label, .ToolIcon_type_button):hover { background: var(--board-hover); }
+.knote-whiteboard .excalidraw .App-menu__left .buttonList label:is(.active, :has(input:checked)) {
+  border-color: color-mix(in oklab, var(--balsa-role-accent) 55%, transparent);
+  background: color-mix(in oklab, var(--balsa-role-accent) 18%, transparent);
+}
+.knote-whiteboard .excalidraw .App-menu__left .ToolIcon__icon { border-radius: .5rem; background: transparent; }
+.knote-whiteboard .excalidraw .App-menu__left :is(.ToolIcon_type_button, .zIndexButton) {
+  width: 2rem;
+  height: 2rem;
+  border-radius: .5rem;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent);
+}
+.knote-whiteboard .excalidraw .App-menu__left :is(.ToolIcon_type_button, .zIndexButton):hover { background: var(--board-hover); }
+.knote-whiteboard .excalidraw .App-menu__left .ToolIcon_type_button .ToolIcon__icon { width: 2rem; height: 2rem; }
+.knote-whiteboard .excalidraw :is(.color-picker__button, .color-picker-swatch, .picker-swatch) { border-radius: .45rem; }
+.knote-whiteboard .excalidraw .range-wrapper { padding: .5rem 0 .4rem; }
+.knote-whiteboard .excalidraw .zero-label { display: none; }
+.knote-whiteboard .excalidraw .range-input { accent-color: var(--balsa-role-accent); }
+.knote-whiteboard .excalidraw .value-bubble {
+  top: -1.45rem;
+  right: 0;
+  bottom: auto;
+  left: auto !important;
+  transform: none;
+  font-size: .72rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--balsa-role-secondary);
+}
+
+/* Color picker popover */
+.knote-whiteboard .excalidraw :is(.picker, .color-picker-content) { padding: .6rem !important; }
+.knote-whiteboard .excalidraw :is(.color-picker-triangle, .color-picker-triangle-shadow) { display: none; }
+.knote-whiteboard .excalidraw .color-picker__heading,
+.knote-whiteboard .excalidraw .picker-content > :is(div, span):not([class]) { font-size: .72rem; color: var(--balsa-role-secondary); }
+.knote-whiteboard .excalidraw :is(.color-picker-input, .color-input-container) {
+  border-radius: .5rem;
+  border-color: var(--board-menu-border);
+  background: color-mix(in oklab, var(--balsa-role-foreground) 5%, transparent);
+  color: var(--balsa-role-foreground);
+}
+.knote-whiteboard .excalidraw :is(.color-picker-keybinding, .picker-keybinding) { color: var(--balsa-role-secondary); }
+
+/* Dialogs (help, export, clear canvas) */
+.knote-whiteboard .excalidraw .Modal__content {
+  border: 1px solid var(--board-menu-border);
+  border-radius: 1rem;
+  background: var(--board-menu-bg);
+  box-shadow: var(--board-menu-shadow);
+}
+.knote-whiteboard .excalidraw .Modal__background { background: rgb(0 0 0 / .5); backdrop-filter: blur(2px); }
+.knote-whiteboard .excalidraw :is(.Dialog__title, .Modal__content h2) { font-size: 1.05rem; font-weight: 650; letter-spacing: -.01em; }
+
 /* The style panel opens below the menu only when requested from the style bar. */
 @container board (min-width: 760px) {
   .knote-whiteboard:not(.show-styles) .excalidraw .selected-shape-actions { display: none; }
