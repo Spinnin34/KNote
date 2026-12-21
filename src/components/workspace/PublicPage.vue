@@ -1,18 +1,20 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ArrowLeft, RotateCw } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import { refreshDocumentOutline } from '@/components/block-editor/outline';
 import { setStartupSplash } from '@/lib/startup-splash';
 import { initialHtml, tableCellHtml, tableDataFromBlock } from '@/components/block-editor/content';
 
-interface PublicDocument { title: string; content: string; banner: string | null }
+interface PublicDocument { type?: 'doc' | 'whiteboard'; title: string; content: string; banner: string | null }
+const PublicWhiteboard = defineAsyncComponent(() => import('./PublicWhiteboard.vue'));
 const token = window.location.pathname.split('/').filter(Boolean)[1] ?? '';
 const documentData = ref<PublicDocument | null>(null);
 const html = ref('');
 const loading = ref(true);
 const failure = ref<'missing' | 'unavailable' | null>(null);
-const pageTitle = computed(() => documentData.value?.title?.trim() || 'Documento');
+const isWhiteboard = computed(() => documentData.value?.type === 'whiteboard');
+const pageTitle = computed(() => documentData.value?.title?.trim() || (isWhiteboard.value ? 'Pizarra' : 'Documento'));
 let originalTitle = '';
 let pendingRequest: AbortController | undefined;
 
@@ -93,8 +95,8 @@ async function load(): Promise<void> {
     const data = await response.json() as PublicDocument;
     if (request.signal.aborted) return;
     documentData.value = data;
-    html.value = renderSafeContent(data.content || '');
-    document.title = `${data.title || 'Documento'} · KNote`;
+    html.value = data.type === 'whiteboard' ? '' : renderSafeContent(data.content || '');
+    document.title = `${data.title || (data.type === 'whiteboard' ? 'Pizarra' : 'Documento')} · KNote`;
   } catch {
     if (!request.signal.aborted) failure.value = 'unavailable';
   } finally {
@@ -120,15 +122,16 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="knote-public-page">
+  <main class="knote-public-page" :class="{ 'knote-public-page--board': isWhiteboard }">
     <header class="knote-public-topbar">
       <a href="/" class="knote-public-brand" aria-label="KNote">
         <span class="knote-public-mark">K</span><strong>KNote</strong>
       </a>
+      <strong v-if="isWhiteboard" class="knote-public-board-title">{{ pageTitle }}</strong>
       <span class="knote-public-readonly">Solo lectura</span>
     </header>
 
-    <div v-if="loading" class="knote-public-message" role="status">Cargando documento…</div>
+    <div v-if="loading" class="knote-public-message" role="status">Cargando…</div>
     <section v-else-if="failure" class="knote-public-message knote-public-message--error" role="alert">
       <h1>{{ failure === 'missing' ? 'Documento no disponible' : 'No se pudo cargar el documento' }}</h1>
       <p>{{ failure === 'missing'
@@ -137,6 +140,7 @@ onBeforeUnmount(() => {
       <Button v-if="failure === 'unavailable'" variant="solid" color="primary" size="sm" :prefix-icon="RotateCw" @click="load">Reintentar</Button>
       <Button v-else variant="soft" color="neutral" size="sm" :prefix-icon="ArrowLeft" @click="openWorkspace">Abrir KNote</Button>
     </section>
+    <PublicWhiteboard v-else-if="documentData && isWhiteboard" :content="documentData.content" :title="pageTitle" @invalid="failure = 'unavailable'" />
     <article v-else-if="documentData" class="knote-public-document">
       <img v-if="documentData.banner?.startsWith('knote-asset:')" class="knote-public-banner" :src="`/api/public/${encodeURIComponent(token)}/assets/${encodeURIComponent(documentData.banner.slice('knote-asset:'.length))}`" alt="" />
       <h1>{{ pageTitle }}</h1>

@@ -12,22 +12,26 @@ import {
   PhCursor, PhHandPalm, PhSquare, PhDiamond, PhCircle, PhArrowUpRight,
   PhArrowsOutSimple, PhArrowsInSimple, PhSlidersHorizontal, PhCheck,
   PhMinus, PhPencilSimple, PhTextT, PhEraser, PhCornersOut, PhDotsNine,
+  PhFrameCorners, PhCursorClick, PhLockSimple, PhLockSimpleOpen, PhScribble,
 } from '@phosphor-icons/vue';
 
-const tools = [
-  ['selection', 'Seleccionar', PhCursor, 'V'],
-  ['hand', 'Mover lienzo', PhHandPalm, 'H'],
-  ['rectangle', 'Rectángulo', PhSquare, 'R'],
-  ['diamond', 'Rombo', PhDiamond, 'D'],
-  ['ellipse', 'Elipse', PhCircle, 'O'],
-  ['arrow', 'Flecha', PhArrowUpRight, 'A'],
-  ['line', 'Línea', PhMinus, 'L'],
-  ['freedraw', 'Dibujar', PhPencilSimple, 'P'],
-  ['text', 'Texto', PhTextT, 'T'],
-  ['eraser', 'Borrar', PhEraser, 'E'],
-] as const;
+type ToolType = 'selection' | 'hand' | 'rectangle' | 'diamond' | 'ellipse' | 'arrow' | 'line'
+  | 'freedraw' | 'text' | 'eraser' | 'frame' | 'laser';
+type Tool = readonly [ToolType, string, typeof PhCursor, string];
+// Grouped as they read on the dock: navigation, shapes, ink, presentation.
+const toolGroups: readonly (readonly Tool[])[] = [
+  [['selection', 'Seleccionar', PhCursor, 'V'], ['hand', 'Mover lienzo', PhHandPalm, 'H']],
+  [
+    ['rectangle', 'Rectángulo', PhSquare, 'R'], ['diamond', 'Rombo', PhDiamond, 'D'],
+    ['ellipse', 'Elipse', PhCircle, 'O'], ['arrow', 'Flecha', PhArrowUpRight, 'A'], ['line', 'Línea', PhMinus, 'L'],
+  ],
+  [['freedraw', 'Dibujar', PhPencilSimple, 'P'], ['text', 'Texto', PhTextT, 'T'], ['eraser', 'Borrar', PhEraser, 'E']],
+  [['frame', 'Marco', PhFrameCorners, 'F'], ['laser', 'Puntero láser', PhCursorClick, 'K']],
+];
+const boldIcons = new Set<ToolType>(['arrow', 'line', 'text', 'laser', 'frame']);
 const api = shallowRef<ExcalidrawImperativeAPI>();
 const active = ref<string>('selection');
+const locked = ref(false);
 const dots = ref(true);
 const focused = ref(false);
 const inspector = ref(false);
@@ -40,7 +44,8 @@ const palette = [
   ['Grafito', '#1e1e1e'], ['Azul', '#1971c2'], ['Verde', '#2f9e44'],
   ['Naranja', '#f08c00'], ['Rojo', '#e03131'], ['Violeta', '#6741d9'],
 ] as const;
-const canStyle = computed(() => selected.value || !['selection', 'hand', 'eraser', 'laser'].includes(active.value));
+const canStyle = computed(() => selected.value || !['selection', 'hand', 'eraser', 'laser', 'frame'].includes(active.value));
+const activeLabel = computed(() => toolGroups.flat().find(([type]) => type === active.value)?.[1] ?? 'Herramienta');
 
 function focusCanvas() {
   host.value?.querySelector<HTMLElement>('.excalidraw')?.focus({ preventScroll: true });
@@ -74,8 +79,17 @@ function exitFocus(event: KeyboardEvent) {
   focused.value = false;
 }
 
-function selectTool(type: typeof tools[number][0]) {
+function selectTool(type: ToolType) {
   api.value?.setActiveTool({ type, locked: api.value.getAppState().activeTool.locked });
+  focusCanvas();
+}
+
+function toggleLock() {
+  const editor = api.value;
+  if (!editor) return;
+  const { activeTool } = editor.getAppState();
+  const type = (activeTool.type === 'custom' ? 'selection' : activeTool.type) as ToolType;
+  editor.setActiveTool({ type, locked: !activeTool.locked });
   focusCanvas();
 }
 
@@ -127,6 +141,7 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
     host.value.style.setProperty('--dot-origin', (state.scrollX * scale) + 'px ' + (state.scrollY * scale) + 'px');
   }
   active.value = state.activeTool.type;
+  locked.value = state.activeTool.locked;
   selected.value = Object.keys(state.selectedElementIds).length > 0;
   const sample = selected.value ? elements.find(el => state.selectedElementIds[el.id] && !el.isDeleted) : undefined;
   textOnly.value = sample ? sample.type === 'text' && !elements.some(el =>
@@ -199,55 +214,97 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="#whiteboard-actions">
     <div class="board-actions" :class="{ 'is-focused': focused }">
-      <div v-if="canStyle" class="board-ink" role="group" aria-label="Color y grosor del trazo">
-        <Button v-for="[name, color] in palette" :key="color" variant="soft" color="neutral" size="sm"
-          :aria-label="name" :title="name" :aria-pressed="ink === color" @click="updateStroke({ strokeColor: color })">
-          <span class="ink-sample" :style="{ '--ink': color }">
-            <PhCheck v-if="ink === color" weight="bold" aria-hidden="true" />
-          </span>
-        </Button>
-        <Button v-for="(label, index) in textOnly ? [] : ['Fino', 'Medio', 'Grueso']" :key="label" variant="soft" color="neutral" size="sm"
-          :aria-label="'Trazo ' + label.toLowerCase()" :title="label" :aria-pressed="width === index + 1"
-          class="stroke-width" @click="updateStroke({ strokeWidth: index + 1 })">
-          <span :style="{ height: (index * 2 + 1.5) + 'px' }" />
-        </Button>
-        <Button variant="soft" color="neutral" size="sm" title="Más opciones de estilo"
+      <Button variant="soft" color="neutral" size="sm" :aria-pressed="focused"
+        :aria-label="focused ? 'Salir del modo concentración' : 'Modo concentración'"
+        :title="focused ? 'Salir del modo concentración (Esc)' : 'Modo concentración'" @click="focused = !focused">
+        <component :is="focused ? PhArrowsInSimple : PhArrowsOutSimple" weight="bold" aria-hidden="true" />
+      </Button>
+    </div>
+  </Teleport>
+
+  <div class="board-stage">
+    <nav class="board-dock" aria-label="Herramientas de dibujo">
+      <template v-for="(group, index) in toolGroups" :key="index">
+        <span v-if="index" class="board-divider" aria-hidden="true" />
+        <div class="board-dock-group" role="group">
+          <Button
+            v-for="[type, label, icon, key] in group" :key="type"
+            :aria-label="label" :aria-keyshortcuts="key" :title="label + ' · ' + key"
+            :aria-pressed="active === type" :disabled="!api"
+            :variant="active === type ? 'solid' : 'soft'" :color="active === type ? 'primary' : 'neutral'" size="sm"
+            @click="selectTool(type)"
+          >
+            <component :is="icon" :weight="boldIcons.has(type) ? 'bold' : 'fill'" aria-hidden="true" />
+          </Button>
+        </div>
+      </template>
+      <span class="board-divider" aria-hidden="true" />
+      <Button variant="soft" color="neutral" size="sm" class="board-lock" :disabled="!api" :aria-pressed="locked"
+        :aria-label="locked ? 'Desbloquear herramienta' : 'Mantener herramienta activa'"
+        :title="locked ? 'La herramienta sigue activa después de dibujar · Q' : 'Mantener herramienta activa · Q'" @click="toggleLock">
+        <component :is="locked ? PhLockSimple : PhLockSimpleOpen" weight="bold" aria-hidden="true" />
+      </Button>
+    </nav>
+
+    <Transition name="board-pop">
+      <div v-if="canStyle && api" class="board-style" role="group" aria-label="Color y grosor del trazo">
+        <span class="board-style-label">{{ selected ? 'Selección' : activeLabel }}</span>
+        <div class="board-swatches">
+          <Button v-for="[name, color] in palette" :key="color" variant="soft" color="neutral" size="sm"
+            :aria-label="name" :title="name" :aria-pressed="ink === color" @click="updateStroke({ strokeColor: color })">
+            <span class="ink-sample" :style="{ '--ink': color }">
+              <PhCheck v-if="ink === color" weight="bold" aria-hidden="true" />
+            </span>
+          </Button>
+        </div>
+        <template v-if="!textOnly">
+          <span class="board-divider" aria-hidden="true" />
+          <div class="board-widths">
+            <Button v-for="(label, index) in ['Fino', 'Medio', 'Grueso']" :key="label" variant="soft" color="neutral" size="sm"
+              :aria-label="'Trazo ' + label.toLowerCase()" :title="label" :aria-pressed="width === index + 1"
+              class="stroke-width" @click="updateStroke({ strokeWidth: index + 1 })">
+              <span :style="{ height: (index * 2 + 1.5) + 'px' }" />
+            </Button>
+          </div>
+        </template>
+        <span class="board-divider" aria-hidden="true" />
+        <Button variant="soft" color="neutral" size="sm" title="Relleno, trazo, opacidad y capas"
           aria-label="Más opciones de estilo" :aria-pressed="inspector" @click="inspector = !inspector">
           <PhSlidersHorizontal weight="bold" />
         </Button>
       </div>
-      <Button variant="soft" color="neutral" size="sm" :aria-pressed="focused"
-        :aria-label="focused ? 'Salir del modo concentración' : 'Modo concentración'"
-        :title="focused ? 'Salir del modo concentración (Esc)' : 'Modo concentración'" @click="focused = !focused">
-        <component :is="focused ? PhArrowsInSimple : PhArrowsOutSimple" weight="bold" />
+    </Transition>
+
+    <div class="board-view" role="group" aria-label="Vista del lienzo">
+      <Button variant="soft" color="neutral" size="sm" :aria-pressed="dots"
+        :aria-label="dots ? 'Ocultar cuadrícula de puntos' : 'Mostrar cuadrícula de puntos'" title="Cuadrícula de puntos" @click="dots = !dots">
+        <PhDotsNine weight="bold" aria-hidden="true" />
+      </Button>
+      <Button aria-label="Ajustar al contenido" title="Ajustar al contenido"
+        variant="soft" color="neutral" size="sm" :disabled="!hasContent"
+        @click="api?.scrollToContent(undefined, { fitToContent: true, animate: true })">
+        <PhCornersOut weight="bold" aria-hidden="true" />
       </Button>
     </div>
-  </Teleport>
-  <div class="drawing-tools" role="group" aria-label="Herramientas de dibujo">
-    <Button
-      v-for="[type, label, icon, key] in tools" :key="type"
-      :aria-label="label" :aria-keyshortcuts="key" :title="label + ' (' + key + ')'"
-      :aria-pressed="active === type" :disabled="!api"
-      :variant="active === type ? 'solid' : 'soft'" color="neutral" size="sm"
-      @click="selectTool(type)"
-    >
-      <component :is="icon" :weight="['arrow', 'line', 'text'].includes(type) ? 'bold' : 'fill'" aria-hidden="true" />
-    </Button>
-    <Button aria-label="Mostrar puntos" title="Mostrar puntos" :aria-pressed="dots" variant="soft" color="neutral" size="sm" @click="dots = !dots">
-      <PhDotsNine weight="bold" aria-hidden="true" />
-    </Button>
-    <Button aria-label="Ajustar al contenido" title="Ajustar al contenido"
-      variant="soft" color="neutral" size="sm" :disabled="!hasContent"
-      @click="api?.scrollToContent(undefined, { fitToContent: true, animate: true })" >
-      <PhCornersOut weight="bold" aria-hidden="true" />
-    </Button>
+
+    <Transition name="board-fade">
+      <div v-if="api && !error && !hasContent && active === 'selection' && !focused" class="board-empty">
+        <span class="board-empty-icon" aria-hidden="true"><PhScribble weight="duotone" /></span>
+        <strong>Lienzo en blanco</strong>
+        <p>Elige una herramienta o empieza directamente.</p>
+        <ul>
+          <li><kbd>R</kbd> Rectángulo</li>
+          <li><kbd>A</kbd> Flecha</li>
+          <li><kbd>P</kbd> Dibujar</li>
+          <li><kbd>T</kbd> Texto</li>
+        </ul>
+        <small>Doble clic en el lienzo para escribir</small>
+      </div>
+    </Transition>
+
+    <p v-if="error" class="board-error" role="alert">{{ error }}</p>
+    <section ref="host" class="knote-whiteboard" :class="{ 'with-dots': dots, 'show-styles': inspector }" aria-label="Pizarra de dibujo y diagramas" />
   </div>
-  <p v-if="api && !error && !hasContent && active === 'selection' && !focused" class="board-start-hint">
-    <span>Haz doble clic para escribir</span>
-    <span>Pulsa <kbd>P</kbd> para dibujar</span>
-  </p>
-  <p v-if="error" role="alert">{{ error }}</p>
-  <section ref="host" class="knote-whiteboard" :class="{ 'with-dots': dots, 'show-styles': inspector }" aria-label="Pizarra de dibujo y diagramas" />
 </template>
 
 <style>
@@ -275,7 +332,7 @@ onBeforeUnmount(() => {
   padding: 0 !important;
 }
 .knote-whiteboard-title .knote-icon-trigger { width: 1.15rem !important; height: 1.15rem !important; }
-.knote-whiteboard-title [data-balsa="input"] { flex: 1; min-width: 0; margin: 0; }
+.knote-whiteboard-title [data-balsa="input"] { flex: 1; min-width: 0; max-width: 28rem; margin: 0; }
 .knote-whiteboard-title label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
 .knote-whiteboard-title input.knote-title-field {
   margin: 0;
@@ -291,60 +348,201 @@ onBeforeUnmount(() => {
   flex: 1;
   padding: 0;
   margin: 0;
-  flex-direction: row;
+}
+
+/* Floating chrome shared by the dock, the style bar and the view controls. */
+.board-stage {
+  --board-island-bg: color-mix(in oklab, var(--balsa-role-surface) 92%, transparent);
+  --board-island-border: color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent);
+  --board-island-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 10px 28px -12px rgb(0 0 0 / .35);
+  --board-gap: .75rem;
   position: relative;
-}
-.knote-whiteboard {
-  flex: 1;
-  min-height: 0;
-  isolation: isolate;
-  overflow: hidden;
-}
-.drawing-tools {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: .25rem;
-  padding: .8rem .45rem;
-  overflow: auto;
-  scrollbar-width: thin;
-  border-right: 1px solid var(--balsa-role-border);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   background: var(--balsa-role-background);
-  flex: none;
 }
-.drawing-tools [data-balsa="button"] {
-  width: 2.45rem;
-  height: 2.45rem;
-  flex: none;
-  padding: 0;
-  position: relative;
-}
-.drawing-tools button[data-variant="soft"] {
-  background: transparent;
-  box-shadow: none;
-  color: color-mix(in oklab, var(--balsa-role-foreground) 78%, transparent);
-}
-.drawing-tools button[data-variant="soft"]:not(:disabled):hover,
-.drawing-tools button[data-variant="soft"][aria-pressed="true"] {
-  background: var(--balsa-role-surface);
-  color: var(--balsa-role-foreground);
-}
-.drawing-tools button svg {
-  width: 1.28rem !important;
-  height: 1.28rem !important;
-  flex: none;
-}
-.drawing-tools button:is(:nth-child(3), :nth-child(8), :nth-child(11)) { margin-top: 1rem; }
-.drawing-tools button:is(:nth-child(3), :nth-child(8), :nth-child(11))::before {
-  content: "";
+.knote-whiteboard { flex: 1; min-width: 0; min-height: 0; isolation: isolate; overflow: hidden; }
+:is(.board-dock, .board-style, .board-view) {
   position: absolute;
-  top: -.65rem;
-  width: 60%;
-  height: 1px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: .15rem;
+  padding: .3rem;
+  border: 1px solid var(--board-island-border);
+  border-radius: .95rem;
+  background: var(--board-island-bg);
+  box-shadow: var(--board-island-shadow);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+.board-dock {
+  top: var(--board-gap);
+  left: 50%;
+  translate: -50% 0;
+  max-width: calc(100% - 2 * var(--board-gap));
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.board-dock-group { display: flex; gap: .15rem; }
+.board-divider {
+  flex: none;
+  width: 1px;
+  height: 1.35rem;
+  margin-inline: .2rem;
   background: var(--balsa-role-border);
 }
-.drawing-tools button:nth-child(11) { margin-top: auto; }
-.knote-whiteboard { min-width: 0; }
+.board-stage [data-balsa="button"] {
+  position: relative;
+  flex: none;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0 !important;
+  border-radius: .65rem;
+  transition: background-color 120ms, color 120ms, transform 120ms;
+}
+.board-stage button[data-variant="soft"] {
+  background: transparent;
+  box-shadow: none;
+  color: color-mix(in oklab, var(--balsa-role-foreground) 72%, transparent);
+}
+.board-stage button[data-variant="soft"]:not(:disabled):hover {
+  background: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent);
+  color: var(--balsa-role-foreground);
+}
+.board-stage button[data-variant="soft"][aria-pressed="true"] {
+  background: color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent);
+  color: var(--balsa-role-foreground);
+}
+.board-stage button svg { width: 1.15rem !important; height: 1.15rem !important; flex: none; }
+.board-stage button:not(:disabled):active { transform: scale(.94); }
+.board-stage button:focus-visible { outline: 2px solid var(--balsa-role-accent); outline-offset: 1px; }
+.board-lock[aria-pressed="true"] { color: var(--balsa-role-accent) !important; }
+
+.board-style {
+  top: calc(var(--board-gap) + 3.4rem);
+  left: 50%;
+  translate: -50% 0;
+  padding-inline-start: .8rem;
+  white-space: nowrap;
+}
+.board-style-label {
+  margin-inline-end: .45rem;
+  font-size: .72rem;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--balsa-role-secondary);
+}
+.board-swatches, .board-widths { display: flex; gap: .05rem; }
+.board-style [data-balsa="button"] { width: 2rem; height: 2rem; }
+.ink-sample {
+  display: grid;
+  place-items: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  border-radius: 50%;
+  background: var(--ink);
+  color: white;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / .12);
+  transition: outline-color 120ms;
+  outline: 1.5px solid transparent;
+  outline-offset: 2px;
+}
+.ink-sample svg { width: .7rem !important; height: .7rem !important; }
+.board-swatches button:first-child .ink-sample { background: var(--balsa-role-foreground); color: var(--balsa-role-background); }
+.board-swatches button[data-variant="soft"]:is(:hover, [aria-pressed="true"]) { background: transparent; }
+.board-swatches button:is(:hover, [aria-pressed="true"]) .ink-sample { outline-color: var(--ink); }
+.board-swatches button:first-child:is(:hover, [aria-pressed="true"]) .ink-sample { outline-color: var(--balsa-role-foreground); }
+.stroke-width span { width: 1.05rem; background: currentColor; border-radius: 1rem; }
+
+.board-view {
+  right: var(--board-gap);
+  bottom: var(--board-gap);
+}
+
+/* Empty state: centered, quiet, never intercepts the canvas. */
+.board-empty {
+  position: absolute;
+  z-index: 2;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  display: grid;
+  justify-items: center;
+  gap: .35rem;
+  width: min(30rem, calc(100% - 2rem));
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+  color: var(--balsa-role-secondary);
+}
+.board-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  margin-bottom: .35rem;
+  border-radius: 1rem;
+  border: 1px solid var(--board-island-border);
+  background: var(--board-island-bg);
+  color: var(--balsa-role-foreground);
+}
+.board-empty-icon svg { width: 1.6rem; height: 1.6rem; }
+.board-empty strong { font-size: 1rem; font-weight: 650; color: var(--balsa-role-foreground); }
+.board-empty p { margin: 0; font-size: .85rem; }
+.board-empty ul {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: .4rem;
+  margin: .7rem 0 .4rem;
+  padding: 0;
+  list-style: none;
+}
+.board-empty li {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  padding: .3rem .55rem .3rem .35rem;
+  border: 1px solid var(--board-island-border);
+  border-radius: .6rem;
+  background: var(--board-island-bg);
+  font-size: .78rem;
+  color: var(--balsa-role-foreground);
+}
+.board-empty kbd, .board-empty small kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.2rem;
+  height: 1.2rem;
+  border-radius: .35rem;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent);
+  font: 600 .68rem/1 inherit;
+}
+.board-empty small { font-size: .74rem; }
+.board-error {
+  position: absolute;
+  z-index: 4;
+  left: 50%;
+  bottom: 4.25rem;
+  translate: -50% 0;
+  width: min(32rem, calc(100% - 2rem));
+  margin: 0;
+  padding: .7rem .9rem;
+  border: 1px solid color-mix(in oklab, var(--balsa-role-destructive) 45%, transparent);
+  border-radius: .8rem;
+  background: var(--balsa-role-surface);
+  color: var(--balsa-role-foreground);
+  font-size: .85rem;
+}
+
+.board-pop-enter-active, .board-pop-leave-active, .board-fade-enter-active, .board-fade-leave-active {
+  transition: opacity 140ms ease, transform 160ms cubic-bezier(.2, .8, .2, 1);
+}
+.board-pop-enter-from, .board-pop-leave-to { opacity: 0; transform: translateY(-.35rem); }
+.board-fade-enter-from, .board-fade-leave-to { opacity: 0; }
+
+/* Dot grid follows the camera; spacing comes from the scene zoom. */
 .knote-whiteboard.with-dots .excalidraw__canvas-wrapper::after {
   content: "";
   position: absolute;
@@ -354,62 +552,63 @@ onBeforeUnmount(() => {
   background-image: radial-gradient(circle at 50% 50%, var(--balsa-role-foreground) 1px, transparent 1.2px);
   background-size: var(--dot-gap, 24px) var(--dot-gap, 24px);
   background-position: var(--dot-origin, 0 0);
-  opacity: .14;
+  opacity: .13;
 }
-.knote-canvas--whiteboard > p[role="alert"] {
-  position: absolute;
-  bottom: 4rem;
-  inset-inline: 15%;
-  background: var(--balsa-role-surface);
-  z-index: 2;
-  padding: .75rem;
-}
+
+/* Excalidraw: match KNote surfaces and keep only what the dock does not cover. */
 .knote-whiteboard .excalidraw {
-  --island-bg-color: var(--balsa-role-surface);
+  --island-bg-color: var(--board-island-bg);
   --color-surface-low: var(--balsa-role-background);
+  --color-surface-mid: var(--balsa-role-surface);
   --color-on-surface: var(--balsa-role-foreground);
-  --color-border-outline: var(--balsa-role-border);
+  --color-border-outline: var(--board-island-border);
+  --default-border-color: var(--board-island-border);
   --ui-font: inherit;
-  --button-hover-bg: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent);
-  --color-surface-primary-container: color-mix(in oklab, var(--balsa-role-foreground) 18%, var(--balsa-role-surface));
+  --button-hover-bg: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent);
+  --color-surface-primary-container: color-mix(in oklab, var(--balsa-role-foreground) 16%, var(--balsa-role-surface));
+  --shadow-island: var(--board-island-shadow);
+  --border-radius-lg: .95rem;
+  --editor-container-padding: var(--board-gap);
 }
-/* Keep the engine's lock and advanced menu, replacing only the duplicate tools. */
-.knote-whiteboard .excalidraw .App-toolbar :is(.Shape, .App-toolbar__divider),
-.knote-whiteboard .excalidraw .HintViewer { display: none; }
-.knote-whiteboard .excalidraw .App-toolbar {
+.knote-whiteboard .excalidraw :is(.App-menu_top .shapes-section, .layer-ui__wrapper__top-right, .HintViewer, .help-icon, .mobile-misc-tools-container, .App-toolbar--mobile) {
+  display: none !important;
+}
+.knote-whiteboard .excalidraw .App-menu_top .main-menu-trigger,
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons),
+.knote-whiteboard .excalidraw .App-menu__left {
+  border: 1px solid var(--board-island-border) !important;
+  border-radius: .95rem;
+  background: var(--board-island-bg);
+  box-shadow: var(--board-island-shadow);
+  backdrop-filter: blur(14px) saturate(1.4);
+}
+.knote-whiteboard .excalidraw .App-menu_top .main-menu-trigger { width: 2.6rem; height: 2.6rem; }
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) { overflow: hidden; padding: .15rem; }
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button {
   background: transparent;
-  box-shadow: none;
+  border-radius: .6rem;
+  font-variant-numeric: tabular-nums;
 }
-.knote-whiteboard .excalidraw .App-menu_top .shapes-section {
-  position: absolute;
-  left: 2.6rem;
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button:enabled:hover {
+  background: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent);
 }
-.knote-whiteboard .excalidraw .App-top-bar .App-toolbar-container { justify-content: flex-start; }
-.knote-whiteboard .excalidraw .layer-ui__wrapper__top-right { grid-column: 3; }
-@media (max-width: 680px) and (min-height: 621px) {
-  .drawing-tools { padding: .5rem .2rem; gap: .1rem; }
-  .knote-whiteboard .excalidraw .mobile-misc-tools-container .ToolIcon.Shape { display: none; }
-  .drawing-tools button:nth-child(n)::before { top: -.55rem; }
+.knote-whiteboard .excalidraw .App-bottom-bar .Island {
+  border: 1px solid var(--board-island-border);
+  border-radius: .95rem;
+  box-shadow: var(--board-island-shadow);
 }
-@media (max-height: 620px) {
-  .knote-main > .knote-canvas.knote-canvas--whiteboard { flex-direction: column; }
-  .drawing-tools {
-    flex-direction: row;
-    padding: .25rem .4rem;
-    border-right: 0;
-    border-bottom: 1px solid var(--balsa-role-border);
-    justify-content: safe center;
-  }
-  .drawing-tools button:nth-child(n) { margin: 0; }
-  .drawing-tools button:nth-child(n)::before { display: none; }
+/* The style panel opens below the menu only when requested from the style bar. */
+@container board (min-width: 760px) {
+  .knote-whiteboard:not(.show-styles) .excalidraw .selected-shape-actions { display: none; }
 }
+
+/* Focus mode hides the workspace navigation, leaving only the board. */
 .knote-shell:has(.board-actions.is-focused) :is(.knote-sidebar, .knote-edge-trigger, .knote-sidebar-show, .knote-mobile-nav) {
   display: none !important;
 }
 .knote-shell[data-sidebar] .knote-main:has(.board-actions.is-focused) { margin-left: 0; }
-.board-actions, .board-ink { display: flex; align-items: center; }
+.board-actions { display: flex; align-items: center; }
 .knote-topbar:has(.board-actions) { gap: .35rem; }
-.board-actions { gap: .65rem; }
 .board-actions [data-balsa="button"] {
   width: 2rem;
   height: 2rem;
@@ -418,102 +617,31 @@ onBeforeUnmount(() => {
   box-shadow: none;
   color: var(--balsa-role-foreground);
 }
-.board-actions [data-balsa="button"] svg { width: 1.1rem; height: 1.1rem; }
-.board-actions [data-balsa="button"]:is(:hover, [aria-pressed="true"]):not(:has(.ink-sample)) {
+.board-actions [data-balsa="button"]:is(:hover, [aria-pressed="true"]) {
   background: color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent);
 }
-.board-ink {
-  padding-inline-end: .6rem;
-  border-right: 1px solid var(--balsa-role-border);
-  gap: .1rem;
+
+@container board (max-width: 900px) {
+  .board-dock-group:nth-of-type(4), .board-divider:has(+ .board-dock-group:nth-of-type(4)) { display: none; }
 }
-.board-ink [data-balsa="button"]:has(.ink-sample) { width: 1.75rem; }
-.board-ink .ink-sample {
-  display: grid;
-  place-items: center;
-  width: 1.1rem;
-  height: 1.1rem;
-  border-radius: 50%;
-  background: var(--ink);
-  color: white;
-}
-.board-ink .ink-sample svg { width: .75rem; height: .75rem; }
-.board-ink button:first-child .ink-sample { background: var(--balsa-role-foreground); color: var(--balsa-role-background); }
-.board-ink button:is(:hover, [aria-pressed="true"]) .ink-sample {
-  outline: 1.5px solid var(--ink);
-  outline-offset: 2px;
-}
-.board-ink button:first-child .ink-sample { outline-color: var(--balsa-role-foreground); }
-.board-ink .stroke-width:not(.stroke-width + .stroke-width) { margin-left: .55rem; }
-.stroke-width span { width: 1.05rem; background: currentColor; border-radius: 1rem; }
-.drawing-tools button { transition: background-color 120ms, color 120ms; }
-.drawing-tools button:active svg { transform: scale(.91); }
-.drawing-tools button:focus-visible { outline: 2px solid var(--balsa-role-foreground); outline-offset: 1px; }
-.knote-whiteboard .excalidraw .App-menu__left {
-  border: 1px solid var(--balsa-role-border);
-  box-shadow: none;
-  border-radius: .75rem;
-}
-.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) {
-  background: var(--balsa-role-surface);
-  border-radius: .7rem;
-  overflow: hidden;
-}
-.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button {
-  background: transparent;
-  font-variant-numeric: tabular-nums;
-}
-.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button:enabled:hover {
-  background: color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent);
-}
-@container board (min-width: 760px) {
-  .knote-whiteboard:not(.show-styles) .excalidraw .selected-shape-actions {
-    visibility: hidden;
-    pointer-events: none;
-  }
-}
-@container board (max-width: 759px) {
-  .board-ink { display: none; }
+/* Phones: the dock moves to the thumb zone above Excalidraw's action bar. */
+@container board (max-width: 680px) {
+  .board-stage { --board-gap: .5rem; }
+  .board-dock { top: auto; bottom: 4.1rem; }
+  .board-style { display: none; }
+  .board-view { top: var(--board-gap); bottom: auto; }
+  .board-stage [data-balsa="button"] { width: 2.1rem; height: 2.1rem; }
+  .board-dock-group:nth-of-type(4), .board-divider:has(+ .board-dock-group:nth-of-type(4)) { display: none; }
+  .board-dock [aria-keyshortcuts="H"], .board-dock [aria-keyshortcuts="D"], .board-dock [aria-keyshortcuts="L"] { display: none; }
+  .board-empty { inset-block-start: 42%; }
+  .board-empty ul, .board-empty small { display: none; }
 }
 @container board (max-width: 480px) {
   .knote-whiteboard-title { gap: 0; }
   .board-actions:not(.is-focused) { display: none; }
   .knote-whiteboard-title input.knote-title-field { font-size: .88rem !important; }
 }
-.board-start-hint {
-  position: absolute;
-  z-index: 1;
-  inset: auto 0 2rem 3.4rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: .85rem;
-  color: var(--balsa-role-secondary);
-  font-size: .79rem;
-  pointer-events: none;
-  user-select: none;
-  margin: 0;
-}
-.board-start-hint span + span {
-  border-inline-start: 1px solid var(--balsa-role-border);
-  padding-inline-start: .85rem;
-}
-.board-start-hint kbd {
-  font: inherit;
-  font-weight: 600;
-  color: var(--balsa-role-foreground);
-  padding: .08rem .32rem;
-  border-radius: .3rem;
-  border: 1px solid var(--balsa-role-border);
-  background: var(--balsa-role-surface);
-}
-@container board (max-width: 970px) {
-  .board-start-hint { bottom: 5rem; }
-}
-@media (pointer: coarse), (max-height: 480px) {
-  .board-start-hint { display: none; }
-}
-@container board (max-width: 520px) {
-  .board-start-hint { display: none; }
+@media (pointer: coarse) {
+  .board-empty ul, .board-empty small { display: none; }
 }
 </style>

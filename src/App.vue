@@ -321,7 +321,7 @@ const breadcrumbItems = computed(() => {
 });
 const pageMenuItems = computed<readonly MenuItem[]>(() => [
   { id: 'favorite', label: activePage.value?.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star, disabled: !activePage.value },
-  { id: 'share-page', label: 'Compartir o publicar documento', icon: Link2, disabled: !activePage.value || activePage.value.type === 'whiteboard' },
+  { id: 'share-page', label: activePage.value?.type === 'whiteboard' ? 'Compartir o publicar pizarra' : 'Compartir o publicar documento', icon: Link2, disabled: !activePage.value },
   { id: 'copy-local-link', label: 'Copiar enlace local', icon: Link2, disabled: !activePage.value },
   ...(saveState.value === 'pending' || saveState.value === 'error'
     ? [{ id: 'retry-save', label: 'Reintentar guardado', icon: CircleAlert }] : []),
@@ -1346,7 +1346,7 @@ onBeforeUnmount(() => {
             <span v-if="activePage?.type === 'doc'" class="knote-document-save-status" :data-state="saveState" role="status">{{ cloudSaveLabel }}</span>
             <Badge v-else-if="cloudWorkspace.active.value" variant="outline" :color="saveState === 'error' || saveState === 'conflict' ? 'warning' : 'info'" size="sm" class="knote-cloud-save-status" :aria-label="cloudSaveLabel">{{ cloudSaveLabel }}</Badge>
             <Button v-if="cloudWorkspace.conflicts.value.length" variant="soft" color="destructive" size="sm" :disabled="cloudWorkspace.isResolving.value" @click="conflictDialogOpen = true">Revisar conflicto</Button>
-            <Button v-if="activePage && activePage.type !== 'whiteboard'" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" aria-label="Compartir documento" title="Controla si este documento sigue privado o se publica con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
+            <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" :aria-label="activePage.type === 'whiteboard' ? 'Compartir pizarra' : 'Compartir documento'" :title="activePage.type === 'whiteboard' ? 'Publica la pizarra con un enlace de solo lectura o descárgala como imagen.' : 'Controla si este documento sigue privado o se publica con un enlace.'" class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
             <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
           </template>
           <DropdownMenu v-if="activePage" id="page-actions" label="Más acciones de página" align="end" variant="surface" :items="pageMenuItems" @select="onPageMenu">

@@ -36,6 +36,13 @@ function decryptShareToken(envelope: string): string | null {
   } catch { return null; }
 }
 
+/** Page types that can be published as a read-only link. */
+export const SHAREABLE_PAGE_TYPES = new Set(['doc', 'whiteboard']);
+
+export function isShareablePage(page: Record<string, unknown> | undefined | null): boolean {
+  return Boolean(page) && typeof page?.type === 'string' && SHAREABLE_PAGE_TYPES.has(page.type);
+}
+
 function assetIdIsValid(value: unknown): value is string {
   return typeof value === 'string' && /^[\da-f-]{20,64}$/i.test(value);
 }
@@ -79,7 +86,7 @@ export async function publishPage(request: Request, pageId: string): Promise<Res
     const db = await getDatabase();
     const document = await db.collection<{ owner: string; pageId: string; page: Record<string, unknown> }>('pages').findOne({ owner: profile.subject, pageId });
     if (!document) return cloudError('La página ya no existe en la nube.', 404);
-    if (document.page.type !== 'doc') return cloudError('Solo se pueden publicar documentos.', 400);
+    if (!isShareablePage(document.page)) return cloudError('Solo se pueden publicar documentos y pizarras.', 400);
     const shares = db.collection<ShareDocument>('shares');
     const existing = await shares.findOne({ owner: profile.subject, pageId, revokedAt: { $exists: false } });
     let token = existing ? decryptShareToken(existing.encryptedToken) : null;
@@ -93,7 +100,7 @@ export async function publishPage(request: Request, pageId: string): Promise<Res
     return cloudResponse({ published: true, url: `${new URL(request.url).origin}/p/${token}` });
   } catch (error) {
     console.error('[KNote cloud] Publish failed', { errorType: error instanceof Error ? error.name : 'UnknownError' });
-    return cloudError('No se pudo publicar el documento.', 503);
+    return cloudError('No se pudo publicar la página.', 503);
   }
 }
 
@@ -122,8 +129,11 @@ export async function getPublicPage(_request: Request, token: string): Promise<R
     const share = await db.collection<ShareDocument>('shares').findOne({ tokenHash: tokenHash(token), revokedAt: { $exists: false } });
     if (!share) return cloudError('Documento no disponible.', 404);
     const document = await db.collection<{ owner: string; pageId: string; page: Record<string, unknown> }>('pages').findOne({ owner: share.owner, pageId: share.pageId });
-    if (!document || document.page.type !== 'doc') return cloudError('Documento no disponible.', 404);
-    return new Response(jsonBody({ title: document.page.title, content: document.page.content, banner: document.page.banner ?? null }), { headers: jsonHeaders() });
+    if (!document || !isShareablePage(document.page)) return cloudError('Documento no disponible.', 404);
+    return new Response(jsonBody({
+      type: document.page.type, title: document.page.title, content: document.page.content,
+      banner: document.page.type === 'doc' ? document.page.banner ?? null : null,
+    }), { headers: jsonHeaders() });
   } catch (error) {
     console.error('[KNote cloud] Public page read failed', { errorType: error instanceof Error ? error.name : 'UnknownError' });
     return cloudError('No se pudo cargar el documento publicado.', 503);

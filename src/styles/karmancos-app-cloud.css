@@ -65,6 +65,30 @@
   letter-spacing: -.08em;
 }
 .knote-public-readonly { color: var(--balsa-role-secondary); font-size: .88rem; }
+.knote-public-page--board {
+  display: flex;
+  height: 100svh;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0 1rem 1rem;
+  overflow: hidden;
+}
+.knote-public-page--board .knote-public-topbar { width: 100%; min-height: 3.75rem; gap: 1rem; }
+.knote-public-board-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: .95rem;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 520px) {
+  .knote-public-page--board { padding: 0 .5rem .5rem; }
+  .knote-public-board-title { text-align: start; }
+  .knote-public-page--board .knote-public-brand strong { display: none; }
+}
 .knote-public-document {
   width: min(100%, 58rem);
   margin: clamp(3rem, 8vh, 7rem) auto 0;
