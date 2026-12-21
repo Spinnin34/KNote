@@ -60,7 +60,7 @@ import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
 import type { ImportedPdf } from '@/lib/pdf-import';
 import type { PreparedWorkspaceTransfer } from '@/lib/workspace-transfer';
 import type { BoardStatus, DatabaseViewState, PageEntry, PageType, SidebarMode, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
-import { DATABASE_VIEWS_STORAGE_KEY, defaultPreferences, PAGE_STORAGE_KEY, PREFERENCES_STORAGE_KEY, TASK_STORAGE_KEY, priorityOptions, statusOptions } from '@/domain/workspace/constants';
+import { DATABASE_VIEWS_STORAGE_KEY, defaultPreferences, PAGE_STORAGE_KEY, PAGE_TYPE_LABELS, PREFERENCES_STORAGE_KEY, TASK_STORAGE_KEY, priorityOptions, statusOptions } from '@/domain/workspace/constants';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 import { entryTags, normalizeDatabaseViewStates, normalizePages, normalizePreferences, normalizeTodayTasks, readPages, readPreferences, readTodayTasks, readDatabaseViewStates } from '@/domain/workspace/normalizers';
 import { useWorkspacePersistence } from '@/composables/useWorkspacePersistence';
@@ -237,7 +237,7 @@ const projectCompletion = computed(() => {
   return entries.length ? Math.round(entries.filter((entry) => entry.status === 'Hecho').length / entries.length * 100) : 0;
 });
 function pageTypeLabel(type: PageType): string {
-  return { folder: 'Carpeta', doc: 'Documento', whiteboard: 'Pizarra', code: 'Código', board: 'Tablero', database: 'Tabla', calendar: 'Calendario', tasks: 'Lista de tareas' }[type];
+  return PAGE_TYPE_LABELS[type];
 }
 function pageTypeIcon(type: PageType): LucideIcon {
   return { folder: Folder, doc: FileText, whiteboard: Presentation, code: Code2, board: LayoutDashboard, database: Table2, calendar: CalendarDays, tasks: ListTodo }[type];
@@ -321,7 +321,7 @@ const breadcrumbItems = computed(() => {
 });
 const pageMenuItems = computed<readonly MenuItem[]>(() => [
   { id: 'favorite', label: activePage.value?.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star, disabled: !activePage.value },
-  { id: 'share-page', label: activePage.value?.type === 'whiteboard' ? 'Compartir o publicar pizarra' : 'Compartir o publicar documento', icon: Link2, disabled: !activePage.value },
+  { id: 'share-page', label: 'Compartir o publicar página', icon: Link2, disabled: !activePage.value },
   { id: 'copy-local-link', label: 'Copiar enlace local', icon: Link2, disabled: !activePage.value },
   ...(saveState.value === 'pending' || saveState.value === 'error'
     ? [{ id: 'retry-save', label: 'Reintentar guardado', icon: CircleAlert }] : []),
@@ -1365,9 +1365,9 @@ onBeforeUnmount(() => {
             <span v-if="activePage?.type === 'doc'" class="knote-document-save-status" :data-state="saveState" role="status">{{ cloudSaveLabel }}</span>
             <Badge v-else-if="cloudWorkspace.active.value" variant="outline" :color="saveState === 'error' || saveState === 'conflict' ? 'warning' : 'info'" size="sm" class="knote-cloud-save-status" :aria-label="cloudSaveLabel">{{ cloudSaveLabel }}</Badge>
             <Button v-if="cloudWorkspace.conflicts.value.length" variant="soft" color="destructive" size="sm" :disabled="cloudWorkspace.isResolving.value" @click="conflictDialogOpen = true">Revisar conflicto</Button>
-            <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" :aria-label="activePage.type === 'whiteboard' ? 'Compartir pizarra' : 'Compartir documento'" :title="activePage.type === 'whiteboard' ? 'Publica la pizarra con un enlace de solo lectura o descárgala como imagen.' : 'Controla si este documento sigue privado o se publica con un enlace.'" class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
-            <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
           </template>
+          <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" aria-label="Compartir página" title="Controla si esta página sigue privada o se publica con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
+          <Button v-if="activePage && activePage.type !== 'code'" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
           <DropdownMenu v-if="activePage" id="page-actions" label="Más acciones de página" align="end" variant="surface" :items="pageMenuItems" @select="onPageMenu">
             <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>
           </DropdownMenu>

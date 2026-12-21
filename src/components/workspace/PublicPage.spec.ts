@@ -12,7 +12,7 @@ it('lets readers retry a temporary failure and renders the document when the ser
   const page = mount(PublicPage);
   try {
     await flushPromises();
-    expect(page.get('[role="alert"]').text()).toContain('No se pudo cargar el documento');
+    expect(page.get('[role="alert"]').text()).toContain('No se pudo cargar la página');
 
     await page.get('button').trigger('click');
     await flushPromises();
@@ -29,8 +29,27 @@ it('shows the unavailable-link state for a missing document', async () => {
   const page = mount(PublicPage);
   try {
     await flushPromises();
-    expect(page.get('[role="alert"] h1').text()).toBe('Documento no disponible');
+    expect(page.get('[role="alert"] h1').text()).toBe('Página no disponible');
     expect(page.get('button').text()).toBe('Abrir KNote');
+  } finally {
+    page.unmount();
+  }
+});
+
+it('opens the read-only content of a published task', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    type: 'database', title: 'Proyecto', content: '', banner: null,
+    fields: [{ id: 'field-cost', name: 'Coste', type: 'number' }],
+    entries: [{ id: 'one', title: 'Diseño', status: 'En curso', content: 'Primer boceto', fields: { 'field-cost': '20' }, subtasks: [{ id: 'two', title: 'Colores' }] }],
+  })));
+  const page = mount(PublicPage, { attachTo: document.body });
+  try {
+    await flushPromises();
+    expect(page.get('table').text()).toContain('Coste');
+    expect(page.get('table').text()).toContain('Colores');
+    await page.get('.knote-public-entry-link').trigger('click');
+    await flushPromises();
+    expect(document.body.textContent).toContain('Primer boceto');
   } finally {
     page.unmount();
   }

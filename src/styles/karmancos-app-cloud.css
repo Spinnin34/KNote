@@ -138,6 +138,30 @@
 .knote-public-content .knote-sized-table :is(th, td) { min-width: 0; overflow-wrap: anywhere; }
 .knote-public-content input[type="checkbox"] { margin-right: .45rem; accent-color: var(--balsa-role-accent); }
 .knote-public-document > footer { margin-top: 4rem; color: var(--balsa-role-secondary); font-size: .85rem; }
+.knote-public-document--wide { width: min(100%, 76rem); }
+.knote-public-content + :is(.knote-folder-list, .knote-public-entries) { margin-top: 2.4rem; }
+.knote-public-document .knote-folder-list > li > a { padding-inline: 0; }
+.knote-public-private-child { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.knote-public-private-child small { margin-left: .4rem; color: var(--balsa-role-secondary); }
+.knote-public-entries .knote-board-column,
+.knote-public-entries .knote-board-cards { min-height: 8rem; }
+.knote-public-entries .knote-board-card { cursor: pointer; }
+.knote-public-entry-link[data-balsa="button"] { min-width: 0; height: auto; justify-content: flex-start; padding: .3rem .4rem; background: transparent; box-shadow: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.knote-public-entry-link[data-balsa="button"]:hover { text-decoration: underline; text-underline-offset: .2em; }
+.knote-public-database table { min-width: 46rem; }
+.knote-public-database :is(th, td) { padding: .5rem .75rem; text-align: left; }
+.knote-public-progress { margin: 0 0 .8rem; color: var(--balsa-role-secondary); }
+.knote-public-tasks { margin: 0; padding: 0; list-style: none; }
+.knote-public-tasks > li { display: flex; align-items: center; gap: .5rem; padding: .4rem 0; border-top: 1px solid var(--balsa-role-border); }
+.knote-public-tasks > li:first-child { border-top: 0; }
+.knote-public-tasks > li > .knote-public-entry-link { flex: 1; }
+.knote-public-tasks > li[data-done="true"] { color: var(--balsa-role-secondary); }
+.knote-public-tasks > li[data-done="true"] .knote-public-entry-link { color: inherit; text-decoration: line-through; }
+.knote-public-properties { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .4rem 1.2rem; margin: .8rem 0 1.4rem; font-size: .9rem; }
+.knote-public-properties dt { color: var(--balsa-role-secondary); }
+.knote-public-properties dd { margin: 0; overflow-wrap: anywhere; }
+.knote-public-subtasks { margin-top: 1.6rem; }
+.knote-public-subtasks h3 { margin: 0 0 .4rem; font-size: 1rem; }
 .knote-public-message { display: flex; min-height: 65vh; flex-direction: column; align-items: center; justify-content: center; gap: .85rem; color: var(--balsa-role-secondary); text-align: center; }
 .knote-public-message h1 { margin: 0; color: var(--balsa-role-foreground); font-size: clamp(1.8rem, 4vw, 2.7rem); }
 .knote-public-message p { max-width: 36rem; margin: 0 0 .5rem; line-height: 1.6; }

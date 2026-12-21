@@ -1,3 +1,4 @@
+import { entryDateLabel, entryDescription } from '@/domain/workspace/entry-text';
 import { computed, nextTick, type ComputedRef, type Ref } from 'vue';
 import { LayoutDashboard, Table2 } from '@lucide/vue';
 import type { CalendarModelValue } from '@/components/ui/Calendar.vue';
@@ -261,21 +262,6 @@ function handleDatabaseProperty(selection: MenuSelection): void {
 function entrySubtasks(entry: PageEntry): PageSubtask[] {
   return entry.subtasks ?? [];
 }
-function entryDescription(entry: Pick<PageEntry, 'content'>): string {
-  return (entry.content || '')
-    .replace(/^knote-rich-v1:/, '')
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/(?:p|div|li|h[1-6])\s*>/gi, ' ')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;|&#160;/gi, ' ')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/gi, '&')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
 const detailSubtaskProgress = computed(() => {
   const subtasks = detailEntry.value ? entrySubtasks(detailEntry.value) : [];
   return { done: subtasks.filter((subtask) => subtask.done).length, total: subtasks.length };
@@ -486,11 +472,6 @@ function dropBoardEntry(status: BoardStatus, event: DragEvent, target?: PageEntr
 function handleBoardDragEnd(): void {
   draggedEntryId.value = null;
   dropTargetEntryId.value = null;
-}
-function entryDateLabel(entry: PageEntry): string {
-  if (!entry.due) return 'Sin fecha';
-  if (/^\d{4}-\d{2}-\d{2}$/.test(entry.due)) return new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short' }).format(new Date(entry.due + 'T12:00:00'));
-  return entry.due;
 }
 function entryCalendarDate(entry: PageEntry): Date | null {
   if (!entry.due) return null;

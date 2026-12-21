@@ -1,7 +1,10 @@
-import type { BoardStatus, CanvasWidth, DatabaseProperty, GlassStrength, ReadingDensity, TaskPriority, WorkspacePreferences } from '@/domain/workspace/types';
+import type { BoardStatus, CanvasWidth, DatabaseProperty, GlassStrength, PageType, ReadingDensity, TaskPriority, WorkspacePreferences } from '@/domain/workspace/types';
 
 export const BOARD_STATUSES: readonly BoardStatus[] = ['Por hacer', 'En curso', 'Hecho'];
 export const TASK_PRIORITIES: readonly TaskPriority[] = ['Baja', 'Media', 'Alta', 'Urgente'];
+export const PAGE_TYPE_LABELS: Record<PageType, string> = {
+  folder: 'Carpeta', doc: 'Documento', whiteboard: 'Pizarra', code: 'Código', board: 'Tablero', database: 'Tabla', calendar: 'Calendario', tasks: 'Lista de tareas',
+};
 export const PAGE_STORAGE_KEY = 'knote.workspace.v1';
 export const TASK_STORAGE_KEY = 'knote.today.v1';
 export const PREFERENCES_STORAGE_KEY = 'knote.preferences.v1';

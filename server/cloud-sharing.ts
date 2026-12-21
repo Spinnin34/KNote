@@ -7,6 +7,7 @@ type ShareDocument = {
   owner: string; pageId: string; tokenHash: string; encryptedToken: string;
   createdAt: number; updatedAt: number; revokedAt?: number;
 };
+type PageDocument = { owner: string; pageId: string; page: Record<string, unknown> };
 type AssetDocument = { owner: string; assetId: string; pathname: string; contentType: string; size: number; createdAt: number };
 
 function tokenHash(token: string): string {
@@ -34,13 +35,6 @@ function decryptShareToken(envelope: string): string | null {
     decipher.setAuthTag(payload.subarray(12, 28));
     return Buffer.concat([decipher.update(payload.subarray(28)), decipher.final()]).toString('utf8');
   } catch { return null; }
-}
-
-/** Page types that can be published as a read-only link. */
-export const SHAREABLE_PAGE_TYPES = new Set(['doc', 'whiteboard']);
-
-export function isShareablePage(page: Record<string, unknown> | undefined | null): boolean {
-  return Boolean(page) && typeof page?.type === 'string' && SHAREABLE_PAGE_TYPES.has(page.type);
 }
 
 function assetIdIsValid(value: unknown): value is string {
@@ -84,9 +78,8 @@ export async function publishPage(request: Request, pageId: string): Promise<Res
   if (isResponse(profile)) return profile;
   try {
     const db = await getDatabase();
-    const document = await db.collection<{ owner: string; pageId: string; page: Record<string, unknown> }>('pages').findOne({ owner: profile.subject, pageId });
+    const document = await db.collection<PageDocument>('pages').findOne({ owner: profile.subject, pageId });
     if (!document) return cloudError('La página ya no existe en la nube.', 404);
-    if (!isShareablePage(document.page)) return cloudError('Solo se pueden publicar documentos y pizarras.', 400);
     const shares = db.collection<ShareDocument>('shares');
     const existing = await shares.findOne({ owner: profile.subject, pageId, revokedAt: { $exists: false } });
     let token = existing ? decryptShareToken(existing.encryptedToken) : null;
@@ -118,25 +111,51 @@ export async function unpublishPage(request: Request, pageId: string): Promise<R
     return cloudResponse({ published: false });
   } catch (error) {
     console.error('[KNote cloud] Unpublish failed', { errorType: error instanceof Error ? error.name : 'UnknownError' });
-    return cloudError('No se pudo poner el documento en privado.', 503);
+    return cloudError('No se pudo poner la página en privado.', 503);
   }
 }
 
+const entryPageTypes = new Set(['board', 'database', 'calendar', 'tasks']);
+
+/** Publishing a folder lists its pages; only those published on their own can be opened. */
+async function publicChildren(db: Awaited<ReturnType<typeof getDatabase>>, share: ShareDocument) {
+  const children = await db.collection<PageDocument>('pages').find({ owner: share.owner, 'page.parentId': share.pageId }, {
+    projection: { pageId: 1, 'page.title': 1, 'page.type': 1, 'page.sortOrder': 1, 'page.createdAt': 1 },
+  }).toArray();
+  if (!children.length) return [];
+  const shares = await db.collection<ShareDocument>('shares')
+    .find({ owner: share.owner, pageId: { $in: children.map((child) => child.pageId) }, revokedAt: { $exists: false } }).toArray();
+  const tokens = new Map(shares.map((child) => [child.pageId, decryptShareToken(child.encryptedToken)]));
+  const order = ({ page }: PageDocument) => Number(page.sortOrder ?? page.createdAt) || 0;
+  return children.sort((left, right) => order(left) - order(right)).map(({ pageId, page }) => {
+    const token = tokens.get(pageId);
+    return { title: page.title, type: page.type, url: token ? `/p/${token}` : null };
+  });
+}
+
+function referencesAsset(value: unknown, assetId: string): boolean {
+  if (!isRecord(value)) return false;
+  if (typeof value.content === 'string' && value.content.includes(`data-asset-id="${assetId}"`)) return true;
+  return [value.entries, value.subtasks].some((items) => Array.isArray(items) && items.some((item) => referencesAsset(item, assetId)));
+}
+
 export async function getPublicPage(_request: Request, token: string): Promise<Response> {
-  if (!/^[\da-zA-Z_-]{40,64}$/.test(token)) return cloudError('Documento no disponible.', 404);
+  if (!/^[\da-zA-Z_-]{40,64}$/.test(token)) return cloudError('Página no disponible.', 404);
   try {
     const db = await getDatabase();
     const share = await db.collection<ShareDocument>('shares').findOne({ tokenHash: tokenHash(token), revokedAt: { $exists: false } });
-    if (!share) return cloudError('Documento no disponible.', 404);
-    const document = await db.collection<{ owner: string; pageId: string; page: Record<string, unknown> }>('pages').findOne({ owner: share.owner, pageId: share.pageId });
-    if (!document || !isShareablePage(document.page)) return cloudError('Documento no disponible.', 404);
+    if (!share) return cloudError('Página no disponible.', 404);
+    const document = await db.collection<PageDocument>('pages').findOne({ owner: share.owner, pageId: share.pageId });
+    if (!document) return cloudError('Página no disponible.', 404);
+    const { type, title, content, banner, entries, fields } = document.page;
     return new Response(jsonBody({
-      type: document.page.type, title: document.page.title, content: document.page.content,
-      banner: document.page.type === 'doc' ? document.page.banner ?? null : null,
+      type, title, content, banner: type === 'whiteboard' || type === 'code' ? null : banner ?? null,
+      ...(entryPageTypes.has(String(type)) ? { entries: entries ?? [], fields: fields ?? [] } : {}),
+      ...(type === 'folder' ? { children: await publicChildren(db, share) } : {}),
     }), { headers: jsonHeaders() });
   } catch (error) {
     console.error('[KNote cloud] Public page read failed', { errorType: error instanceof Error ? error.name : 'UnknownError' });
-    return cloudError('No se pudo cargar el documento publicado.', 503);
+    return cloudError('No se pudo cargar la página publicada.', 503);
   }
 }
 
@@ -183,12 +202,10 @@ export async function getPublicAsset(_request: Request, token: string, assetId: 
     if (!share) return cloudError('Imagen no disponible.', 404);
     const [asset, page] = await Promise.all([
       db.collection<AssetDocument>('assets').findOne({ owner: share.owner, assetId }),
-      db.collection<{ owner: string; pageId: string; page: Record<string, unknown> }>('pages').findOne({ owner: share.owner, pageId: share.pageId }),
+      db.collection<PageDocument>('pages').findOne({ owner: share.owner, pageId: share.pageId }),
     ]);
-    if (!asset || !page || page.page.type !== 'doc') return cloudError('Imagen no disponible.', 404);
-    const referenced = page.page.banner === `knote-asset:${assetId}`
-      || typeof page.page.content === 'string' && page.page.content.includes(`data-asset-id="${assetId}"`);
-    if (!referenced) return cloudError('Imagen no disponible.', 404);
+    if (!asset || !page) return cloudError('Imagen no disponible.', 404);
+    if (page.page.banner !== `knote-asset:${assetId}` && !referencesAsset(page.page, assetId)) return cloudError('Imagen no disponible.', 404);
     return streamPrivateAsset(_request, asset, { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow, noarchive' });
   } catch (error) {
     console.error('[KNote cloud] Public asset read failed', { errorType: error instanceof Error ? error.name : 'UnknownError' });

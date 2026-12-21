@@ -2,80 +2,29 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ArrowLeft, RotateCw } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
-import { refreshDocumentOutline } from '@/components/block-editor/outline';
+import Badge from '@/components/ui/Badge.vue';
+import Link from '@/components/ui/Link.vue';
+import { PAGE_TYPE_LABELS } from '@/domain/workspace/constants';
+import { normalizePages } from '@/domain/workspace/normalizers';
+import type { PageType, WorkspacePage } from '@/domain/workspace/types';
+import { renderPublicContent } from '@/lib/public-content';
 import { setStartupSplash } from '@/lib/startup-splash';
-import { initialHtml, tableCellHtml, tableDataFromBlock } from '@/components/block-editor/content';
+import PublicEntries from './PublicEntries.vue';
 
-interface PublicDocument { type?: 'doc' | 'whiteboard'; title: string; content: string; banner: string | null }
 const PublicWhiteboard = defineAsyncComponent(() => import('./PublicWhiteboard.vue'));
+const PublicCode = defineAsyncComponent(() => import('./PublicCode.vue'));
+
+interface PublicChild { title: string; type: PageType; url: string | null }
 const token = window.location.pathname.split('/').filter(Boolean)[1] ?? '';
-const documentData = ref<PublicDocument | null>(null);
+const page = ref<WorkspacePage | null>(null);
+const children = ref<PublicChild[]>([]);
 const html = ref('');
 const loading = ref(true);
 const failure = ref<'missing' | 'unavailable' | null>(null);
-const isWhiteboard = computed(() => documentData.value?.type === 'whiteboard');
-const pageTitle = computed(() => documentData.value?.title?.trim() || (isWhiteboard.value ? 'Pizarra' : 'Documento'));
+const isWhiteboard = computed(() => page.value?.type === 'whiteboard');
+const pageTitle = computed(() => page.value?.title.trim() || 'Sin título');
 let originalTitle = '';
 let pendingRequest: AbortController | undefined;
-
-function renderSafeContent(content: string): string {
-  const template = document.createElement('template');
-  template.innerHTML = initialHtml(content);
-  template.content.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((checkbox) => { checkbox.disabled = true; });
-  template.content.querySelectorAll<HTMLImageElement>('img').forEach((image) => {
-    image.loading = 'lazy';
-    image.referrerPolicy = 'no-referrer';
-  });
-  template.content.querySelectorAll<HTMLImageElement>('img[data-asset-id]').forEach((image) => {
-    const assetId = image.dataset.assetId;
-    if (!assetId || !/^[\da-f-]{20,64}$/i.test(assetId)) { image.remove(); return; }
-    image.src = `/api/public/${encodeURIComponent(token)}/assets/${encodeURIComponent(assetId)}`;
-    image.removeAttribute('data-asset-id');
-  });
-  template.content.querySelectorAll<HTMLElement>('.knote-table-block').forEach((block) => {
-    const data = tableDataFromBlock(block);
-    const table = document.createElement('table');
-    if (data.caption) table.createCaption().textContent = data.caption;
-    else table.setAttribute('aria-label', 'Tabla');
-    if (data.columnWidths) {
-      table.className = 'knote-sized-table';
-      const columns = document.createElement('colgroup');
-      const total = data.columnWidths.reduce((sum, width) => sum + width, 0);
-      data.columnWidths.forEach((width) => {
-        const column = document.createElement('col');
-        column.style.width = `${width / total * 100}%`;
-        columns.append(column);
-      });
-      table.append(columns);
-    }
-    if (!data.headerless) {
-      const headRow = table.createTHead().insertRow();
-      data.headers.forEach((value, index) => {
-        const cell = document.createElement('th');
-        cell.scope = 'col';
-        cell.innerHTML = tableCellHtml(value, data.headerHtml?.[index]);
-        headRow.append(cell);
-      });
-    }
-    const tbody = table.createTBody();
-    data.rows.forEach((row, index) => {
-      const tr = tbody.insertRow();
-      row.forEach((value, column) => {
-        tr.insertCell().innerHTML = tableCellHtml(value, data.rowHtml?.[index]?.[column]);
-      });
-    });
-    const scroller = document.createElement('div');
-    scroller.className = 'knote-public-table-scroll';
-    if (data.widthPercent) {
-      scroller.style.setProperty('--knote-table-width', `${data.widthPercent}%`);
-      scroller.style.setProperty('--knote-table-offset', `${data.offsetPercent ?? 0}%`);
-    }
-    scroller.append(table);
-    block.replaceWith(scroller);
-  });
-  refreshDocumentOutline(template.content, 'public');
-  return template.innerHTML;
-}
 
 async function load(): Promise<void> {
   if (pendingRequest) return;
@@ -92,11 +41,14 @@ async function load(): Promise<void> {
       failure.value = response.status === 404 ? 'missing' : 'unavailable';
       return;
     }
-    const data = await response.json() as PublicDocument;
+    const data = await response.json() as Record<string, unknown> & { children?: PublicChild[] };
     if (request.signal.aborted) return;
-    documentData.value = data;
-    html.value = data.type === 'whiteboard' ? '' : renderSafeContent(data.content || '');
-    document.title = `${data.title || (data.type === 'whiteboard' ? 'Pizarra' : 'Documento')} · KNote`;
+    const [published] = normalizePages([data]);
+    if (!published) throw new Error('Invalid page');
+    children.value = data.children ?? [];
+    html.value = published.content && !['code', 'whiteboard'].includes(published.type) ? renderPublicContent(published.content, token) : '';
+    page.value = published;
+    document.title = `${pageTitle.value} · KNote`;
   } catch {
     if (!request.signal.aborted) failure.value = 'unavailable';
   } finally {
@@ -131,20 +83,30 @@ onBeforeUnmount(() => {
       <span class="knote-public-readonly">Solo lectura</span>
     </header>
 
-    <div v-if="loading" class="knote-public-message" role="status">Cargando…</div>
+    <div v-if="loading" class="knote-public-message" role="status">Cargando página…</div>
     <section v-else-if="failure" class="knote-public-message knote-public-message--error" role="alert">
-      <h1>{{ failure === 'missing' ? 'Documento no disponible' : 'No se pudo cargar el documento' }}</h1>
+      <h1>{{ failure === 'missing' ? 'Página no disponible' : 'No se pudo cargar la página' }}</h1>
       <p>{{ failure === 'missing'
-        ? 'El enlace puede ser incorrecto o el documento puede haber vuelto a ser privado.'
+        ? 'El enlace puede ser incorrecto o la página puede haber vuelto a ser privada.'
         : 'La conexión con KNote falló. Puedes volver a intentar abrir este enlace.' }}</p>
       <Button v-if="failure === 'unavailable'" variant="solid" color="primary" size="sm" :prefix-icon="RotateCw" @click="load">Reintentar</Button>
       <Button v-else variant="soft" color="neutral" size="sm" :prefix-icon="ArrowLeft" @click="openWorkspace">Abrir KNote</Button>
     </section>
-    <PublicWhiteboard v-else-if="documentData && isWhiteboard" :content="documentData.content" :title="pageTitle" @invalid="failure = 'unavailable'" />
-    <article v-else-if="documentData" class="knote-public-document">
-      <img v-if="documentData.banner?.startsWith('knote-asset:')" class="knote-public-banner" :src="`/api/public/${encodeURIComponent(token)}/assets/${encodeURIComponent(documentData.banner.slice('knote-asset:'.length))}`" alt="" />
+    <PublicWhiteboard v-else-if="page && isWhiteboard" :content="page.content" :title="pageTitle" @invalid="failure = 'unavailable'" />
+    <article v-else-if="page" class="knote-public-document" :class="{ 'knote-public-document--wide': page.type === 'board' || page.type === 'database' }">
+      <img v-if="page.banner?.startsWith('knote-asset:')" class="knote-public-banner" :src="`/api/public/${encodeURIComponent(token)}/assets/${encodeURIComponent(page.banner.slice('knote-asset:'.length))}`" alt="" />
       <h1>{{ pageTitle }}</h1>
-      <div class="knote-public-content" v-html="html" />
+      <PublicCode v-if="page.type === 'code'" :code="page.content" />
+      <div v-if="html" class="knote-public-content" v-html="html" />
+      <ul v-if="page.type === 'folder'" class="knote-folder-list" aria-label="Páginas de la carpeta">
+        <li v-for="(child, index) in children" :key="index">
+          <Link v-if="child.url" :href="child.url" variant="text" size="md">{{ child.title || 'Sin título' }}</Link>
+          <span v-else class="knote-public-private-child">{{ child.title || 'Sin título' }} <small>Privada</small></span>
+          <Badge variant="outline" color="secondary" size="sm">{{ PAGE_TYPE_LABELS[child.type] }}</Badge>
+        </li>
+        <li v-if="!children.length" class="knote-empty-row">Esta carpeta está vacía.</li>
+      </ul>
+      <PublicEntries v-else-if="['board', 'database', 'calendar', 'tasks'].includes(page.type)" :page="page" :token="token" />
       <footer>Publicado con KNote</footer>
     </article>
   </main>
