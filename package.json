@@ -55,6 +55,7 @@
     "@lezer/highlight": "^1.2.5",
     "@lucide/vue": "^1.52.0",
     "@modelcontextprotocol/sdk": "1",
+    "@phosphor-icons/vue": "^2.2.1",
     "@tauri-apps/api": "^2.12.1",
     "codemirror": "^6.0.2",
     "jose": "^6.3.1",

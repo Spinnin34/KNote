@@ -1328,7 +1328,13 @@ onBeforeUnmount(() => {
         <div class="knote-topbar-left">
           <Button class="knote-mobile-nav" variant="glass" color="neutral" size="sm" :prefix-icon="Menu" aria-label="Abrir navegación" @click="mobileSidebarOpen = true" />
           <Button v-if="!sidebarDocked" class="knote-sidebar-show" variant="soft" color="neutral" size="sm" :prefix-icon="PanelLeftOpen" aria-label="Mostrar barra lateral" title="Mostrar barra lateral (Ctrl + \\)" @click="setSidebarMode('fixed')" />
-          <Breadcrumb :items="breadcrumbItems" separator="slash" size="sm" aria-label="Ubicación actual" @navigate="goBreadcrumb" />
+          <div v-if="activePage?.type === 'whiteboard'" class="knote-whiteboard-title">
+            <div class="knote-page-glyph knote-page-glyph-controls">
+              <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="pageAppearance(pages, activePage).iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
+            </div>
+            <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Título de la página" placeholder="Nueva pizarra" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
+          </div>
+          <Breadcrumb v-else :items="breadcrumbItems" separator="slash" size="sm" aria-label="Ubicación actual" @navigate="goBreadcrumb" />
         </div>
         <div class="knote-topbar-actions">
           <Button v-if="!activePage" class="knote-home-search" variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar en tu espacio" title="Buscar (Ctrl + K)" @click="commandOpen = true">
@@ -1348,7 +1354,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main :key="selectedId" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code' || activePage?.type === 'whiteboard' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
+      <main :key="selectedId" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
         <HomeDashboard
           v-if="!activePage"
           v-model:quick-capture="quickCapture"
@@ -1406,16 +1412,16 @@ onBeforeUnmount(() => {
           <BlockEditor :key="activePage.id + '-folder-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Añade una nota sobre esta carpeta…" class="knote-folder-description" @update:model-value="touchPage(activePage)" />
         </template>
 
-        <template v-else-if="activePage.type === 'code' || activePage.type === 'whiteboard'">
+        <WhiteboardWorkspace v-else-if="activePage.type === 'whiteboard'" :page="activePage" @change="updateWhiteboard" />
+        <template v-else-if="activePage.type === 'code'">
           <header class="knote-page-heading knote-document-heading knote-code-page-heading">
             <div class="knote-page-glyph knote-page-glyph-controls">
               <PageIconPicker :id="'page-icon-' + activePage.id" :label="'Personalizar icono de ' + activePage.title" :icon="pageIcon(activePage)" :icon-id="activePage.icon" :options="pageIconOptions" :color="pageAppearance(pages, activePage).iconColor" @update:icon-id="setPageIcon" @update:color="setPageIconColor" />
             </div>
-            <Badge v-if="activePage.type === 'code'" variant="outline" color="secondary" size="sm">PYTHON</Badge>
-            <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Título de la página" :placeholder="activePage.type === 'code' ? 'Python' : 'Nueva pizarra'" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
+            <Badge variant="outline" color="secondary" size="sm">PYTHON</Badge>
+            <Input :id="'title-' + activePage.id" v-model="activePage.title" label="Título de la página" placeholder="Python" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
           </header>
-          <WhiteboardWorkspace v-if="activePage.type === 'whiteboard'" :page="activePage" @change="updateWhiteboard" />
-          <CodeWorkspace v-else :key="activePage.id + '-python-editor'" :code="activePage.content" :page-id="activePage.id" :page-title="activePage.title" @update-code="updatePythonCode" />
+          <CodeWorkspace :key="activePage.id + '-python-editor'" :code="activePage.content" :page-id="activePage.id" :page-title="activePage.title" @update-code="updatePythonCode" />
         </template>
 
         <template v-else>
