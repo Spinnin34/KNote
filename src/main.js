@@ -7,12 +7,17 @@ import { karmancosTheme } from '@/themes/karmancos';
 import { createDesignThemeStore } from '@/theme/theme-store';
 import { bootstrapDesktopVault, isDesktopRuntime } from '@/lib/desktop-vault';
 
-await bootstrapDesktopVault();
+// /carga keeps the startup screen from index.html looping, without opening the app.
+if (window.location.pathname.replace(/\/$/, '') === '/carga') {
+  document.title = 'Pantalla de carga · KNote';
+} else {
+  await bootstrapDesktopVault();
 
-const designThemeStore = createDesignThemeStore({
-  themes: [karmancosTheme],
-  ...(isDesktopRuntime() ? { storage: null } : {}),
-});
-designThemeStore.selectTheme(karmancosTheme.id);
+  const designThemeStore = createDesignThemeStore({
+    themes: [karmancosTheme],
+    ...(isDesktopRuntime() ? { storage: null } : {}),
+  });
+  designThemeStore.selectTheme(karmancosTheme.id);
 
-createApp(App).mount('#app');
+  createApp(App).mount('#app');
+}

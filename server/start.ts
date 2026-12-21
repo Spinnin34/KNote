@@ -24,7 +24,7 @@ async function respond(request: Request) {
   }
   const absolute = resolve(root, '.' + decoded);
   const shared = /^\/p\/[^/]+$/.test(path);
-  const spa = path === '/' || shared;
+  const spa = path === '/' || /^\/carga\/?$/.test(path) || shared;
   if (!spa && !absolute.startsWith(root + sep)) return new Response(null, { status: 404 });
   const asset = spa ? index : file(absolute);
   if (!await asset.exists()) return new Response(null, { status: 404 });
