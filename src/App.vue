@@ -54,6 +54,7 @@ import { canMovePage, compareByPageOrder, descendantPageIds, effectiveParentId, 
 import { walkTasks } from '@/domain/workspace/task-tree';
 import { pageAppearance } from '@/domain/workspace/page-appearance';
 import { deleteBlockImage, saveBlockImage } from '@/lib/block-images';
+import { setStartupSplash } from '@/lib/startup-splash';
 import { getDesktopVaultError, isDesktopRuntime } from '@/lib/desktop-vault';
 import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
 import type { ImportedPdf } from '@/lib/pdf-import';
@@ -430,6 +431,9 @@ function applyCloudSnapshot(snapshot: CloudSnapshot): void {
 const cloudWorkspace = useCloudWorkspace({ pages, todayTasks, preferences, databaseViewStates, applySnapshot: applyCloudSnapshot, notify });
 const appReady = cloudWorkspace.ready;
 const cloudImportPreview = cloudWorkspace.importPreview;
+if (!isPublicRoute) {
+  watch(() => !appReady.value && !cloudImportPreview.value, setStartupSplash, { immediate: true, flush: 'post' });
+}
 const cloudConflict = computed(() => cloudWorkspace.conflicts.value[0] ?? null);
 async function chooseCloudImport(choice: 'merge' | 'cloud'): Promise<void> {
   await cloudWorkspace.chooseImport(choice);
@@ -1111,12 +1115,11 @@ onBeforeUnmount(() => {
       @choose="chooseCloudImport"
       @update:model-value="(open) => { if (!open) closeCloudImport(); }"
     />
-    <div v-if="!appReady" class="knote-app-startup" role="status" aria-live="polite">
-      <span class="knote-public-mark" aria-hidden="true">K</span>
-      <strong>{{ cloudImportPreview ? 'Revisa tus espacios para continuar' : 'Abriendo tu espacio seguro…' }}</strong>
+    <div v-if="!appReady && cloudImportPreview" class="knote-app-startup" role="status" aria-live="polite">
+      <strong>Revisa tus espacios para continuar</strong>
       <span>Los cambios locales se conservan.</span>
     </div>
-    <div v-else class="knote-shell" :data-density="preferences.density" :data-sidebar="sidebarMode" :data-sidebar-hidden="sidebarHidden || undefined" :style="appPreferencesStyle">
+    <div v-if="appReady" class="knote-shell" :data-density="preferences.density" :data-sidebar="sidebarMode" :data-sidebar-hidden="sidebarHidden || undefined" :style="appPreferencesStyle">
     <button
       v-if="sidebarMode !== 'fixed'"
       class="knote-edge-trigger"

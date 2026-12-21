@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ArrowLeft, RotateCw } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import { refreshDocumentOutline } from '@/components/block-editor/outline';
+import { setStartupSplash } from '@/lib/startup-splash';
 import { initialHtml, tableCellHtml, tableDataFromBlock } from '@/components/block-editor/content';
 
 interface PublicDocument { title: string; content: string; banner: string | null }
@@ -99,6 +100,7 @@ async function load(): Promise<void> {
   } finally {
     pendingRequest = undefined;
     loading.value = false;
+    setStartupSplash(false);
   }
 }
 
