@@ -1,0 +1,150 @@
+{
+  "$replace": {
+    "toolBar": {
+      "diamond": "Rombo"
+    }
+  },
+  "labels": {
+    "changeStroke": "Cambiar color del trazo",
+    "changeBackground": "Cambiar color de fondo",
+    "arrowhead_crowfoot_many": "Pata de gallo (muchos)",
+    "arrowhead_crowfoot_one": "Pata de gallo (uno)",
+    "arrowhead_crowfoot_one_or_many": "Pata de gallo (uno o muchos)",
+    "more_options": "Más opciones",
+    "arrowtypes": "Tipo de flecha",
+    "arrowtype_sharp": "Flecha recta",
+    "arrowtype_round": "Flecha curva",
+    "arrowtype_elbowed": "Flecha en ángulo",
+    "clearCanvas": "Limpiar lienzo",
+    "toggleGrid": "Mostrar u ocultar cuadrícula",
+    "loadScene": "Cargar escena desde archivo",
+    "showFonts": "Mostrar selector de fuentes",
+    "theme": "Tema",
+    "link": {
+      "hint": "Escribe o pega tu enlace aquí",
+      "goToElement": "Ir al elemento enlazado"
+    },
+    "lineEditor": {
+      "editArrow": "Editar flecha"
+    },
+    "zoomToFitViewport": "Ajustar a la ventana",
+    "zoomToFitSelection": "Ajustar a la selección",
+    "zoomToFit": "Ajustar a todos los elementos",
+    "autoResize": "Ajustar el tamaño del texto automáticamente",
+    "imageCropping": "Recortar imagen",
+    "unCroppedDimension": "Tamaño sin recortar",
+    "copyElementLink": "Copiar enlace al objeto",
+    "linkToElement": "Enlazar a un objeto",
+    "wrapSelectionInFrame": "Envolver la selección en un marco"
+  },
+  "elementLink": {
+    "title": "Enlazar a un objeto",
+    "desc": "Haz clic en una forma del lienzo o pega un enlace.",
+    "notFound": "No se encontró el objeto enlazado en el lienzo."
+  },
+  "search": {
+    "title": "Buscar en el lienzo",
+    "noMatch": "No hay coincidencias…",
+    "singleResult": "resultado",
+    "multipleResults": "resultados",
+    "placeholder": "Buscar texto en el lienzo…"
+  },
+  "buttons": {
+    "copyLink": "Copiar enlace",
+    "systemMode": "Modo del sistema",
+    "embed": "Activar o desactivar incrustación"
+  },
+  "errors": {
+    "imageToolNotSupported": "Las imágenes están desactivadas."
+  },
+  "toolBar": {
+    "frame": "Marco"
+  },
+  "element": {
+    "rectangle": "Rectángulo",
+    "diamond": "Rombo",
+    "ellipse": "Elipse",
+    "arrow": "Flecha",
+    "line": "Línea",
+    "freedraw": "Dibujo libre",
+    "text": "Texto",
+    "image": "Imagen",
+    "group": "Grupo",
+    "frame": "Marco",
+    "magicframe": "Boceto a código",
+    "embeddable": "Contenido web",
+    "selection": "Selección",
+    "iframe": "IFrame"
+  },
+  "hints": {
+    "dismissSearch": "Pulsa Escape para cerrar la búsqueda",
+    "arrowTool": "Haz clic para añadir varios puntos o arrastra para una sola línea. Pulsa {{arrowShortcut}} de nuevo para cambiar el tipo de flecha.",
+    "createFlowchart": "Mantén CtrlOrCmd y una flecha del teclado para crear un diagrama de flujo"
+  },
+  "shareDialog": {
+    "or": "O"
+  },
+  "helpDialog": {
+    "createFlowchart": "Crear un diagrama de flujo a partir de un elemento",
+    "navigateFlowchart": "Navegar por un diagrama de flujo",
+    "cropStart": "Recortar imagen",
+    "cropFinish": "Terminar el recorte"
+  },
+  "imageExportDialog": {
+    "tooltip": {
+      "embedScene": "Los datos de la escena se guardan en el PNG o SVG exportado para poder recuperarla después.\nAumenta el tamaño del archivo."
+    }
+  },
+  "stats": {
+    "shapes": "Formas",
+    "fullTitle": "Propiedades del lienzo y las formas",
+    "generalStats": "General",
+    "elementProperties": "Propiedades de la forma"
+  },
+  "toast": {
+    "copyToClipboardAsSvg": "Se copió {{exportSelection}} al portapapeles como SVG\n({{exportColorScheme}})",
+    "elementLinkCopied": "Enlace copiado al portapapeles"
+  },
+  "colorPicker": {
+    "shades": "Tonos",
+    "noShades": "No hay tonos disponibles para este color"
+  },
+  "overwriteConfirm": {
+    "action": {
+      "exportToImage": {
+        "description": "Exporta la escena como imagen para poder importarla más tarde."
+      }
+    },
+    "modal": {
+      "loadFromFile": {
+        "description": "Cargar un archivo <bold>sustituirá el contenido actual</bold>.<br></br>Puedes guardar antes una copia con una de estas opciones."
+      }
+    }
+  },
+  "quickSearch": {
+    "placeholder": "Búsqueda rápida"
+  },
+  "fontList": {
+    "badge": {
+      "old": "antigua"
+    },
+    "sceneFonts": "En esta escena",
+    "availableFonts": "Fuentes disponibles",
+    "empty": "No se encontraron fuentes"
+  },
+  "commandPalette": {
+    "title": "Paleta de comandos",
+    "shortcuts": {
+      "select": "Elegir",
+      "confirm": "Confirmar",
+      "close": "Cerrar"
+    },
+    "recents": "Usados recientemente",
+    "search": {
+      "placeholder": "Busca menús y comandos",
+      "noMatch": "No hay comandos que coincidan…"
+    },
+    "itemNotAvailable": "El comando no está disponible…",
+    "shortcutHint": "Abre la paleta de comandos con {{shortcut}}"
+  }
+}

@@ -4,6 +4,7 @@ import { viteStaticCopy } from 'vite-plugin-static-copy';
 import vue from '@vitejs/plugin-vue';
 import { fileURLToPath } from 'node:url';
 import { crossOriginIsolationHeaders } from './server/cross-origin-isolation.ts';
+import { excalidrawSpanish } from './server/excalidraw-locale.ts';
 
 const localAuthVariables = [
   'KARMANCOSID_ISSUER',
@@ -104,9 +105,11 @@ export default defineConfig(({ mode }) => {
     if (process.env[name] === undefined && env[name] !== undefined) process.env[name] = env[name];
   }
 
+  const spanish = () => excalidrawSpanish(fileURLToPath(new URL('./src/domain/whiteboard/excalidraw-es.json', import.meta.url)));
   return {
     plugins: [
       vue(), tailwindcss(), crossOriginIsolation(), localKarmancosAuth(),
+      spanish(),
       viteStaticCopy({ targets: [{ src: 'node_modules/@excalidraw/excalidraw/dist/prod/fonts', dest: 'whiteboard', rename: { stripBase: 5 } }] }),
       viteStaticCopy({ targets: ['cmaps', 'standard_fonts', 'wasm', 'iccs'].map((name) => ({
         src: `node_modules/pdfjs-dist/${name}`, dest: 'pdf-resources', rename: { stripBase: 2 },
@@ -115,6 +118,8 @@ export default defineConfig(({ mode }) => {
     server: {
       strictPort: true,
     },
+    // Pre-bundled dependencies skip regular plugins in development.
+    optimizeDeps: { rolldownOptions: { plugins: [spanish()] } },
     build: {
       rolldownOptions: {
         onwarn(warning, warn) {
