@@ -7,6 +7,7 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
+    "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "verbatimModuleSyntax": true,
     "types": ["vite/client", "node"],
@@ -15,5 +16,5 @@
       "@/*": ["src/*"]
     }
   },
-  "include": ["src/**/*.ts", "src/**/*.vue", "api/**/*.ts", "server/**/*.ts"]
+  "include": ["vite.config.ts", "vitest.config.ts", "src/**/*.ts", "src/**/*.vue", "api/**/*.ts", "server/**/*.ts"]
 }

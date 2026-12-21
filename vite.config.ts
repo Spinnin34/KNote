@@ -1,4 +1,5 @@
-import { defineConfig, loadEnv } from 'vite';
+import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite';
+import type { IncomingMessage, ServerResponse } from 'node:http';
 import tailwindcss from '@tailwindcss/vite';
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 import vue from '@vitejs/plugin-vue';
@@ -17,7 +18,7 @@ const localAuthVariables = [
   'KNOTE_ASSET_DIR',
 ];
 
-function setCrossOriginIsolation(request, response, next) {
+function setCrossOriginIsolation(request: IncomingMessage, response: ServerResponse, next: Connect.NextFunction): void {
   // Like the production server: only HTML documents pick their embedder policy by browser.
   const document = request.headers['sec-fetch-dest'] === 'document' || (request.headers.accept ?? '').includes('text/html');
   for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers['user-agent'], { document }))) {
@@ -26,7 +27,7 @@ function setCrossOriginIsolation(request, response, next) {
   next();
 }
 
-function crossOriginIsolation() {
+function crossOriginIsolation(): Plugin {
   return {
     name: 'knote-cross-origin-isolation',
     configureServer(server) { server.middlewares.use(setCrossOriginIsolation); },
@@ -34,7 +35,7 @@ function crossOriginIsolation() {
   };
 }
 
-function localKarmancosAuth() {
+function localKarmancosAuth(): Plugin {
   return {
     name: 'knote-karmancos-auth-local',
     configureServer(server) {
@@ -65,20 +66,20 @@ function localKarmancosAuth() {
             if (typeof headerValue === 'string') headers.set(headerName, headerValue);
           }
 
-          let body;
+          let body: Buffer | undefined;
           if (method !== 'GET' && method !== 'HEAD') {
-            const chunks = [];
+            const chunks: Buffer[] = [];
             for await (const chunk of request) chunks.push(Buffer.from(chunk));
             body = Buffer.concat(chunks);
           }
 
-          const init = { method, headers };
+          const init: RequestInit & { duplex?: 'half' } = { method, headers };
           if (body?.length) {
-            init.body = body;
+            init.body = new Uint8Array(body);
             init.duplex = 'half';
           }
           const webRequest = new Request(requestUrl, init);
-          const authResponse = authRoute
+          const authResponse: Response = authRoute
             ? await (await server.ssrLoadModule('/server/karmancos-auth.ts')).handleAuthRequest(webRequest, requestUrl.pathname)
             : await (await server.ssrLoadModule('/server/cloud-router.ts')).handleCloudRequest(webRequest, requestUrl.pathname);
           response.statusCode = authResponse.status;
@@ -87,7 +88,7 @@ function localKarmancosAuth() {
           });
           const cookies = authResponse.headers.getSetCookie?.() ?? [];
           if (cookies.length) response.setHeader('Set-Cookie', cookies);
-          else if (authResponse.headers.has('set-cookie')) response.setHeader('Set-Cookie', authResponse.headers.get('set-cookie'));
+          else if (authResponse.headers.has('set-cookie')) response.setHeader('Set-Cookie', authResponse.headers.get('set-cookie') ?? '');
           response.end(Buffer.from(await authResponse.arrayBuffer()));
         } catch {
           response.statusCode = 500;
