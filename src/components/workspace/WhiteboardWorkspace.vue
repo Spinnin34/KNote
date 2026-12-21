@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { CaptureUpdateAction, Excalidraw, MainMenu, FONT_FAMILY, newElementWith, hashElementsVersion, getNonDeletedElements } from '@excalidraw/excalidraw';
@@ -33,6 +33,21 @@ const api = shallowRef<ExcalidrawImperativeAPI>();
 const active = ref<string>('selection');
 const locked = ref(false);
 const popupOpen = ref(false);
+const dock = ref<HTMLElement>();
+const indicator = ref<{ x: number; y: number; w: number; h: number } | null>(null);
+const indicatorReady = ref(false);
+let dockObserver: ResizeObserver | undefined;
+
+// A single highlight glides between tools instead of each button flipping on its own.
+function placeIndicator() {
+  const button = dock.value?.querySelector<HTMLElement>(`[data-tool="${active.value}"]`);
+  indicator.value = button && button.offsetWidth
+    ? { x: button.offsetLeft, y: button.offsetTop, w: button.offsetWidth, h: button.offsetHeight }
+    : null;
+  // The first placement jumps into position; only later changes glide.
+  if (indicator.value && !indicatorReady.value) requestAnimationFrame(() => { indicatorReady.value = true; });
+}
+watch(active, () => nextTick(placeIndicator));
 const dots = ref(true);
 const focused = ref(false);
 const inspector = ref(false);
@@ -213,6 +228,10 @@ onMounted(() => {
     return;
   }
   window.addEventListener('keydown', exitFocus);
+  if (dock.value) {
+    dockObserver = new ResizeObserver(placeIndicator);
+    dockObserver.observe(dock.value);
+  }
   observeViewport(host.value);
   root = createRoot(host.value);
   render();
@@ -223,6 +242,7 @@ onBeforeUnmount(() => {
   if (fitFrame !== undefined) cancelAnimationFrame(fitFrame);
   window.removeEventListener('keydown', exitFocus);
   viewportObserver?.disconnect();
+  dockObserver?.disconnect();
   observer?.disconnect();
   root?.unmount();
 });
@@ -240,15 +260,17 @@ onBeforeUnmount(() => {
   </Teleport>
 
   <div class="board-stage" :class="{ 'has-popup': popupOpen }">
-    <nav class="board-dock" aria-label="Herramientas de dibujo">
+    <nav ref="dock" class="board-dock" :class="{ 'is-ready': indicatorReady }" aria-label="Herramientas de dibujo">
+      <span class="board-dock-indicator" aria-hidden="true" :class="{ 'is-hidden': !indicator }"
+        :style="indicator ? { transform: `translate(${indicator.x}px, ${indicator.y}px)`, width: indicator.w + 'px', height: indicator.h + 'px' } : undefined" />
       <template v-for="(group, index) in toolGroups" :key="index">
         <span v-if="index" class="board-divider" aria-hidden="true" />
         <div class="board-dock-group" role="group">
           <Button
             v-for="[type, label, icon, key] in group" :key="type"
             :aria-label="label" :aria-keyshortcuts="key" :title="label + ' · ' + key"
-            :aria-pressed="active === type" :disabled="!api"
-            :variant="active === type ? 'solid' : 'soft'" :color="active === type ? 'primary' : 'neutral'" size="sm"
+            :aria-pressed="active === type" :disabled="!api" :data-tool="type"
+            variant="soft" color="neutral" size="sm"
             @click="selectTool(type)"
           >
             <component :is="icon" :weight="boldIcons.has(type) ? 'bold' : 'fill'" aria-hidden="true" />
@@ -435,8 +457,8 @@ onBeforeUnmount(() => {
 }
 .board-stage button svg { width: 1.15rem !important; height: 1.15rem !important; flex: none; }
 .board-stage button:not(:disabled):active { transform: scale(.94); }
-.board-stage button:focus-visible { outline: 2px solid var(--balsa-role-accent); outline-offset: 1px; }
-.board-lock[aria-pressed="true"] { color: var(--balsa-role-accent) !important; }
+.board-stage button:focus-visible { outline: 2px solid color-mix(in oklab, var(--balsa-role-foreground) 55%, transparent); outline-offset: 1px; }
+.board-lock[aria-pressed="true"] { color: var(--balsa-role-foreground) !important; }
 
 .board-style {
   top: calc(var(--board-gap) + 3.4rem);
@@ -554,10 +576,6 @@ onBeforeUnmount(() => {
   font-size: .85rem;
 }
 
-.board-pop-enter-active, .board-pop-leave-active, .board-fade-enter-active, .board-fade-leave-active {
-  transition: opacity 140ms ease, transform 160ms cubic-bezier(.2, .8, .2, 1);
-}
-.board-pop-enter-from, .board-pop-leave-to { opacity: 0; transform: translateY(-.35rem); }
 .board-fade-enter-from, .board-fade-leave-to { opacity: 0; }
 
 /* Dot grid follows the camera; spacing comes from the scene zoom. */
@@ -627,11 +645,15 @@ onBeforeUnmount(() => {
   --popup-text-color: var(--balsa-role-foreground);
   --popup-text-inverted-color: var(--balsa-role-background);
   --text-primary-color: var(--balsa-role-foreground);
-  --color-primary: var(--balsa-role-accent);
-  --color-primary-darker: color-mix(in oklab, var(--balsa-role-accent) 85%, black);
-  --color-primary-darkest: color-mix(in oklab, var(--balsa-role-accent) 70%, black);
-  --color-primary-light: color-mix(in oklab, var(--balsa-role-accent) 22%, transparent);
-  --color-primary-hover: color-mix(in oklab, var(--balsa-role-accent) 85%, black);
+  --color-primary: var(--balsa-role-foreground);
+  --color-primary-darker: color-mix(in oklab, var(--balsa-role-foreground) 85%, var(--balsa-role-background));
+  --color-primary-darkest: color-mix(in oklab, var(--balsa-role-foreground) 70%, var(--balsa-role-background));
+  --color-primary-light: color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent);
+  --color-primary-hover: color-mix(in oklab, var(--balsa-role-foreground) 85%, var(--balsa-role-background));
+  --color-slider-track: var(--balsa-role-foreground);
+  --color-slider-thumb: var(--balsa-role-foreground);
+  --button-bg: color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent);
+  --slider-thumb-size: 14px;
   --button-gray-1: var(--board-hover);
   --button-gray-2: var(--board-pressed);
   --button-gray-3: var(--board-menu-border);
@@ -780,8 +802,8 @@ onBeforeUnmount(() => {
 }
 .knote-whiteboard .excalidraw .App-menu__left .buttonList :is(label, .ToolIcon_type_button):hover { background: var(--board-hover); }
 .knote-whiteboard .excalidraw .App-menu__left .buttonList label:is(.active, :has(input:checked)) {
-  border-color: color-mix(in oklab, var(--balsa-role-accent) 55%, transparent);
-  background: color-mix(in oklab, var(--balsa-role-accent) 18%, transparent);
+  border-color: color-mix(in oklab, var(--balsa-role-foreground) 45%, transparent);
+  background: color-mix(in oklab, var(--balsa-role-foreground) 16%, transparent);
 }
 .knote-whiteboard .excalidraw .App-menu__left .ToolIcon__icon { border-radius: .5rem; background: transparent; }
 .knote-whiteboard .excalidraw .App-menu__left :is(.ToolIcon_type_button, .zIndexButton) {
@@ -795,7 +817,25 @@ onBeforeUnmount(() => {
 .knote-whiteboard .excalidraw :is(.color-picker__button, .color-picker-swatch, .picker-swatch) { border-radius: .45rem; }
 .knote-whiteboard .excalidraw .range-wrapper { padding: .5rem 0 .4rem; }
 .knote-whiteboard .excalidraw .zero-label { display: none; }
-.knote-whiteboard .excalidraw .range-input { accent-color: var(--balsa-role-accent); }
+.knote-whiteboard .excalidraw .range-input {
+  height: 4px;
+  border-radius: 99px;
+  cursor: pointer;
+}
+.knote-whiteboard .excalidraw .range-input::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--balsa-role-foreground) 0%, transparent), 0 1px 3px rgb(0 0 0 / .4);
+  transition: transform 160ms cubic-bezier(.3, 1.4, .5, 1), box-shadow 160ms ease;
+}
+.knote-whiteboard .excalidraw .range-input:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent), 0 1px 3px rgb(0 0 0 / .4);
+}
+.knote-whiteboard .excalidraw .range-input:active::-webkit-slider-thumb {
+  transform: scale(1.3);
+  box-shadow: 0 0 0 6px color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent), 0 1px 3px rgb(0 0 0 / .4);
+}
+.knote-whiteboard .excalidraw .range-input::-moz-range-thumb { transition: transform 160ms cubic-bezier(.3, 1.4, .5, 1); }
+.knote-whiteboard .excalidraw .range-input:active::-moz-range-thumb { transform: scale(1.3); }
 .knote-whiteboard .excalidraw .value-bubble {
   top: -1.45rem;
   right: 0;
@@ -876,5 +916,109 @@ onBeforeUnmount(() => {
 }
 @media (pointer: coarse) {
   .board-empty ul, .board-empty small { display: none; }
+}
+
+/* Selection frame and handles on the canvas: neutral instead of Excalidraw violet.
+   Plain colors because the canvas reads this value directly. The dark theme inverts
+   the canvas with a filter, so a near-black value is drawn as white there. */
+.knote-whiteboard .excalidraw { --color-selection: #27272a; }
+.knote-whiteboard .excalidraw.theme--dark { --color-selection: #0a0a0b; }
+
+/* ---------- Motion ---------- */
+.board-stage {
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-spring: cubic-bezier(.34, 1.36, .5, 1);
+}
+@keyframes board-drop-in { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
+@keyframes board-rise-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
+@keyframes board-fade-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes board-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.96); } }
+@keyframes board-panel-in { from { opacity: 0; transform: translateX(-10px); } }
+@keyframes board-icon-pop { 0% { transform: scale(.78); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+@keyframes board-check-in { from { opacity: 0; transform: scale(.4) rotate(-25deg); } }
+@keyframes board-float { 50% { transform: translateY(-5px); } }
+@keyframes board-fade { from { opacity: 0; } }
+
+/* Floating chrome arrives once, from the edge it is anchored to. */
+.board-dock { animation: board-drop-in 420ms var(--ease-out) both; }
+.board-view { animation: board-rise-in 420ms 90ms var(--ease-out) both; }
+.knote-whiteboard .excalidraw .App-menu_top .main-menu-trigger { animation: board-drop-in 420ms 60ms var(--ease-out) both; }
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) { animation: board-rise-in 420ms 140ms var(--ease-out) both; }
+.knote-whiteboard .excalidraw .excalidraw__canvas-wrapper { animation: board-fade 500ms ease both; }
+
+/* The active tool highlight glides between buttons with a little spring. */
+.board-dock { isolation: isolate; }
+.board-dock-indicator {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  border-radius: .65rem;
+  background: var(--balsa-role-foreground);
+  box-shadow: 0 4px 14px -4px color-mix(in oklab, var(--balsa-role-foreground) 45%, transparent);
+  pointer-events: none;
+  transition: opacity 160ms ease;
+}
+.board-dock.is-ready .board-dock-indicator {
+  transition: transform 340ms var(--ease-spring), width 340ms var(--ease-spring), height 340ms var(--ease-spring), opacity 160ms ease;
+}
+.board-dock-indicator.is-hidden { opacity: 0; }
+.board-dock [data-tool] { z-index: 1; }
+.board-dock button[data-tool][aria-pressed="true"],
+.board-dock button[data-tool][aria-pressed="true"]:not(:disabled):hover {
+  background: transparent !important;
+  color: var(--balsa-role-background) !important;
+}
+.board-dock button[aria-pressed="true"] svg { animation: board-icon-pop 360ms var(--ease-spring); }
+.board-stage button svg { transition: transform 160ms var(--ease-spring); }
+.board-stage button:not(:disabled):not([aria-pressed="true"]):hover svg { transform: translateY(-1px) scale(1.06); }
+.board-lock[aria-pressed="true"] svg { animation: board-icon-pop 360ms var(--ease-spring); }
+
+/* Style bar: swatches respond like physical chips. */
+.board-pop-enter-active { transition: opacity 180ms ease, transform 260ms var(--ease-spring); }
+.board-pop-leave-active { transition: opacity 120ms ease, transform 140ms ease-in; }
+.board-pop-enter-from, .board-pop-leave-to { opacity: 0; transform: translateY(-6px) scale(.97); }
+.ink-sample { transition: outline-color 140ms ease, transform 200ms var(--ease-spring); }
+.board-swatches button:not([aria-pressed="true"]):hover .ink-sample { transform: scale(1.14); }
+.board-swatches button:active .ink-sample { transform: scale(.9); }
+.ink-sample svg { animation: board-check-in 260ms var(--ease-spring); }
+.stroke-width span { transition: width 200ms var(--ease-spring); }
+.stroke-width:hover span { width: 1.25rem; }
+
+/* Empty state: staggered entrance and a slow, calm float on the icon. */
+.board-empty > * { animation: board-fade-up 520ms var(--ease-out) both; }
+.board-empty > :nth-child(2) { animation-delay: 60ms; }
+.board-empty > :nth-child(3) { animation-delay: 110ms; }
+.board-empty > :nth-child(4) { animation-delay: 160ms; }
+.board-empty > :nth-child(5) { animation-delay: 210ms; }
+.board-empty-icon svg { animation: board-float 3.6s ease-in-out infinite; }
+.board-fade-enter-active, .board-fade-leave-active { transition: opacity 220ms ease; }
+
+/* Excalidraw pop-ups open from their anchor instead of appearing abruptly. */
+.knote-whiteboard .excalidraw .context-menu { transform-origin: top left; animation: board-menu-in 170ms var(--ease-out); }
+.knote-whiteboard .excalidraw .dropdown-menu .dropdown-menu-container { transform-origin: top left; animation: board-menu-in 190ms var(--ease-out); }
+.knote-whiteboard .excalidraw :is(.popover, .picker, .color-picker-content) { animation: board-menu-in 170ms var(--ease-out); }
+.knote-whiteboard .excalidraw .App-menu__left .Island { animation: board-panel-in 240ms var(--ease-out); }
+.knote-whiteboard .excalidraw .Modal__background { animation: board-fade 200ms ease; }
+.knote-whiteboard .excalidraw .Modal__content { animation: board-menu-in 240ms var(--ease-spring); }
+.knote-whiteboard .excalidraw :is(.context-menu-item, .dropdown-menu-item) { transition: background-color 110ms ease, color 110ms ease; }
+.knote-whiteboard .excalidraw .App-menu__left :is(label, .ToolIcon_type_button, .zIndexButton) {
+  transition: background-color 140ms ease, border-color 140ms ease, transform 160ms var(--ease-spring);
+}
+.knote-whiteboard .excalidraw .App-menu__left :is(label, .ToolIcon_type_button, .zIndexButton):active { transform: scale(.92); }
+.knote-whiteboard .excalidraw :is(.color-picker__button, .color-picker-swatch, .picker-swatch) { transition: transform 180ms var(--ease-spring), box-shadow 140ms ease; }
+.knote-whiteboard .excalidraw :is(.color-picker__button, .color-picker-swatch, .picker-swatch):hover { transform: scale(1.12); }
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button { transition: background-color 120ms ease, transform 160ms var(--ease-spring); }
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button:enabled:active { transform: scale(.9); }
+
+/* Floating bars step aside smoothly while a menu is open. */
+:is(.board-dock, .board-style, .board-view) { transition: opacity 160ms ease, translate 200ms var(--ease-out); }
+.board-stage.has-popup .board-dock { translate: -50% -6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .board-stage *, .board-stage *::before, .board-stage *::after {
+    animation: none !important;
+    transition-duration: 1ms !important;
+  }
 }
 </style>
