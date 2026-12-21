@@ -654,8 +654,27 @@ function submitNewPage(close?: () => void, pdf?: ImportedPdf): void {
   close?.();
   setActive(page.id);
   persist();
+  focusCreatedPage(page, Boolean(createTitle.value.trim() || pdf));
   if (pdf) notify('PDF importado', pdf.scannedPages ? `Se conservaron como imagen ${pdf.scannedPages} páginas sin texto seleccionable.` : title);
   else notify('Página creada', title + ' ya está en tu espacio.');
+}
+/**
+ * The dialog hands focus back to the button that opened it, so typing straight
+ * after creating a page would press that button again. Move focus into the new
+ * page instead: its body when it already has a name, otherwise its title.
+ */
+function focusCreatedPage(page: WorkspacePage, named: boolean, attempt = 0): void {
+  window.requestAnimationFrame(() => {
+    if (selectedId.value !== page.id || attempt > 60) return;
+    const dialogGone = !document.getElementById('create-page-dialog');
+    const title = document.getElementById('title-' + page.id);
+    const editorReady = page.type !== 'doc' || !named || Boolean(documentEditor.value);
+    if (!dialogGone || !title || !editorReady) { focusCreatedPage(page, named, attempt + 1); return; }
+    if (page.type === 'doc' && named) { documentEditor.value?.focusEnd(); return; }
+    if (!(title instanceof HTMLInputElement || title instanceof HTMLTextAreaElement)) return;
+    title.focus({ preventScroll: true });
+    if (!named) title.select();
+  });
 }
 function captureQuickNote(): void {
   const content = quickCapture.value.trim();
@@ -1355,7 +1374,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main :key="selectedId" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
+      <main :key="selectedId" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard', 'knote-canvas--tasks': activePage?.type === 'tasks', 'knote-canvas--reading': activePage?.type === 'doc' || activePage?.type === 'folder' || activePage?.type === 'tasks', 'knote-canvas--wide': activePage?.type === 'board' || activePage?.type === 'database' || activePage?.type === 'calendar' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
         <HomeDashboard
           v-if="!activePage"
           v-model:quick-capture="quickCapture"

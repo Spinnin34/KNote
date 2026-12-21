@@ -69,7 +69,7 @@
 .knote-table-entry-title small { max-width: 35rem; overflow: hidden; color: var(--balsa-role-secondary); font-size: .68rem; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .knote-table-tags { color: var(--balsa-role-secondary); font-size: .74rem; }
 .knote-database-table tbody tr[role="button"] { cursor: pointer; }
-.knote-database-table tbody tr[role="button"]:focus-visible { outline: 1px solid color-mix(in oklab, var(--balsa-role-accent) 60%, transparent); outline-offset: -1px; }
+.knote-database-table tbody tr[role="button"]:focus-visible { outline: 1px solid var(--knote-focus-border); outline-offset: -1px; }
 .knote-board { grid-template-columns: repeat(3, minmax(14rem, 1fr)); gap: .9rem; width: 100%; margin: .15rem 0 0; }
 .knote-board-column { min-height: 28rem; padding: .6rem; border-color: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); border-radius: .8rem; background: color-mix(in oklab, var(--balsa-role-surface) 24%, transparent); }
 .knote-board-column[data-status="Por hacer"] { background: color-mix(in oklab, var(--balsa-role-secondary) 5%, var(--balsa-role-surface)); }
@@ -315,7 +315,7 @@
 .knote-main--inspector .knote-table-property-select [data-balsa="icon"] { right: .1rem !important; }
 .knote-table-inline-tags[data-balsa-control] { width: 100%; min-width: 0; min-height: 2rem !important; padding-inline: .42rem !important; font-size: .72rem !important; }
 .knote-shell [data-balsa="input"]:has(input.knote-table-inline-tags) > label { position: absolute !important; width: 1px !important; height: 1px !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; }
-.knote-title-field:focus-visible { outline: none !important; box-shadow: none !important; border-color: color-mix(in oklab, var(--balsa-role-accent) 34%, var(--balsa-role-border)) !important; }
+.knote-title-field:focus-visible { outline: none !important; box-shadow: none !important; border-color: transparent !important; }
 .knote-table-entry-open[data-balsa="button"] {
   flex: 1 1 auto; min-width: 0; min-height: 2rem; justify-content: flex-start; gap: .42rem;
   padding: .25rem .1rem !important; border-color: transparent !important; background: transparent !important;

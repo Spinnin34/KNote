@@ -8,4 +8,10 @@
   --balsa-color-primary: #f4f4f5;
   --balsa-color-secondary: #a1a1aa;
   --balsa-color-accent: #cbd5e1;
+  /* Focus uses a calm slate instead of the near-white primary, so a focused
+     field reads as "active" without drawing a bright frame around it. */
+  --balsa-color-focus-ring: #7c8a9c;
+  --balsa-role-focus-ring: #7c8a9c;
+  --knote-focus-halo: color-mix(in oklab, #7c8a9c 22%, transparent);
+  --knote-focus-border: color-mix(in oklab, #7c8a9c 62%, var(--balsa-role-border, #2b2c2e));
 }

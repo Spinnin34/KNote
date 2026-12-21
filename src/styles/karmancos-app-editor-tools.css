@@ -92,7 +92,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
 .knote-block-actions [data-balsa="icon"] { display: block; width: 1rem; height: 1rem; flex: 0 0 1rem; color: currentColor; opacity: 1; visibility: visible; stroke-width: 2.1; }
 .knote-block-actions [data-balsa="button"]:first-child { cursor: pointer; }
 .knote-block-actions [data-balsa="button"]:hover { color: var(--balsa-role-foreground); background: color-mix(in oklab, var(--balsa-role-accent) 12%, var(--balsa-role-surface)) !important; }
-.knote-block-actions [data-balsa="button"]:focus-visible { outline: 1px solid color-mix(in oklab, var(--balsa-role-accent) 58%, transparent); outline-offset: 1px; }
+.knote-block-actions [data-balsa="button"]:focus-visible { outline: 1px solid var(--knote-focus-border); outline-offset: 1px; }
 .knote-block-actions [data-balsa="button"]:active { cursor: grabbing; }
 .knote-block-actions [data-balsa="button"]:last-child { touch-action: none; user-select: none; }
 .knote-block-editor.knote-reordering, .knote-block-editor.knote-reordering * { user-select: none !important; }
@@ -197,7 +197,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
   min-width: 7rem; padding: .58rem .72rem; vertical-align: top; overflow-wrap: anywhere;
 }
 .knote-editable-table [contenteditable="true"] { white-space: pre-wrap; outline-offset: -2px; cursor: text; }
-.knote-editable-table [contenteditable="true"]:focus { outline: 2px solid var(--balsa-role-accent); }
+.knote-editable-table [contenteditable="true"]:focus { outline: none; box-shadow: inset 0 0 0 1px var(--knote-focus-border); background: color-mix(in oklab, var(--balsa-role-foreground) 3%, transparent); }
 .knote-editable-table.knote-sized-table table { table-layout: fixed; }
 .knote-table-block .knote-editable-table.knote-sized-table :is(th, td) { min-width: 0; overflow-wrap: anywhere; }
 
@@ -315,7 +315,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
 .knote-format-button [data-balsa="icon"] { width: .95rem; height: .95rem; stroke-width: 2.1; }
 .knote-format-button:hover { background: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); color: var(--balsa-role-foreground); }
 .knote-format-button:active { transform: scale(.94); }
-.knote-format-button:focus-visible { outline: 2px solid color-mix(in oklab, var(--balsa-role-accent) 70%, transparent); outline-offset: -2px; }
+.knote-format-button:focus-visible { outline: 2px solid color-mix(in oklab, var(--balsa-role-focus-ring) 70%, transparent); outline-offset: -2px; }
 .knote-format-button[aria-pressed="true"] { background: color-mix(in oklab, var(--balsa-role-accent) 16%, transparent); color: var(--balsa-role-accent); }
 .knote-format-button[aria-expanded="true"] { background: color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent); color: var(--balsa-role-foreground); }
 .knote-format-button--wide { padding: 0 .45rem 0 .6rem; gap: .3rem; color: var(--balsa-role-foreground); font-weight: 560; }
@@ -381,7 +381,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
   cursor: pointer; transition: transform 120ms var(--knote-format-ease, ease), border-color 120ms ease, box-shadow 120ms ease;
 }
 .knote-format-swatch:hover { border-color: color-mix(in oklab, var(--balsa-role-foreground) 32%, transparent); transform: translateY(-1px); box-shadow: 0 3px 8px color-mix(in oklab, var(--balsa-role-background) 45%, transparent); }
-.knote-format-swatch:focus-visible { outline: 2px solid var(--balsa-role-accent); outline-offset: 1px; }
+.knote-format-swatch:focus-visible { outline: 2px solid color-mix(in oklab, var(--balsa-role-focus-ring) 70%, transparent); outline-offset: 1px; }
 .knote-format-swatch--background { background: color-mix(in oklab, var(--knote-swatch, transparent) 30%, transparent); }
 .knote-format-link { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; padding: .4rem; }
 .knote-format-link input {
@@ -389,7 +389,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
   border-radius: .5rem; background: var(--balsa-role-background); color: var(--balsa-role-foreground); font-size: .8rem; outline: none;
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
-.knote-format-link input:focus { border-color: color-mix(in oklab, var(--balsa-role-accent) 60%, transparent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--balsa-role-accent) 16%, transparent); }
+.knote-format-link input:focus { border-color: var(--knote-focus-border); box-shadow: 0 0 0 3px var(--knote-focus-halo); }
 .knote-format-link input[aria-invalid="true"] { border-color: var(--balsa-role-destructive); }
 .knote-format-link .knote-link-error { flex-basis: 100%; padding: 0 .2rem; }
 @keyframes knote-format-panel-in-below { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: none; } }

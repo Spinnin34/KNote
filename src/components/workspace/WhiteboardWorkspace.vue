@@ -1127,11 +1127,11 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 @keyframes board-fade { from { opacity: 0; } }
 
 /* Floating chrome arrives once, from the edge it is anchored to. */
-.board-dock { animation: board-drop-in 420ms var(--ease-out) both; }
-.board-view { animation: board-rise-in 420ms 90ms var(--ease-out) both; }
-.knote-whiteboard .excalidraw .App-menu_top .main-menu-trigger { animation: board-drop-in 420ms 60ms var(--ease-out) both; }
-.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) { animation: board-rise-in 420ms 140ms var(--ease-out) both; }
-.knote-whiteboard .excalidraw .excalidraw__canvas-wrapper { animation: board-fade 500ms ease both; }
+.board-dock { animation: board-drop-in 420ms var(--ease-out) backwards; }
+.board-view { animation: board-rise-in 420ms 90ms var(--ease-out) backwards; }
+.knote-whiteboard .excalidraw .App-menu_top .main-menu-trigger { animation: board-drop-in 420ms 60ms var(--ease-out) backwards; }
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) { animation: board-rise-in 420ms 140ms var(--ease-out) backwards; }
+.knote-whiteboard .excalidraw .excalidraw__canvas-wrapper { animation: board-fade 500ms ease backwards; }
 
 /* The active tool highlight glides between buttons with a little spring. */
 .board-dock { isolation: isolate; }
@@ -1173,7 +1173,7 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 .stroke-width:hover span { width: 1.25rem; }
 
 /* Empty state: staggered entrance and a slow, calm float on the icon. */
-.board-empty > * { animation: board-fade-up 520ms var(--ease-out) both; }
+.board-empty > * { animation: board-fade-up 520ms var(--ease-out) backwards; }
 .board-empty > :nth-child(2) { animation-delay: 60ms; }
 .board-empty > :nth-child(3) { animation-delay: 110ms; }
 .board-empty > :nth-child(4) { animation-delay: 160ms; }
