@@ -117,9 +117,24 @@ export default defineConfig(({ mode }) => {
     },
     build: {
       rolldownOptions: {
-        // Cloudflare may still hold workers cached with the old per-browser embedder policy.
-        // A new name per asset generation makes browsers fetch them again with the current header.
-        output: { assetFileNames: 'assets/[name]-[hash]-i2[extname]' },
+        onwarn(warning, warn) {
+          // The whiteboard runs entirely in the browser, without React Server Components.
+          if (warning.code === 'MODULE_LEVEL_DIRECTIVE'
+            && warning.message.includes('"use client"')
+            && /\/node_modules\/(?:@radix-ui|jotai)\//.test(warning.id ?? '')) return;
+          warn(warning);
+        },
+        output: {
+          // Cloudflare may still hold workers cached with the old per-browser embedder policy.
+          // A new name per asset generation makes browsers fetch them again with the current header.
+          assetFileNames: 'assets/[name]-[hash]-i2[extname]',
+          codeSplitting: {
+            groups: [
+              { name: 'codemirror', test: /\/node_modules\/(?:@codemirror|codemirror|@lezer)\// },
+              { name: 'whiteboard-react', test: /\/node_modules\/(?:react|react-dom|scheduler|@radix-ui|jotai|@floating-ui)\// },
+            ],
+          },
+        },
       },
     },
     resolve: {
