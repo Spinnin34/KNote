@@ -1336,6 +1336,7 @@ onBeforeUnmount(() => {
           </div>
           <Breadcrumb v-else :items="breadcrumbItems" separator="slash" size="sm" aria-label="Ubicación actual" @navigate="goBreadcrumb" />
         </div>
+        <div v-if="activePage?.type === 'whiteboard'" id="whiteboard-actions" />
         <div class="knote-topbar-actions">
           <Button v-if="!activePage" class="knote-home-search" variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar en tu espacio" title="Buscar (Ctrl + K)" @click="commandOpen = true">
             Buscar
