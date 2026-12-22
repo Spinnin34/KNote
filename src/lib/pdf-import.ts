@@ -117,13 +117,102 @@ function mergeTiles(boxes: PdfBox[]): PdfBox[] {
   return result;
 }
 
+/** Reads the color of each run from the rendered page and keeps the ones that carry meaning. */
+function withColors(runs: PdfRun[], canvas: HTMLCanvasElement, scale: number): PdfRun[] {
+  const context = canvas.getContext('2d');
+  if (!context) return runs;
+  return runs.map((run) => {
+    if (!/[\p{L}\p{N}]/u.test(run.text)) return run;
+    const x = Math.max(0, Math.floor(run.left * scale)), y = Math.max(0, Math.floor((run.baseline - run.size * 0.7) * scale));
+    const width = Math.min(canvas.width - x, Math.ceil(Math.min(run.right - run.left, run.size * 12) * scale)), height = Math.min(canvas.height - y, Math.ceil(run.size * 0.7 * scale));
+    if (width < 2 || height < 2) return run;
+    const { data } = context.getImageData(x, y, width, height);
+    const dark: number[][] = [];
+    let light = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const brightness = data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11;
+      if (brightness > 215) light++;
+      else dark.push([brightness, data[i], data[i + 1], data[i + 2]]);
+    }
+    // Light text on a dark fill has no equivalent on the page background; the strip above the letters shows the fill.
+    const above = context.getImageData(x, Math.max(0, Math.floor((run.baseline - run.size * 0.95) * scale)), width, 1).data;
+    let paper = 0;
+    for (let i = 0; i < above.length; i += 4) if (Math.min(above[i], above[i + 1], above[i + 2]) > 200) paper++;
+    if (!dark.length || light < data.length / 4 * 0.3 || paper < width * 0.6) return run;
+    const core = dark.sort((a, b) => a[0] - b[0]).slice(0, Math.max(1, Math.ceil(dark.length * 0.25)));
+    const color = accentColor([1, 2, 3].map((channel) => core.reduce((sum, pixel) => sum + pixel[channel], 0) / core.length));
+    return color ? { ...run, color } : run;
+  });
+}
+
+/** Moves a color to a brightness that stays readable on both the light and the dark theme. */
+export function accentColor(rgb: number[]): string | undefined {
+  if (Math.max(...rgb) - Math.min(...rgb) < 28) return;
+  const gray = (rgb[0] + rgb[1] + rgb[2]) / 3;
+  // Dark inks look dull once lightened, so recover some saturation.
+  const vivid = rgb.map((value) => Math.min(255, Math.max(0, gray + (value - gray) * 1.3)));
+  const linear = vivid.map((value) => (value / 255 <= 0.04045 ? value / 255 / 12.92 : ((value / 255 + 0.055) / 1.055) ** 2.4));
+  const luminance = (color: number[]) => color[0] * 0.2126 + color[1] * 0.7152 + color[2] * 0.0722;
+  const target = 0.215;
+  let result = linear.map((value) => value * target / Math.max(0.001, luminance(linear)));
+  if (Math.max(...result) > 1) {
+    const peak = Math.max(...result);
+    result = result.map((value) => value / peak);
+    const missing = (target - luminance(result)) / (1 - luminance(result));
+    result = result.map((value) => value + (1 - value) * Math.max(0, missing));
+  }
+  return '#' + result.map((value) => Math.round(Math.min(1, value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055) * 255).toString(16).padStart(2, '0')).join('');
+}
+
+/** Finds the useful part of a picture: no blank margins nor slivers of neighboring text left by the original crop. */
+export function trimmedArea(pixels: Uint8ClampedArray, width: number, height: number): PdfBox {
+  const whole = { left: 0, top: 0, right: width, bottom: height };
+  const rows = new Uint32Array(height), columns = new Uint32Array(width);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = (y * width + x) * 4;
+      if (Math.min(pixels[i], pixels[i + 1], pixels[i + 2]) < 238) { rows[y]++; columns[x]++; }
+    }
+  }
+  function limits(ink: Uint32Array): [number, number] {
+    const size = ink.length;
+    const edge = (at: (index: number) => number): number => {
+      let index = 0;
+      while (index < size && !at(index)) index++;
+      let end = index;
+      while (end < size && at(end)) end++;
+      let next = end;
+      while (next < size && !at(next)) next++;
+      // A thin strip touching the border and separated from the rest is debris.
+      return index <= size * 0.01 && end <= size * 0.04 && next - end >= Math.max(3, size * 0.012) && next < size * 0.4 ? next : index;
+    };
+    return [edge((index) => ink[index]), size - edge((index) => ink[size - 1 - index])];
+  }
+  const [top, bottom] = limits(rows);
+  const [left, right] = limits(columns);
+  if (right - left < width * 0.3 || bottom - top < height * 0.3) return whole;
+  // Photographs reach their borders and need no padding.
+  const pad = Math.round(Math.max(width, height) * 0.025);
+  return { left: left ? Math.max(0, left - pad) : 0, top: top ? Math.max(0, top - Math.min(pad, top > height * 0.04 ? pad : 2)) : 0, right: Math.min(width, right + pad), bottom: Math.min(height, bottom + pad) };
+}
+
 function jpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob(
     (blob) => blob ? resolve(blob) : reject(new Error('No se pudo guardar una imagen del PDF.')), 'image/jpeg', 0.92,
   ));
 }
 
-async function cropImage(canvas: HTMLCanvasElement, box: PdfBox, scale: number): Promise<Blob> {
+function trimBox(canvas: HTMLCanvasElement, box: PdfBox, scale: number): PdfBox {
+  const context = canvas.getContext('2d');
+  const x = Math.floor(box.left * scale), y = Math.floor(box.top * scale);
+  const width = Math.floor(box.right * scale) - x, height = Math.floor(box.bottom * scale) - y;
+  if (!context || width < 60 || height < 60) return box;
+  const area = trimmedArea(context.getImageData(x, y, width, height).data, width, height);
+  return { left: (x + area.left) / scale, top: (y + area.top) / scale, right: (x + area.right) / scale, bottom: (y + area.bottom) / scale };
+}
+
+async function cropImage(canvas: HTMLCanvasElement, original: PdfBox, scale: number): Promise<{ blob: Blob; box: PdfBox }> {
+  const box = trimBox(canvas, original, scale);
   const crop = document.createElement('canvas');
   const left = Math.floor(box.left * scale), top = Math.floor(box.top * scale);
   crop.width = Math.max(1, Math.ceil(box.right * scale) - left);
@@ -132,7 +221,7 @@ async function cropImage(canvas: HTMLCanvasElement, box: PdfBox, scale: number):
     const context = crop.getContext('2d');
     if (!context) throw new Error('No se pudo preparar una imagen del PDF.');
     context.drawImage(canvas, left, top, crop.width, crop.height, 0, 0, crop.width, crop.height);
-    return await jpeg(crop);
+    return { blob: await jpeg(crop), box };
   } finally { crop.width = crop.height = 0; }
 }
 
@@ -193,9 +282,10 @@ async function convertPage(
     for (const box of boxes) {
       signal.throwIfAborted();
       const source = graphics.width === canvas.width && !labelled.includes(box) && textInside(box).length ? graphics : canvas;
-      figures.push({ ...box, asset: await storeImage(await cropImage(source, box, scale)) });
+      const crop = await cropImage(source, box, scale);
+      figures.push({ ...crop.box, asset: await storeImage(crop.blob) });
     }
-    runs = [...remaining, ...bulletRuns(dots.filter((dot) => !boxes.some((box) => overlaps(dot, box))), remaining)];
+    runs = [...withColors(remaining, canvas, scale), ...bulletRuns(dots.filter((dot) => !boxes.some((box) => overlaps(dot, box))), remaining)];
     const reference = preserveLayout || hasScanWithText ? await storeImage(await jpeg(canvas)) : '';
     return {
       content: { ...size, runs, figures, rules: rules.filter((rule) => !diagrams.some((box) => rule.horizontal
@@ -210,7 +300,7 @@ async function convertPage(
 }
 
 export async function importPdf(
-  file: File, signal: AbortSignal, preserveLayout: boolean, progress: (current: number, total: number) => void,
+  file: File, signal: AbortSignal, { preserveLayout, liftTitle }: { preserveLayout: boolean; liftTitle: boolean }, progress: (current: number, total: number) => void,
   accept: (document: ImportedPdf) => void,
 ): Promise<void> {
   signal.throwIfAborted();
@@ -244,7 +334,8 @@ export async function importPdf(
       pages.push(page.content);
       if (page.reference) references += `<details class="knote-pdf-reference"><summary>Original de la página ${n}</summary><div>${imageHtml(page.reference, `Página ${n} del PDF`)}</div></details>`;
     }
-    const content = RICH_PREFIX + editablePdf(pages) + references;
+    const converted = editablePdf(pages, liftTitle);
+    const content = RICH_PREFIX + (converted.html || '<p><br></p>') + references;
     if (content.length > 2_000_000) throw new Error('El texto supera el tamaño de una página de KNote. Divide el PDF e inténtalo de nuevo.');
     // Repeated logos and other discarded pictures must not stay in storage.
     for (const [id, release] of retained) {
@@ -255,7 +346,7 @@ export async function importPdf(
     }
     const scannedPages = pages.filter((page) => page.scan).length;
     signal.throwIfAborted();
-    accept({ title: file.name.replace(/\.pdf$/i, '').trim().slice(0, 500) || 'Documento importado', content, scannedPages });
+    accept({ title: (liftTitle && converted.title || file.name.replace(/\.pdf$/i, '')).replace(/\s+/g, ' ').trim().slice(0, 500) || 'Documento importado', content, scannedPages });
     committed = true;
   } catch (error) {
     signal.throwIfAborted();

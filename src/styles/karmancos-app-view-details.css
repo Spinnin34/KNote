@@ -225,7 +225,8 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
   color: var(--balsa-role-foreground);
 }
 .knote-document-editor > .knote-block-editor { min-height: 9rem; line-height: 1.7; }
-.knote-document-editor > .knote-block-editor > :is(p, ul, ol) { margin-block: .45rem; }
+.knote-document-editor > .knote-block-editor > :is(p, ul, ol) { margin-block: .7rem; }
+.knote-block-editor li + li, .knote-block-editor li > :is(ul, ol) { margin-top: .25rem; }
 .knote-document-editor > .knote-block-editor > :is(h1, h2, h3, h4):not(:first-child) { margin-block-start: 1.25em; }
 .knote-block-editor { overflow-wrap: anywhere; }
 .knote-block-editor pre { overflow-wrap: normal; tab-size: 4; }
@@ -233,14 +234,23 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-block-editor summary::marker { color: var(--balsa-role-accent); }
 .knote-block-editor details > div { margin-top: .45rem; padding-inline-start: 1.5rem; }
 .knote-block-editor .knote-preview-column { border-inline-start: 1px solid var(--balsa-role-border); border-radius: 0; background: none; }
-:is(.knote-block-editor, .knote-public-content) .knote-preview-column > :is(p, ul, ol) { margin-block: .45rem; }
+:is(.knote-block-editor, .knote-public-content) .knote-preview-column > :is(p, ul, ol) { margin-block: .7rem; }
 :is(.knote-block-editor, .knote-public-content) .knote-preview-column > :first-child { margin-top: 0; }
 :is(.knote-block-editor, .knote-public-content) .knote-preview-column > :last-child { margin-bottom: 0; }
 /* Text beside a picture reads as one composition, without column rules. */
-.knote-block-editor .knote-preview-columns:has(> .knote-preview-column > figure.knote-image-block:only-child) { gap: 1.4rem; margin-block: .6rem; }
+.knote-block-editor .knote-preview-columns:has(> .knote-preview-column > figure.knote-image-block:only-child) { gap: 1.6rem; margin-block: .7rem 1.1rem; }
 .knote-block-editor .knote-preview-columns:has(> .knote-preview-column > figure.knote-image-block:only-child) > .knote-preview-column { padding: 0; border: 0; }
 @media (hover: hover) {
+  /* An empty caption waits under the picture without reserving a gap for it. */
+  .knote-block-editor figure.knote-image-block { position: relative; }
+  .knote-block-editor figure.knote-image-block figcaption:is(:empty, [data-empty="true"]):not(:focus) { position: absolute; inset: 100% 0 auto; margin-top: .1rem; }
   .knote-block-editor figure.knote-image-block:not(:hover, :focus-within) figcaption:is(:empty, [data-empty="true"])::before { opacity: 0; }
+  /* Table actions float above the table and only show up when they are needed. */
+  .knote-table-component:not(.knote-table-captioned) > .knote-table-component-tools {
+    position: absolute; z-index: 3; inset: auto 0 100% auto; width: auto; margin: 0; padding-bottom: .3rem; transition: opacity var(--knote-dur-fast) ease;
+  }
+  .knote-table-component:not(.knote-table-captioned) > .knote-table-component-tools > span:first-child { display: none; }
+  .knote-table-component:not(.knote-table-captioned):not(:hover, :focus-within) > .knote-table-component-tools:not(:has([aria-expanded="true"])) { opacity: 0; pointer-events: none; }
 }
 
 @media (max-width: 680px) {
@@ -601,4 +611,15 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 [data-balsa="select-popover"][data-detached] [role="option"] > svg { width: .95rem; height: .95rem; }
 @media (prefers-reduced-motion: no-preference) {
   [data-balsa="select-popover"][data-detached]:popover-open { animation: knote-page-in 120ms ease-out; }
+}
+
+.knote-create-form .knote-import-option { margin-top: .75rem; }
+
+/* Document tables: comfortable to read, with a header that stands out. */
+.knote-table-block .knote-editable-table :is(th, td) { padding: .6rem .8rem; font-size: .9rem; line-height: 1.5; }
+.knote-table-block .knote-editable-table thead th { background: color-mix(in oklab, var(--balsa-role-foreground) 8%, var(--balsa-role-background)); color: var(--balsa-role-foreground); font-weight: 640; }
+
+@media (max-width: 680px) {
+  /* Stacked columns: a tall picture must not fill the whole screen. */
+  :is(.knote-block-editor, .knote-public-content) .knote-preview-column > figure.knote-image-block img { width: auto; max-width: 100%; max-height: 20rem; margin-inline: auto; }
 }

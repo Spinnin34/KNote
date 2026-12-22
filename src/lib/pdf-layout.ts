@@ -12,6 +12,8 @@ export interface PdfRun extends PdfBox {
   rtl: boolean;
   mono?: boolean;
   href?: string;
+  /** Readable accent color; ordinary dark text has none. */
+  color?: string;
 }
 export interface PdfFigure extends PdfBox { asset: string }
 export interface PdfRule { horizontal: boolean; axis: number; from: number; to: number }
@@ -26,8 +28,8 @@ export interface PdfPageContent {
 }
 
 type Marker = { kind: 'bullet' | 'number' | 'letter'; value: number; length: number; textLeft: number };
-interface Line extends PdfBox { runs: PdfRun[]; baseline: number; size: number; rtl: boolean; text: string; bold: boolean; marker?: Marker; breakBefore?: boolean }
-interface Piece { text: string; bold: boolean; italic: boolean; mono: boolean; href?: string }
+interface Line extends PdfBox { runs: PdfRun[]; baseline: number; size: number; rtl: boolean; text: string; bold: boolean; color?: string; marker?: Marker; breakBefore?: boolean }
+interface Piece { text: string; bold: boolean; italic: boolean; mono: boolean; href?: string; color?: string }
 interface TextBlock extends PdfBox { kind: 'text'; lines: Line[]; align?: 'center' | 'right' }
 interface ListItem { lines: Line[]; children?: ListBlock }
 interface ListBlock extends PdfBox { kind: 'list'; ordered: boolean; start: number; items: ListItem[]; lineCount: number }
@@ -261,6 +263,7 @@ function lineFor(runs: PdfRun[]): Line {
   line.marker = findMarker(line);
   const content = visible.filter((run) => /[\p{L}\p{N}]/u.test(run.text) && !loneMarker.test(run.text.trim()));
   line.bold = content.length > 0 && content.every((run) => run.bold);
+  if (content.length && content.every((run) => run.color)) line.color = content[0].color;
   return line;
 }
 
@@ -289,7 +292,7 @@ function inlinePieces(lines: Line[], skipMarker = true): Piece[] {
       const cut = Math.min(skip, value.length);
       skip -= cut;
       const text = value.slice(cut).replace(/\s+/g, ' ');
-      return text ? [{ text, bold: run.bold, italic: run.italic, mono: Boolean(run.mono && /[a-z\d]/i.test(text)), href: run.href }] : [];
+      return text ? [{ text, bold: run.bold, italic: run.italic, mono: Boolean(run.mono && /[a-z\d]/i.test(text)), href: run.href, color: run.color }] : [];
     });
     if (!added.length) return;
     const last = pieces.at(-1);
@@ -311,7 +314,7 @@ function inlinePieces(lines: Line[], skipMarker = true): Piece[] {
   for (const piece of pieces) {
     const last = merged.at(-1);
     const blank = !piece.text.trim() && !piece.text.includes('\n');
-    if (last && last.href === piece.href && (blank || (last.bold === piece.bold && last.italic === piece.italic && last.mono === piece.mono))) last.text += piece.text;
+    if (last && last.href === piece.href && (blank || last.color === piece.color) && (blank || (last.bold === piece.bold && last.italic === piece.italic && last.mono === piece.mono))) last.text += piece.text;
     else merged.push({ ...piece });
   }
   for (const piece of merged) piece.text = piece.text.replaceAll('\u00ad', '');
@@ -322,7 +325,7 @@ function piecesText(pieces: Piece[]): string {
   return pieces.map((piece) => piece.text).join('').trim();
 }
 
-function piecesHtml(pieces: Piece[], plain: { bold?: boolean; italic?: boolean } = {}): string {
+function piecesHtml(pieces: Piece[], plain: { bold?: boolean; italic?: boolean; color?: boolean } = {}): string {
   return pieces.map((piece, index) => {
     let value = piece.text;
     if (index === 0) value = value.trimStart();
@@ -334,6 +337,7 @@ function piecesHtml(pieces: Piece[], plain: { bold?: boolean; italic?: boolean }
       if (piece.mono) text = `<code>${text}</code>`;
       if (piece.bold && !plain.bold) text = `<strong>${text}</strong>`;
       if (piece.italic && !plain.italic) text = `<em>${text}</em>`;
+      if (piece.color && !piece.href && !plain.color) text = `<span data-knote-text-color="${piece.color}" style="color:${piece.color}">${text}</span>`;
       if (piece.href) text = `<a href="${escapeHtml(piece.href)}">${text}</a>`;
     }
     return (before + text + after).replaceAll('\n', '<br>');
@@ -626,12 +630,33 @@ function placeFigure(figure: FigureBlock, area: PdfBox): void {
   figure.offset = Math.round(Math.min(100 - figure.width, Math.max(0, offset)) * 10) / 10;
 }
 
+/** Chooses the share of a picture so that it ends roughly where the text beside it does. */
+function balancedFigure(columns: Block[][], visual: boolean[]): number {
+  const index = visual.indexOf(true);
+  const [figure] = columns[index] ?? [];
+  if (columns.length !== 2 || visual.every(Boolean) || columns[index]?.length !== 1) return 0;
+  const blocks = columns[1 - index].filter((block) => block.kind === 'text' || block.kind === 'list');
+  const characters = blocks.reduce((sum, block) => sum + (block.kind === 'text'
+    ? block.lines.reduce((total, line) => total + line.text.length, 0) : block.lineCount * 45), 0);
+  // Approximate metrics of the editor: 800px wide, 7.6px per character and 27px per line.
+  const ratio = (figure.bottom - figure.top) / (figure.right - figure.left);
+  let share = 0.42;
+  while (share > 0.2) {
+    const text = characters * 7.6 / ((1 - share) * 780) * 27 + blocks.length * 24;
+    if (share * 780 * ratio <= text) break;
+    share -= 0.01;
+  }
+  return share;
+}
+
 function sideBySide(columns: Block[][], area: PdfBox, style: DocumentStyle): Block[] {
   const boxes = columns.map(bounds);
   const edges = [area.left, ...boxes.slice(1).map((box, index) => (boxes[index].right + box.left) / 2), area.right];
   const total = Math.max(1, area.right - area.left);
   const visual = columns.map((column) => column.every((block) => block.kind === 'figure'));
+  const balanced = balancedFigure(columns, visual);
   const widths = columns.map((_, index) => {
+    if (balanced) return Math.round((visual[index] ? balanced : 1 - balanced) * 1000) / 10;
     // A picture only needs its own width; the text beside it gets the rest.
     const width = visual[index] && !visual.every(Boolean) ? Math.max(total * 0.24, boxes[index].right - boxes[index].left + 12) : edges[index + 1] - edges[index];
     return Math.max(1, Math.round(width * 10) / 10);
@@ -818,30 +843,48 @@ function headingScore(block: TextBlock, style: DocumentStyle): number {
   if (ratio >= 1.15 && (bold || !sentence || ratio >= 1.4)) return size;
   if (!bold || sentence || block.lines[0].marker?.kind === 'letter') return 0;
   if (ratio >= 1.04) return size;
+  if (ratio >= 0.7 && block.lines.length === 1 && text.length <= 70 && block.lines[0].color && !/[=:?]/.test(text)) return style.body;
   return ratio >= 0.95 && block.lines.length === 1 && text.length <= 70 && !/[=:?]/.test(text) && /^[\p{Lu}\d¿¡]/u.test(text) ? style.body : 0;
 }
 
-function headingLevels(blocks: Block[], style: DocumentStyle): Map<number, number> {
-  const sizes = new Set<number>();
+/** Decides the level of every heading from its size, its numbering and what surrounds it. */
+function headingLevels(blocks: Block[], style: DocumentStyle): Map<TextBlock, number> {
+  const sequence: { block?: TextBlock; score: number; text: string }[] = [];
   const visit = (items: Block[]) => items.forEach((block) => {
-    if (block.kind === 'columns') block.columns.forEach(visit);
-    else if (block.kind === 'text') {
-      const score = headingScore(block, style);
-      if (score) sizes.add(score);
-    }
+    if (block.kind === 'columns') { block.columns.forEach(visit); return; }
+    const score = block.kind === 'text' ? headingScore(block, style) : 0;
+    sequence.push(score && block.kind === 'text' ? { block, score, text: block.lines[0].text } : { score: 0, text: '' });
   });
   visit(blocks);
-  const levels = new Map<number, number>();
+  const bySize = new Map<number, number>();
   let level = 0, reference = Infinity;
-  for (const size of [...sizes].sort((a, b) => b - a)) {
+  for (const size of [...new Set(sequence.map((item) => item.score).filter(Boolean))].sort((x, y) => y - x)) {
     // Sizes that are almost equal belong to the same level.
     if (reference / size > 1.08) {
       level = level ? Math.min(4, level + 1) : size / style.body >= 1.6 ? 1 : 2;
       reference = size;
     }
-    levels.set(size, level);
+    bySize.set(size, level);
   }
-  return levels;
+  // "5.1" and "5.2" are siblings even if the author gave them different sizes.
+  const depth = (text: string) => /^\d+(?:\.\d+)+/.exec(text)?.[0].split('.').length ?? 0;
+  const byDepth = new Map<number, number>();
+  for (const { score, text } of sequence) {
+    if (score && depth(text)) byDepth.set(depth(text), Math.min(byDepth.get(depth(text)) ?? 4, bySize.get(score)!));
+  }
+  const result = new Map<TextBlock, number>();
+  sequence.forEach(({ block, score, text }, index) => {
+    if (!block) return;
+    let own = byDepth.get(depth(text)) ?? bySize.get(score)!;
+    const previous = sequence[index - 1], next = sequence[index + 1];
+    const above = previous?.block && result.get(previous.block);
+    // A small line between the title and the first section is a subtitle.
+    if (index === 1 && above === 1 && next?.score >= score && !depth(text)) own = 0;
+    // An unnumbered heading right after a numbered one of the same size opens its content.
+    else if (above === own && own < 4 && /^\d/.test(previous.text) && !/^\d/.test(text)) own++;
+    result.set(block, own);
+  });
+  return result;
 }
 
 /** Drops running headers, footers and page numbers. */
@@ -904,6 +947,19 @@ function joinPages(pages: Block[][], style: DocumentStyle): Block[] {
   return result;
 }
 
+/** Mixes the original widths with the amount of text, so short labels do not take half of the table. */
+function readableWidths(data: EditorTableData): number[] {
+  const { columnWidths } = data;
+  const lengths = data.headers.map((header, column) => {
+    const texts = [header, ...data.rows.map((row) => row[column])];
+    const word = Math.max(...texts.flatMap((text) => text.split(/\s+/).map((part) => part.length)));
+    return Math.max(word * 1.4, Math.sqrt(Math.max(...texts.map((text) => text.length)) * 12), 5);
+  });
+  const total = lengths.reduce((sum, value) => sum + value, 0);
+  const original = columnWidths?.reduce((sum, value) => sum + value, 0) ?? 0;
+  return lengths.map((value, index) => Math.round((value / total * (columnWidths ? 0.65 : 1) + (columnWidths ? columnWidths[index] / original * 0.35 : 0)) * 1000) / 10);
+}
+
 function codeText(lines: Line[]): string {
   const left = Math.min(...lines.map((line) => line.left));
   const widths = lines.flatMap((line) => line.runs.filter((run) => run.text.length > 1).map((run) => (run.right - run.left) / run.text.length));
@@ -923,11 +979,11 @@ function renderList(list: ListBlock): string {
   return `<${tag}${start}>${list.items.map((item) => `<li>${piecesHtml(inlinePieces(item.lines))}${item.children ? renderList(item.children) : ''}</li>`).join('')}</${tag}>`;
 }
 
-function render(blocks: Block[], style: DocumentStyle, levels: Map<number, number>): string {
+function render(blocks: Block[], style: DocumentStyle, levels: Map<TextBlock, number>): string {
   return blocks.map((block) => {
     switch (block.kind) {
       case 'list': return renderList(block);
-      case 'table': return tableBlockHtml(block.data);
+      case 'table': return tableBlockHtml({ ...block.data, columnWidths: readableWidths(block.data) });
       case 'code': return `<pre data-language="plaintext"><code>${escapeHtml(codeText(block.lines))}</code></pre>`;
       case 'columns': return `<div ${columnLayout(block.columns.length, block.widths)}>${block.columns.map((column) => columnHtml(render(column, style, levels))).join('')}</div>`;
       case 'figure': {
@@ -936,8 +992,8 @@ function render(blocks: Block[], style: DocumentStyle, levels: Map<number, numbe
         return `<figure class="knote-image-block" data-width="${block.width}" data-offset="${block.offset}"><img src="knote-asset:${block.asset}" data-asset-id="${block.asset}" alt="${alt}"><figcaption>${piecesHtml(pieces)}</figcaption></figure>`;
       }
       case 'text': {
-        const level = levels.get(headingScore(block, style));
-        const align = block.align ? ` style="text-align:${block.align}"` : '';
+        const level = levels.get(block);
+        const align = block.align && !(level && level > 1) ? ` style="text-align:${block.align}"` : '';
         const pieces = inlinePieces(block.lines, false);
         if (!pieces.length) return '';
         // Headings already have their own weight; repeating it as formatting only gets in the way.
@@ -947,10 +1003,14 @@ function render(blocks: Block[], style: DocumentStyle, levels: Map<number, numbe
   }).join('');
 }
 
-/** Rebuilds a whole PDF as native KNote blocks. */
-export function editablePdf(source: PdfPageContent[]): string {
+/** Rebuilds a whole PDF as native KNote blocks. With `liftTitle`, the main title becomes the page title instead of a block. */
+export function editablePdf(source: PdfPageContent[], liftTitle = false): { title: string; html: string } {
   const pages = withoutFurniture(source);
   const style = documentStyle(pages);
   const blocks = joinPages(pages.map((page) => pageBlocks(page, style)), style);
-  return render(blocks, style, headingLevels(blocks, style));
+  const levels = headingLevels(blocks, style);
+  const [first] = blocks;
+  const isTitle = first?.kind === 'text' && levels.get(first) === 1 && [...levels.values()].filter((level) => level === 1).length === 1;
+  const title = isTitle ? piecesText(inlinePieces(first.lines, false)) : '';
+  return { title, html: render(liftTitle && isTitle ? blocks.slice(1) : blocks, style, levels) };
 }

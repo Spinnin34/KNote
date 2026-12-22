@@ -162,7 +162,7 @@ function handleCellKey(event: KeyboardEvent, row: number, column: number): void 
 </script>
 
 <template>
-  <div ref="tableRoot" class="knote-table-component" @keydown.stop @input.stop @beforeinput.stop @paste.stop>
+  <div ref="tableRoot" class="knote-table-component" :class="{ 'knote-table-captioned': model.caption && model.caption !== 'Tabla' }" @keydown.stop @input.stop @beforeinput.stop @paste.stop>
     <div class="knote-table-component-tools" role="group" aria-label="Acciones de la tabla">
       <span>{{ model.caption || 'Tabla' }}</span>
       <Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" :disabled="rows.length >= TABLE_LIMITS.rows" @click="addRow">Añadir fila</Button>

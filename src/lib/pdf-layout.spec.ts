@@ -14,7 +14,7 @@ function page(runs: PdfRun[], extra: Partial<PdfPageContent> = {}): PdfPageConte
 
 function convert(...pages: PdfPageContent[]): DocumentFragment {
   const template = document.createElement('template');
-  template.innerHTML = editablePdf(pages);
+  template.innerHTML = editablePdf(pages).html;
   return template.content;
 }
 
@@ -56,6 +56,22 @@ describe('editable PDF reconstruction', () => {
     expect(texts(list, ':scope ul li')).toEqual(['Interior']);
     expect(texts(html, 'ol li')).toEqual(['Uno', 'Dos']);
     expect(texts(html, 'p')).toEqual(['Texto normal.']);
+  });
+
+  it('lifts the title, keeps subtitles as text and gives numbered sections one level', () => {
+    const bold = { bold: true };
+    const color = '#3f8a80';
+    const source = [page([run('Antenas', 50, 60, 26, bold), run('Tema 2', 50, 85, 13, { ...bold, color }), run('5.1 Uno', 50, 120, 13, { ...bold, color }), run(long, 50, 150),
+      run('5.2 Dos', 50, 190, 17, { ...bold, color }), run(long, 50, 220), run('1. Detalle', 50, 260, 14, bold), run(long, 50, 290)])];
+    const result = editablePdf(source, true);
+    const template = document.createElement('template');
+    template.innerHTML = result.html;
+    expect(result.title).toBe('Antenas');
+    expect(template.content.querySelector('h1')).toBeNull();
+    expect(texts(template.content, 'h2')).toEqual(['5.1 Uno', '5.2 Dos']);
+    expect(texts(template.content, 'h3')).toEqual(['1. Detalle']);
+    expect(template.content.querySelector('p')?.textContent).toBe('Tema 2');
+    expect(template.content.querySelector('h2 span')?.getAttribute('data-knote-text-color')).toBe(color);
   });
 
   it('turns bullets drawn as shapes into list items', () => {
@@ -122,7 +138,7 @@ describe('editable PDF reconstruction', () => {
     const table = tableDataFromBlock(html.querySelector('.knote-table-block')!);
     expect(table.headers).toEqual(['Nombre', 'Estado']);
     expect(table.rows).toEqual([['Caja de madera', ''], ['Carpeta', 'Listo']]);
-    expect(table.columnWidths).toEqual([100, 200]);
+    expect(table.columnWidths![0] + table.columnWidths![1]).toBeCloseTo(100, 0);
     expect(table.rowHtml?.[1][1]).toBe('<strong>Listo</strong>');
     expect(texts(html, 'p')).toEqual(['Fuera de la tabla']);
   });

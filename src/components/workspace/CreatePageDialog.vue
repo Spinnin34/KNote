@@ -80,7 +80,7 @@ async function convertPdf() {
   failure.value = '';
   try {
     const { importPdf } = await import('@/lib/pdf-import');
-    await importPdf(file, request.signal, preserveLayout.value, (current, total) => { progress.value = `Convirtiendo página ${current} de ${total}…`; },
+    await importPdf(file, request.signal, { preserveLayout: preserveLayout.value, liftTitle: !title.value.trim() }, (current, total) => { progress.value = `Convirtiendo página ${current} de ${total}…`; },
       (result) => emit('importPdf', result));
   } catch (error) {
     if (!request.signal.aborted) failure.value = error instanceof Error ? error.message : 'No se pudo importar el PDF.';
@@ -110,12 +110,12 @@ function submitPage(close?: () => void): void {
 <template>
   <Modal id="create-page-dialog" v-model="isOpen" title="Crear una página" description="Elige el tipo y el lugar donde se guardará." presentation="dialog" variant="surface" size="lg" close-label="Cerrar creación de página">
     <div class="knote-create-form">
-      <Input id="new-page-name" v-model="title" label="Nombre de la página" :placeholder="importMode ? files[0]?.name.replace(/\.pdf$/i, '') || 'Nombre del archivo' : 'Ej. Ideas para el proyecto'" size="md" variant="surface" @keydown.enter.prevent="submitPage()" />
+      <Input id="new-page-name" v-model="title" label="Nombre de la página" :placeholder="importMode ? 'Título del documento' : 'Ej. Ideas para el proyecto'" size="md" variant="surface" @keydown.enter.prevent="submitPage()" />
       <div class="knote-create-type-label"><span>Tipo de página</span></div>
       <Tabs id="new-page-type-tabs" v-model="selectedType" :items="createTypeTabs" label="Tipo de página" type="segmented" variant="surface" size="sm" class="knote-create-tabs">
         <template #pdf>
           <Attachment id="import-pdf-file" v-model="files" label="Archivo PDF" accept=".pdf,application/pdf" :max-size="32 * 1024 * 1024" :disabled="Boolean(progress)" hint="Hasta 32 MB. Se recuperan el texto con formato, las tablas y las imágenes. Las páginas escaneadas se conservan como imágenes." />
-          <Checkbox id="import-pdf-layout" v-model="preserveLayout" label="Guardar una vista de referencia de cada página" :disabled="Boolean(progress)" size="sm" />
+          <Checkbox id="import-pdf-layout" class="knote-import-option" v-model="preserveLayout" label="Guardar una vista de referencia de cada página" :disabled="Boolean(progress)" size="sm" />
           <p v-if="progress" role="status">{{ progress }}</p>
           <p v-if="failure" class="knote-cloud-inline-error" role="alert">{{ failure }}</p>
         </template>
