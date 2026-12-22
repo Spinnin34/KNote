@@ -233,6 +233,15 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-block-editor summary::marker { color: var(--balsa-role-accent); }
 .knote-block-editor details > div { margin-top: .45rem; padding-inline-start: 1.5rem; }
 .knote-block-editor .knote-preview-column { border-inline-start: 1px solid var(--balsa-role-border); border-radius: 0; background: none; }
+:is(.knote-block-editor, .knote-public-content) .knote-preview-column > :is(p, ul, ol) { margin-block: .45rem; }
+:is(.knote-block-editor, .knote-public-content) .knote-preview-column > :first-child { margin-top: 0; }
+:is(.knote-block-editor, .knote-public-content) .knote-preview-column > :last-child { margin-bottom: 0; }
+/* Text beside a picture reads as one composition, without column rules. */
+.knote-block-editor .knote-preview-columns:has(> .knote-preview-column > figure.knote-image-block:only-child) { gap: 1.4rem; margin-block: .6rem; }
+.knote-block-editor .knote-preview-columns:has(> .knote-preview-column > figure.knote-image-block:only-child) > .knote-preview-column { padding: 0; border: 0; }
+@media (hover: hover) {
+  .knote-block-editor figure.knote-image-block:not(:hover, :focus-within) figcaption:is(:empty, [data-empty="true"])::before { opacity: 0; }
+}
 
 @media (max-width: 680px) {
   .knote-canvas--writing { padding-block-start: 1.6rem; }

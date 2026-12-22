@@ -1,48 +1,129 @@
 import { describe, expect, it } from 'vitest';
 import { tableDataFromBlock } from '@/components/block-editor/content';
-import { editablePdfPage, type PdfRule, type PdfRun } from './pdf-layout';
+import { bulletRuns, editablePdf, type PdfPageContent, type PdfRule, type PdfRun } from './pdf-layout';
 
-function run(text: string, left: number, baseline: number, size = 11, bold = false): PdfRun {
-  return { text, left, right: left + text.length * size * 0.45, top: baseline - size * 0.8, bottom: baseline + size * 0.2, baseline, size, bold, italic: false, rtl: false };
+const asset = '5c6579bb-01c9-4613-99a8-252717055c50';
+
+function run(text: string, left: number, baseline: number, size = 11, options: Partial<PdfRun> = {}): PdfRun {
+  return { text, left, right: left + text.length * size * 0.45, top: baseline - size * 0.8, bottom: baseline + size * 0.2, baseline, size, bold: false, italic: false, rtl: false, ...options };
 }
 
-function fragment(html: string): DocumentFragment {
+function page(runs: PdfRun[], extra: Partial<PdfPageContent> = {}): PdfPageContent {
+  return { width: 600, height: 800, runs, figures: [], rules: [], ...extra };
+}
+
+function convert(...pages: PdfPageContent[]): DocumentFragment {
   const template = document.createElement('template');
-  template.innerHTML = html;
+  template.innerHTML = editablePdf(pages);
   return template.content;
 }
 
+const long = 'Esta línea ocupa casi todo el ancho de la página para formar un párrafo que continúa';
+const texts = (root: ParentNode, selector: string) => Array.from(root.querySelectorAll(selector), (element) => element.textContent);
+
 describe('editable PDF reconstruction', () => {
-  it('preserves neighboring weights, page typography and an editable figure with a side column', () => {
-    const runs = [
-      run('Título', 264, 45, 26, true), run('Normal ', 50, 81), run('destacado', 85, 81, 14, true),
-      run('Texto junto a la imagen', 50, 128), run('Línea siguiente', 50, 143),
-    ];
-    const asset = '5c6579bb-01c9-4613-99a8-252717055c50';
-    const html = fragment(editablePdfPage(runs, [{ asset, left: 400, right: 550, top: 105, bottom: 204 }], [], 600));
-    expect(html.querySelector('h1 strong')?.textContent).toBe('Título');
-    expect(html.querySelector('p span')?.getAttribute('style')).toContain('font-weight:normal');
-    expect(html.querySelector('p strong')?.parentElement?.style.fontSize).toBe('14pt');
-    const columns = html.querySelector('.knote-preview-columns')!;
-    expect(columns.children[0].textContent).toContain('Texto junto a la imagen');
-    expect(columns.children[1].querySelector('img')?.dataset.assetId).toBe(asset);
-    expect(Number(columns.children[0].getAttribute('data-before'))).toBeGreaterThan(0);
+  it('joins wrapped lines into clean paragraphs and separates them by their spacing', () => {
+    const html = convert(page([
+      run(long, 50, 100), run('en la línea siguiente con una pala-', 50, 114), run('bra partida.', 50, 128),
+      run('Otro párrafo con ', 50, 154), run('negrita', 127, 154, 11, { bold: true }), run(' dentro.', 162, 154),
+    ]));
+    expect(texts(html, 'p')).toEqual([`${long} en la línea siguiente con una palabra partida.`, 'Otro párrafo con negrita dentro.']);
+    expect(html.querySelector('strong')?.textContent).toBe('negrita');
+    expect(html.querySelector('br, span, [style]')).toBeNull();
   });
 
-  it('reconstructs ruled tables with blank cells and preserves the formatting inside them', () => {
-    const lines: PdfRule[] = [
-      ...[100, 125, 150, 175].map((axis) => ({ horizontal: true, axis, from: 50, to: 350 })),
-      ...[50, 150, 350].map((axis) => ({ horizontal: false, axis, from: 100, to: 175 })),
+  it('gives headings a level from their size across the whole document', () => {
+    const bold = { bold: true };
+    const html = convert(
+      page([run('Título', 50, 60, 26, bold), run('Sección', 50, 100, 17, bold), run(long, 50, 130), run('Apartado', 50, 160, 13, bold), run(long, 50, 190)]),
+      page([run('Otra sección', 50, 60, 17.5, bold), run(long, 50, 90)]),
+    );
+    expect(texts(html, 'h1')).toEqual(['Título']);
+    expect(texts(html, 'h2')).toEqual(['Sección', 'Otra sección']);
+    expect(texts(html, 'h3')).toEqual(['Apartado']);
+    expect(html.querySelector('h1 strong, hr')).toBeNull();
+  });
+
+  it('rebuilds nested lists whose markers are separate from the text', () => {
+    const html = convert(page([
+      run('•', 60, 100), run(long, 85, 100), run('segunda línea del punto', 85, 114), run('•', 60, 128), run('Segundo', 85, 128),
+      run('o', 90, 142), run('Interior', 112, 142), run('Texto normal.', 50, 170),
+      run('1.', 60, 200), run('Uno', 85, 200), run('2.', 60, 214), run('Dos', 85, 214),
+    ]));
+    const list = html.querySelector('ul')!;
+    expect(list.children).toHaveLength(2);
+    expect(list.children[0].textContent).toBe(`${long} segunda línea del punto`);
+    expect(texts(list, ':scope ul li')).toEqual(['Interior']);
+    expect(texts(html, 'ol li')).toEqual(['Uno', 'Dos']);
+    expect(texts(html, 'p')).toEqual(['Texto normal.']);
+  });
+
+  it('turns bullets drawn as shapes into list items', () => {
+    const runs = [run('Uno', 80, 100), run('Dos', 80, 114), run('Sin viñeta', 50, 150)];
+    const dot = (top: number) => ({ left: 66, right: 70, top, bottom: top + 4 });
+    const html = convert(page([...runs, ...bulletRuns([dot(94), dot(108), { left: 400, right: 404, top: 94, bottom: 98 }], runs)]));
+    expect(texts(html, 'ul li')).toEqual(['Uno', 'Dos']);
+    expect(html.textContent).not.toContain('•');
+  });
+
+  it('places a picture beside its text with its caption', () => {
+    const html = convert(page([
+      run(long, 50, 60), run('Este es un texto largo situado junto a la imagen del documento que', 50, 128), run('sigue en otra línea.', 50, 142), run('Figura 2.1. Antena', 410, 216, 9),
+    ], { figures: [{ asset, left: 400, right: 550, top: 105, bottom: 204 }] }));
+    const columns = html.querySelector('.knote-preview-columns')!;
+    expect(columns.children[0].textContent).toBe('Este es un texto largo situado junto a la imagen del documento que sigue en otra línea.');
+    expect(columns.children[1].querySelector('img')?.dataset.assetId).toBe(asset);
+    expect(columns.children[1].querySelector('figcaption')?.textContent).toBe('Figura 2.1. Antena');
+  });
+
+  it('keeps every line when a picture overlaps the text that wraps around it', () => {
+    const html = convert(page([run(long, 50, 110), run('y sigue más estrecho porque la imagen le quita bastante sitio', 50, 124), run('hasta el final.', 50, 138)],
+      { figures: [{ asset, left: 380, right: 550, top: 95, bottom: 200 }] }));
+    expect(html.textContent).toBe(`${long} y sigue más estrecho porque la imagen le quita bastante sitio hasta el final.`);
+    expect(html.querySelectorAll('img')).toHaveLength(1);
+  });
+
+  it('reads newspaper columns one after the other', () => {
+    const column = (name: string, left: number) => Array.from({ length: 8 }, (_, index) => run(`${name}${index} texto de esta columna estrecha`, left, 100 + index * 14));
+    const html = convert(page([...column('a', 50), ...column('b', 320)]));
+    expect(html.querySelector('.knote-preview-columns')).toBeNull();
+    const text = html.textContent!;
+    expect(html.querySelector('[style]')).toBeNull();
+    expect(text.indexOf('a7')).toBeLessThan(text.indexOf('b0'));
+  });
+
+  it('removes repeated headers and page numbers and joins paragraphs across pages', () => {
+    const pages = [1, 2, 3].map((number) => page([
+      run('Apuntes de clase', 50, 30, 9), run(`Página ${number} de 3`, 280, 780, 9),
+      run(number === 1 ? long : `continúa aquí ${number}, ${long}`, 50, 400),
+    ]));
+    expect(texts(convert(...pages), 'p')).toEqual([`${long} continúa aquí 2, ${long} continúa aquí 3, ${long}`]);
+  });
+
+  it('keeps links, exponents and code', () => {
+    const mono = { mono: true };
+    const html = convert(page([
+      run('Superficie en m', 50, 100), run('2', 125, 96, 6), run('web', 50, 130, 11, { href: 'https://example.com/' }), run(long, 50, 160),
+      run('if (a) {', 50, 200, 10, mono), run('b();', 68, 212, 10, mono), run('}', 50, 224, 10, mono),
+    ]));
+    expect(html.querySelector('p')?.textContent).toBe('Superficie en m²');
+    expect(html.querySelector('a')?.getAttribute('href')).toBe('https://example.com/');
+    expect(html.querySelector('pre')?.textContent).toBe('if (a) {\n    b();\n}');
+  });
+
+  it('reconstructs ruled tables with blank cells, joined lines and formatting', () => {
+    const rules: PdfRule[] = [
+      ...[100, 125, 160, 185].map((axis) => ({ horizontal: true, axis, from: 50, to: 350 })),
+      ...[50, 150, 350].map((axis) => ({ horizontal: false, axis, from: 100, to: 185 })),
     ];
-    const runs = [run('Nombre', 55, 118, 11, true), run('Estado', 155, 118, 11, true),
-      run('Caja', 55, 143), run('Carpeta', 55, 167), run('Listo', 155, 167, 13, true),
-      run('Fuera de la tabla', 55, 200)];
-    const html = fragment(editablePdfPage(runs, [], lines, 400));
+    const html = convert(page([run('Nombre', 55, 118, 11, { bold: true }), run('Estado', 155, 118, 11, { bold: true }),
+      run('Caja de', 55, 138), run('madera', 55, 152), run('Carpeta', 55, 177), run('Listo', 155, 177, 11, { bold: true }),
+      run('Fuera de la tabla', 55, 215)], { rules }));
     const table = tableDataFromBlock(html.querySelector('.knote-table-block')!);
     expect(table.headers).toEqual(['Nombre', 'Estado']);
-    expect(table.rows).toEqual([['Caja', ''], ['Carpeta', 'Listo']]);
+    expect(table.rows).toEqual([['Caja de madera', ''], ['Carpeta', 'Listo']]);
     expect(table.columnWidths).toEqual([100, 200]);
-    expect(table.rowHtml?.[1][1]).toContain('<strong>Listo</strong>');
-    expect(html.querySelector('p')?.textContent).toBe('Fuera de la tabla');
+    expect(table.rowHtml?.[1][1]).toBe('<strong>Listo</strong>');
+    expect(texts(html, 'p')).toEqual(['Fuera de la tabla']);
   });
 });

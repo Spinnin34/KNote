@@ -3,17 +3,51 @@ import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { PDFPageProxy, TextContent } from 'pdfjs-dist/types/src/display/api';
 import { RICH_PREFIX, safeFontSize } from '@/components/block-editor/content';
 import { deleteBlockImage, retainBlockImage, saveBlockImage } from './block-images';
-import { editablePdfPage, pdfRules, type PdfBox, type PdfFigure, type PdfRun } from './pdf-layout';
+import { bounds, bulletRuns, editablePdf, overlaps, pdfGraphics, type PdfBox, type PdfFigure, type PdfPageContent, type PdfRun } from './pdf-layout';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 export interface ImportedPdf { title: string; content: string; scannedPages: number }
 
-interface PdfFont { name?: string; bold?: boolean; black?: boolean; italic?: boolean }
+interface PdfFont { name?: string; bold?: boolean; black?: boolean; italic?: boolean; isMonospace?: boolean }
+interface PdfLink extends PdfBox { url: string }
+interface PdfAnnotation { subtype?: string; url?: string; rect?: number[] }
 
-function textRuns(page: PDFPageProxy, content: TextContent): PdfRun[] {
+async function pageLinks(page: PDFPageProxy): Promise<PdfLink[]> {
   const viewport = page.getViewport({ scale: 1 });
-  const fonts = new Map<string, { bold: boolean; italic: boolean }>();
+  const annotations = await page.getAnnotations() as PdfAnnotation[];
+  return annotations.flatMap(({ subtype, url, rect }) => {
+    if (subtype !== 'Link' || !url || !/^(?:https?:|mailto:)/i.test(url) || rect?.length !== 4) return [];
+    const [x1, y1] = viewport.convertToViewportPoint(rect[0], rect[1]);
+    const [x2, y2] = viewport.convertToViewportPoint(rect[2], rect[3]);
+    return [{ url, left: Math.min(x1, x2), right: Math.max(x1, x2), top: Math.min(y1, y2), bottom: Math.max(y1, y2) }];
+  });
+}
+
+/** PDF.js may return a whole line as one run, so a link can cover only some of its words. */
+function splitLinks(run: PdfRun, links: PdfLink[]): PdfRun[] {
+  const middle = run.baseline - run.size * 0.3;
+  const matches = links.filter((box) => middle >= box.top && middle <= box.bottom && box.left < run.right - 1 && box.right > run.left + 1);
+  if (!matches.length) return [run];
+  const words = run.text.match(/\s+|\S+/g) ?? [];
+  const character = (run.right - run.left) / run.text.length;
+  const pieces: PdfRun[] = [];
+  let position = 0;
+  for (const word of words) {
+    const left = run.left + position * character, right = left + word.length * character;
+    position += word.length;
+    const center = (left + right) / 2;
+    const href = matches.find((box) => center >= box.left && center <= box.right)?.url;
+    const last = pieces.at(-1);
+    if (last && last.href === href) { last.text += word; last.right = right; }
+    else pieces.push({ ...run, text: word, left, right, href });
+  }
+  return pieces;
+}
+
+function textRuns(page: PDFPageProxy, content: TextContent, links: PdfLink[]): PdfRun[] {
+  const viewport = page.getViewport({ scale: 1 });
+  const fonts = new Map<string, { bold: boolean; italic: boolean; mono: boolean }>();
   return content.items.flatMap((item) => {
     if (!('str' in item) || !item.str) return [];
     const [a, b, c, d, x, baseline] = Util.transform(viewport.transform, item.transform);
@@ -28,18 +62,20 @@ function textRuns(page: PDFPageProxy, content: TextContent): PdfRun[] {
         // pdfmake uses Roboto Medium for its bold face.
         bold: Boolean(obj?.bold || obj?.black || /bold|black|heavy|demi|roboto[-_, ]?medium/i.test(name)),
         italic: Boolean(obj?.italic || /italic|oblique|slanted/i.test(name)),
+        mono: Boolean(obj?.isMonospace || style?.fontFamily === 'monospace' || /mono|courier|consolas|menlo/i.test(name)),
       };
       fonts.set(item.fontName, font);
     }
     const advance = Math.abs(item.width * viewport.scale);
     const horizontal = Math.abs(a) >= Math.abs(b);
     const left = horizontal && a < 0 ? x - advance : x;
-    return [{
+    const right = left + (horizontal ? advance : height);
+    return splitLinks({
       text: item.str, ...font, baseline, size, rtl: item.dir === 'rtl',
-      left, right: left + (horizontal ? advance : height),
+      left, right,
       top: baseline - height * (style?.ascent || 0.85),
       bottom: baseline + height * Math.abs(style?.descent || 0.2),
-    }];
+    }, links);
   });
 }
 
@@ -57,6 +93,26 @@ function imageBoxes(coords: ArrayLike<number> | undefined, width: number, height
     if (result.some((other) => Math.abs(other.left - box.left) < 1 && Math.abs(other.top - box.top) < 1 &&
       Math.abs(other.right - box.right) < 1 && Math.abs(other.bottom - box.bottom) < 1)) continue;
     result.push(box);
+  }
+  return mergeTiles(result);
+}
+
+/** Some producers slice one picture into strips; put it back together. */
+function mergeTiles(boxes: PdfBox[]): PdfBox[] {
+  const result = [...boxes];
+  for (let i = 0; i < result.length; i++) {
+    for (let j = i + 1; j < result.length; j++) {
+      const a = result[i], b = result[j];
+      const sameX = Math.abs(a.left - b.left) < 1.5 && Math.abs(a.right - b.right) < 1.5;
+      const sameY = Math.abs(a.top - b.top) < 1.5 && Math.abs(a.bottom - b.bottom) < 1.5;
+      const union = bounds([a, b]);
+      const inside = [a, b].some((box) => Math.abs(union.left - box.left) < 1 && Math.abs(union.right - box.right) < 1 && Math.abs(union.top - box.top) < 1 && Math.abs(union.bottom - box.bottom) < 1);
+      if (!inside && !((sameX || sameY) && overlaps(a, b, 1.5))) continue;
+      result[i] = union;
+      result.splice(j, 1);
+      i = -1;
+      break;
+    }
   }
   return result;
 }
@@ -86,49 +142,67 @@ function imageHtml(asset: string, alt: string): string {
 
 async function convertPage(
   page: PDFPageProxy, preserveLayout: boolean, signal: AbortSignal, storeImage: (blob: Blob) => Promise<string>,
-): Promise<{ html: string; scanned: boolean }> {
+): Promise<{ content: PdfPageContent; reference: string }> {
   const original = page.getViewport({ scale: 1 });
-  const scale = Math.min(3, 1700 / Math.max(original.width, original.height));
+  const scale = Math.min(4, 2200 / Math.max(original.width, original.height));
   const viewport = page.getViewport({ scale });
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
   const graphics = document.createElement('canvas');
   try {
-    const render = page.render({ canvas, viewport, recordImages: true, background: 'white' });
-    const [text, operators] = await Promise.all([page.getTextContent(), page.getOperatorList(), render.promise]);
+    // The print intent does not wait for animation frames, so it is much faster and works in background tabs.
+    const render = page.render({ canvas, viewport, intent: 'print', recordImages: true, background: 'white' });
+    const [text, operators, links] = await Promise.all([page.getTextContent(), page.getOperatorList({ intent: 'print' }), pageLinks(page), render.promise]);
     signal.throwIfAborted();
-    const runs = textRuns(page, text);
-    const number = page.pageNumber;
+    let runs = textRuns(page, text, links);
+    const size = { width: original.width, height: original.height };
     if (!runs.some((run) => run.text.trim())) {
-      return { html: imageHtml(await storeImage(await jpeg(canvas)), `Página ${number} del PDF`), scanned: true };
+      return { content: { ...size, runs: [], figures: [], rules: [], scan: await storeImage(await jpeg(canvas)) }, reference: '' };
     }
-    const boxes = imageBoxes(render.imageCoordinates, canvas.width / scale, canvas.height / scale);
+    const images = imageBoxes(render.imageCoordinates, original.width, original.height);
     const coversPage = (box: PdfBox) => box.right - box.left > original.width * 0.88 && box.bottom - box.top > original.height * 0.84;
-    const hasScanWithText = boxes.some(coversPage);
-    const figures: PdfFigure[] = [];
-    const overlapsText = (box: PdfBox) => runs.some((run) => run.text.trim() &&
-      run.left < box.right - 2 && run.right > box.left + 2 && run.top < box.bottom - 2 && run.bottom > box.top + 2);
-    if (boxes.some((box) => !coversPage(box) && overlapsText(box))) {
+    const hasScanWithText = images.some(coversPage);
+    const textInside = (box: PdfBox) => runs.filter((run) => run.text.trim() && overlaps(run, box, -2));
+    // Only text that lies completely inside a picture can be one of its labels; anything else is prose and must survive.
+    const isLabelled = (box: PdfBox) => {
+      const labels = textInside(box);
+      return labels.reduce((sum, run) => sum + run.text.length, 0) <= 240 &&
+        labels.every((run) => run.left >= box.left - 3 && run.right <= box.right + 3 && run.baseline >= box.top - 3 && run.baseline <= box.bottom + 3);
+    };
+    const { rules, drawings, dots } = pdfGraphics(operators, original.transform, size);
+    // Diagrams keep their labels inside the picture instead of scattering them over the page.
+    const diagrams = hasScanWithText ? [] : drawings.filter(isLabelled).map((box) => {
+      const whole = bounds([box, ...textInside({ left: box.left - 8, top: box.top - 8, right: box.right + 8, bottom: box.bottom + 8 }).filter((run) => run.text.length <= 30)]);
+      return { left: Math.max(0, whole.left - 2), top: Math.max(0, whole.top - 2), right: Math.min(original.width, whole.right + 2), bottom: Math.min(original.height, whole.bottom + 2) };
+    });
+    const boxes = [...diagrams, ...images.filter((box) => !coversPage(box) && (box.right - box.left >= 14 || box.bottom - box.top >= 14) &&
+      !diagrams.some((diagram) => overlaps(box, diagram)))];
+    const labelled = boxes.filter((box) => diagrams.includes(box) || (box.right - box.left > 100 && box.bottom - box.top > 60 && textInside(box).length > 0 && isLabelled(box)));
+    const inside = new Set(labelled.flatMap(textInside).filter((run) => labelled.some((box) => run.left >= box.left - 3 && run.right <= box.right + 3)));
+    const remaining = runs.filter((run) => !inside.has(run));
+    if (boxes.some((box) => !labelled.includes(box) && textInside(box).length)) {
       graphics.width = canvas.width;
       graphics.height = canvas.height;
       await page.render({
-        canvas: graphics, viewport, background: 'white',
+        canvas: graphics, viewport, intent: 'print', background: 'white',
         operationsFilter: (index, list) => list.fnArray[index] !== OPS.showText && list.fnArray[index] !== OPS.showSpacedText,
       }).promise;
     }
+    const figures: PdfFigure[] = [];
     for (const box of boxes) {
-      if (coversPage(box)) continue;
       signal.throwIfAborted();
-      const source = graphics.width === canvas.width && overlapsText(box) ? graphics : canvas;
+      const source = graphics.width === canvas.width && !labelled.includes(box) && textInside(box).length ? graphics : canvas;
       figures.push({ ...box, asset: await storeImage(await cropImage(source, box, scale)) });
     }
-    let html = editablePdfPage(runs, figures, pdfRules(operators, original.transform), original.width);
-    if (preserveLayout || hasScanWithText) {
-      const image = imageHtml(await storeImage(await jpeg(canvas)), `Página ${number} del PDF`);
-      html += `<details class="knote-pdf-reference"><summary>Original de la página ${number}</summary><div>${image}</div></details>`;
-    }
-    return { html, scanned: false };
+    runs = [...remaining, ...bulletRuns(dots.filter((dot) => !boxes.some((box) => overlaps(dot, box))), remaining)];
+    const reference = preserveLayout || hasScanWithText ? await storeImage(await jpeg(canvas)) : '';
+    return {
+      content: { ...size, runs, figures, rules: rules.filter((rule) => !diagrams.some((box) => rule.horizontal
+        ? rule.axis > box.top && rule.axis < box.bottom && rule.from < box.right && rule.to > box.left
+        : rule.axis > box.left && rule.axis < box.right && rule.from < box.bottom && rule.to > box.top)) },
+      reference,
+    };
   } finally {
     canvas.width = canvas.height = graphics.width = graphics.height = 0;
     page.cleanup();
@@ -161,16 +235,25 @@ export async function importPdf(
   }
   try {
     const pdf = await task.promise;
-    let content = RICH_PREFIX;
-    let scannedPages = 0;
+    const pages: PdfPageContent[] = [];
+    let references = '';
     for (let n = 1; n <= pdf.numPages; n++) {
       signal.throwIfAborted();
       progress(n, pdf.numPages);
       const page = await convertPage(await pdf.getPage(n), preserveLayout, signal, storeImage);
-      if (page.scanned) scannedPages++;
-      content += (n > 1 ? '<hr class="knote-page-break">' : '') + page.html;
-      if (content.length > 2_000_000) throw new Error('El texto supera el tamaño de una página de KNote. Divide el PDF e inténtalo de nuevo.');
+      pages.push(page.content);
+      if (page.reference) references += `<details class="knote-pdf-reference"><summary>Original de la página ${n}</summary><div>${imageHtml(page.reference, `Página ${n} del PDF`)}</div></details>`;
     }
+    const content = RICH_PREFIX + editablePdf(pages) + references;
+    if (content.length > 2_000_000) throw new Error('El texto supera el tamaño de una página de KNote. Divide el PDF e inténtalo de nuevo.');
+    // Repeated logos and other discarded pictures must not stay in storage.
+    for (const [id, release] of retained) {
+      if (content.includes(id)) continue;
+      release();
+      retained.delete(id);
+      await deleteBlockImage(id);
+    }
+    const scannedPages = pages.filter((page) => page.scan).length;
     signal.throwIfAborted();
     accept({ title: file.name.replace(/\.pdf$/i, '').trim().slice(0, 500) || 'Documento importado', content, scannedPages });
     committed = true;
