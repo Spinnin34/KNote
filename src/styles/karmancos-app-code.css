@@ -242,7 +242,6 @@
   padding: .5rem .85rem;
   color: var(--balsa-role-foreground);
   font: .8rem/1.55 var(--balsa-font-mono, "Cascadia Code", Consolas, monospace);
-  scrollbar-color: color-mix(in oklab, var(--balsa-role-secondary) 50%, transparent) transparent;
 }
 .knote-code-console-scroll:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: -2px; }
 .knote-code-console-line { margin: 0 0 .25rem; overflow-wrap: anywhere; white-space: pre-wrap; }

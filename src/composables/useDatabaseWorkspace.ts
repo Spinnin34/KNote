@@ -501,6 +501,18 @@ function entriesForSelectedDate(page: WorkspacePage): PageEntry[] {
     return date?.toDateString() === selected.toDateString();
   });
 }
+/** The next dated entries from today on, without the ones already listed for the selected day. */
+function upcomingEntries(page: WorkspacePage, limit = 5): PageEntry[] {
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const selected = selectedDate.value instanceof Date ? selectedDate.value.toDateString() : '';
+  return page.entries
+    .map((entry) => ({ entry, date: entryCalendarDate(entry) }))
+    .filter((item): item is { entry: PageEntry; date: Date } => Boolean(item.date && item.date >= today && item.date.toDateString() !== selected))
+    .sort((left, right) => left.date.getTime() - right.date.getTime())
+    .slice(0, limit)
+    .map(({ entry }) => entry);
+}
 function entryDoneChanged(page: WorkspacePage, entry: PageEntry, done: boolean): void {
   entry.done = done;
   entry.status = done ? 'Hecho' : 'Por hacer';
@@ -520,6 +532,6 @@ function entryDoneChanged(page: WorkspacePage, entry: PageEntry, done: boolean):
     updateDetailContent, addDetailSubtask, focusNewSubtask, setDetailSubtaskTitle,
     setDetailSubtaskDone, setDetailPriority, setDetailStatus,
     handleBoardDragStart, handleBoardDragOver, dropBoardEntry, handleBoardDragEnd,
-    entryDateLabel, entryCalendarDate, entriesForSelectedDate, entryDoneChanged,
+    entryDateLabel, entryCalendarDate, entriesForSelectedDate, upcomingEntries, entryDoneChanged,
   };
 }

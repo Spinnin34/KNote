@@ -23,6 +23,8 @@ const rawProps = withDefaults(defineProps<{
   min?: Date;
   max?: Date;
   disabledDates?: (date: Date) => boolean;
+  /** Adds a dot under the days that hold something, such as an event. */
+  markedDates?: (date: Date) => boolean;
   outsideDays?: boolean;
   fixedWeeks?: boolean;
   months?: 1 | 2;
@@ -53,6 +55,7 @@ const initialFocusDate = isDisabled(initialMonthDate)
   : initialMonthDate;
 const visibleMonth = ref(startOfMonth(initialMonthDate));
 const focusedKey = ref(dateKey(initialFocusDate));
+const todayKey = computed(() => { void visibleMonth.value; return dateKey(new Date()); });
 
 function startOfDay(date: Date): Date { return new Date(date.getFullYear(), date.getMonth(), date.getDate()); }
 function startOfMonth(date: Date): Date { return new Date(date.getFullYear(), date.getMonth(), 1); }
@@ -134,6 +137,7 @@ function dayClasses(date: Date, month: Date): string {
   return mergeClasses(
     "grid size-10 place-items-center rounded-balsa-control text-sm font-normal tabular-nums transition-colors hover:bg-balsa-muted focus-visible:outline-2 focus-visible:outline-balsa-focus-ring disabled:cursor-not-allowed disabled:opacity-35",
     date.getMonth() !== month.getMonth() && "text-balsa-muted-foreground",
+    dateKey(date) === todayKey.value && !isSelected(date) && "font-semibold ring-1 ring-inset ring-balsa-border",
     isInRange(date) && "bg-balsa-selected text-balsa-selected-foreground",
     isSelected(date) && "bg-balsa-primary text-balsa-primary-foreground hover:bg-balsa-primary-hover",
   );
@@ -203,6 +207,12 @@ watch(() => props.month, (month) => {
   visibleMonth.value = startOfMonth(month);
   focusedKey.value = dateKey(firstEnabledDate(visibleMonth.value) ?? visibleMonth.value);
 });
+// A date chosen from outside, such as a "today" button, brings its month into view.
+watch(model, (value) => {
+  if (props.mode !== "single" || props.month || !(value instanceof Date)) return;
+  if (dateKey(startOfMonth(value)) !== dateKey(visibleMonth.value)) visibleMonth.value = startOfMonth(value);
+  focusedKey.value = dateKey(value);
+});
 </script>
 
 <template>
@@ -219,17 +229,17 @@ watch(() => props.month, (month) => {
   >
     <header class="mb-balsa-lg flex items-center justify-between gap-balsa-md">
       <Button shape="fab" size="sm" variant="outline" :prefix-icon="ChevronLeft" aria-label="Mes anterior" :disabled="props.disabled || !canChangeMonth(-1)" @click="changeMonth(-1)" />
-      <p class="text-sm font-semibold">{{ monthFormatter.format(visibleMonth) }}</p>
+      <p class="text-sm font-semibold first-letter:uppercase">{{ monthFormatter.format(visibleMonth) }}</p>
       <Button shape="fab" size="sm" variant="outline" :prefix-icon="ChevronRight" aria-label="Mes siguiente" :disabled="props.disabled || !canChangeMonth(1)" @click="changeMonth(1)" />
     </header>
     <div :class="monthsClasses">
       <div v-for="displayedMonth in displayedMonths" :key="dateKey(displayedMonth)">
         <p v-if="props.months === 2" class="mb-balsa-xs text-center text-sm font-semibold">{{ monthFormatter.format(displayedMonth) }}</p>
         <div role="grid" :aria-label="monthFormatter.format(displayedMonth)">
-          <div role="row" class="grid grid-cols-7">
+          <div role="row" class="grid grid-cols-7 justify-items-center">
             <span v-for="weekday in weekdays" :key="weekday.getDay()" role="columnheader" class="grid size-10 place-items-center text-xs font-normal text-balsa-muted-foreground">{{ weekdayFormatter.format(weekday) }}</span>
           </div>
-          <div v-for="(week, weekIndex) in Math.ceil(monthGrid(displayedMonth).length / 7)" :key="weekIndex" role="row" class="grid grid-cols-7">
+          <div v-for="(week, weekIndex) in Math.ceil(monthGrid(displayedMonth).length / 7)" :key="weekIndex" role="row" class="grid grid-cols-7 justify-items-center">
             <template v-for="date in monthGrid(displayedMonth).slice((week - 1) * 7, week * 7)" :key="dateKey(date)">
               <span v-if="!props.outsideDays && date.getMonth() !== displayedMonth.getMonth()" class="size-10" aria-hidden="true"></span>
               <button
@@ -242,6 +252,8 @@ watch(() => props.month, (month) => {
                 :tabindex="dateKey(date) === focusedKey ? 0 : -1"
                 :aria-label="fullFormatter.format(date)"
                 :aria-selected="isSelected(date)"
+                :aria-current="dateKey(date) === todayKey ? 'date' : undefined"
+                :data-marked="props.markedDates?.(date) || undefined"
                 @click="selectDate(date)"
                 @keydown="handleDayKeydown($event, date)"
               >{{ dayFormatter.format(date) }}</button>

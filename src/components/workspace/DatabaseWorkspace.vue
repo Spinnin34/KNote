@@ -165,6 +165,19 @@ const widths = computed(() => {
   if (unusedWidth > 0 && flexible.length) {
     const extra = Math.floor(unusedWidth / flexible.length);
     flexible.forEach((column, index) => { values[column.id] = Math.min(700, values[column.id] + extra + Number(index < unusedWidth % flexible.length)); });
+  } else if (unusedWidth < 0 && availableWidth.value >= 520) {
+    // Text columns give up a little room first, so a few pixels never force a sideways scroll.
+    const minimums: Record<string, number> = { content: 150, title: 230 };
+    const shrinkable = ['content', 'title'].flatMap((id) => flexible.find((column) => column.id === id) ?? []);
+    const room = shrinkable.reduce((sum, column) => sum + Math.max(0, values[column.id] - minimums[column.id]), 0);
+    if (room >= -unusedWidth) {
+      let missing = -unusedWidth;
+      for (const column of shrinkable) {
+        const taken = Math.min(missing, Math.max(0, values[column.id] - minimums[column.id]));
+        values[column.id] -= taken;
+        missing -= taken;
+      }
+    }
   }
   return values;
 });

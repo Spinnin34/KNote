@@ -1,5 +1,7 @@
 import { createApp } from 'vue';
 import App from './App.vue';
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/inter/wght-italic.css';
 import './style.css';
 import './styles/karmancos-app.css';
 import './styles/karmancos-app-cloud.css';

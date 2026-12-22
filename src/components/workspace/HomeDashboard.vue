@@ -10,7 +10,7 @@ import Link from '@/components/ui/Link.vue';
 import Progress from '@/components/ui/Progress.vue';
 import Tabs from '@/components/ui/Tabs.vue';
 import type { PageType, TodayTask, WorkspacePage } from '@/domain/workspace/types';
-import { ArrowUpRight, Clock3, Files, Plus, Star, StickyNote, X } from '@lucide/vue';
+import { ArrowUpRight, Clock3, CornerDownLeft, Files, Plus, Star, StickyNote, X } from '@lucide/vue';
 
 const {
   dateLabel,
@@ -92,7 +92,7 @@ function todayTaskChanged(id: string, done: boolean): void { emit('today-task-ch
     <Card variant="glass" padding="sm" class="knote-quick-capture">
       <Icon :icon="StickyNote" size="md" />
       <Input id="quick-capture" v-model="quickCapture" label="Captura rápida" placeholder="Escribe una idea…" size="sm" variant="surface" @keydown.enter="onCaptureEnter" />
-      <Button variant="soft" color="neutral" size="sm" :prefix-icon="ArrowUpRight" aria-label="Guardar idea" title="Guardar idea" :disabled="!quickCapture.trim()" @click="captureQuickNote" />
+      <Button variant="soft" color="neutral" size="sm" :prefix-icon="CornerDownLeft" aria-label="Guardar idea" title="Guardar idea (Intro)" :disabled="!quickCapture.trim()" @click="captureQuickNote" />
     </Card>
     <div class="knote-dashboard-grid">
       <Tabs id="home-pages" v-model="view" :items="views" label="Páginas" type="underline" size="sm" :panel-surface="false" class="knote-home-tabs">

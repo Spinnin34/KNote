@@ -223,6 +223,10 @@ const greeting = computed(() => {
   return hour < 12 ? 'Buenos días' : hour < 20 ? 'Buenas tardes' : 'Buenas noches';
 });
 const dateLabel = computed(() => new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(currentTime.value)));
+const selectedDateIsToday = computed(() => selectedDate.value instanceof Date && selectedDate.value.toDateString() === new Date(currentTime.value).toDateString());
+const calendarEventDays = computed(() => new Set(activePage.value?.type === 'calendar'
+  ? activePage.value.entries.flatMap((entry) => entryCalendarDate(entry)?.toDateString() ?? [])
+  : []));
 const selectedDateLabel = computed(() => selectedDate.value instanceof Date
   ? new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(selectedDate.value)
   : 'Próximas fechas');
@@ -482,7 +486,7 @@ const {
   updateDetailContent, addDetailSubtask, focusNewSubtask, setDetailSubtaskTitle,
   setDetailSubtaskDone, setDetailPriority, setDetailStatus,
   handleBoardDragStart, handleBoardDragOver, dropBoardEntry, handleBoardDragEnd,
-  entryDateLabel, entryCalendarDate, entriesForSelectedDate, entryDoneChanged,
+  entryDateLabel, entryCalendarDate, entriesForSelectedDate, upcomingEntries, entryDoneChanged,
 } = useDatabaseWorkspace({
   pages, selectedId, databaseViewStates, activePage, nonDatabaseActiveView, entryInspectorOpen,
   deleteEntryModalOpen, detailPageId, detailEntryId, entryInspectorScroll,
@@ -514,10 +518,7 @@ function setActive(id: string, updateHistory = true): void {
   if (page?.type === 'database' || page?.type === 'board') {
     if (!databaseViewStates.value[page.id]) databaseViewStates.value[page.id] = defaultDatabaseViewState(page);
   } else nonDatabaseActiveView.value = page?.type === 'calendar' ? 'calendar' : 'board';
-  if (page?.type === 'calendar' && page.entries[0]?.due) {
-    const firstDate = new Date(page.entries[0].due.length === 10 ? page.entries[0].due + 'T12:00:00' : page.entries[0].due);
-    if (!Number.isNaN(firstDate.getTime())) selectedDate.value = firstDate;
-  }
+  if (page?.type === 'calendar') selectedDate.value = new Date();
   if (updateHistory) {
     const fragment = id === 'home' ? '' : '#' + encodeURIComponent(id);
     if (window.location.hash !== fragment) window.history.pushState({ pageId: id }, '', window.location.pathname + window.location.search + fragment);
@@ -1186,7 +1187,7 @@ onBeforeUnmount(() => {
       <template #header>
         <div class="knote-sidebar-header">
           <div class="knote-side-shortcuts">
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="House" @click="goHome">Inicio</Button>
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="House" :aria-current="selectedId === 'home' ? 'page' : undefined" @click="goHome">Inicio</Button>
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="MessageCircle" aria-label="Reuniones" title="Abrir reuniones" @click="openMeetings" />
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="NotebookPen" aria-label="Nueva página" title="Nueva página (Ctrl + N)" @click="openCreatePage('doc')" />
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar" title="Buscar (Ctrl + K)" @click="commandOpen = true" />
@@ -1231,7 +1232,6 @@ onBeforeUnmount(() => {
             <span class="knote-workspace-mark">K</span>
             <span><strong>Mi espacio</strong><small>Personal</small></span>
           </template>
-          <Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" aria-label="Crear una página" title="Crear una página" @click="openCreatePage()" />
           <Button variant="glass" color="neutral" size="sm" :prefix-icon="Settings2" aria-label="Personalizar espacio" title="Personalizar espacio" @click="preferencesOpen = true" />
         </div>
       </template>
@@ -1367,7 +1367,7 @@ onBeforeUnmount(() => {
             <Button v-if="cloudWorkspace.conflicts.value.length" variant="soft" color="destructive" size="sm" :disabled="cloudWorkspace.isResolving.value" @click="conflictDialogOpen = true">Revisar conflicto</Button>
           </template>
           <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" aria-label="Compartir página" title="Controla si esta página sigue privada o se publica con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
-          <Button v-if="activePage && activePage.type !== 'code'" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
+          <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" class="knote-topbar-favorite" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
           <DropdownMenu v-if="activePage" id="page-actions" label="Más acciones de página" align="end" variant="surface" :items="pageMenuItems" @select="onPageMenu">
             <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>
           </DropdownMenu>
@@ -1418,7 +1418,7 @@ onBeforeUnmount(() => {
             <p>{{ pageChildren(activePage.id).length === 1 ? '1 página' : pageChildren(activePage.id).length + ' páginas' }} dentro de esta carpeta</p>
           </header>
           <section class="knote-section knote-folder-contents">
-            <div class="knote-section-heading knote-section-heading--compact"><div><span class="knote-overline">EN ESTA CARPETA</span><h2>Páginas</h2></div><Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="openCreatePage('doc', activePage.id)">Añadir</Button></div>
+            <div class="knote-section-heading knote-section-heading--compact"><h2>Páginas</h2><Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="openCreatePage('doc', activePage.id)">Añadir</Button></div>
             <ul class="knote-folder-list">
               <li v-for="child in pageChildren(activePage.id)" :key="child.id">
                 <span class="knote-list-icon" :style="pageIconStyle(child)"><Icon :icon="pageIcon(child)" size="sm" /></span>
@@ -1471,11 +1471,11 @@ onBeforeUnmount(() => {
 
             <template v-if="activePage.type === 'tasks'">
               <section class="knote-section knote-task-page">
-                <div class="knote-section-heading knote-section-heading--compact"><div><span class="knote-overline">PROGRESO</span><h2>Pasos de la lista</h2></div><div class="knote-section-actions"><Badge variant="outline" color="secondary" size="sm">{{ activePage.entries.filter((entry) => entry.done).length }} / {{ activePage.entries.length }}</Badge><Button variant="glass" color="neutral" size="sm" :prefix-icon="Plus" @click="openEntryModal()">Añadir paso</Button></div></div>
+                <div class="knote-section-heading knote-section-heading--compact"><h2>Pasos de la lista</h2><div class="knote-section-actions"><Badge variant="outline" color="secondary" size="sm">{{ activePage.entries.filter((entry) => entry.done).length }} / {{ activePage.entries.length }}</Badge><Button variant="glass" color="neutral" size="sm" :prefix-icon="Plus" @click="openEntryModal()">Añadir paso</Button></div></div>
                 <Progress label="Progreso de la lista" :value="activePage.entries.length ? Math.round(activePage.entries.filter((entry) => entry.done).length / activePage.entries.length * 100) : 0" :show-value="false" color="info" size="sm" />
                 <ul class="knote-today-list knote-page-task-list">
-                  <li v-for="entry in activePage.entries" :key="entry.id">
-                    <Icon :icon="entryIcon(entry)" size="sm" class="knote-task-list-icon" :style="entryIconStyle(entry)" aria-hidden="true" />
+                  <li v-for="entry in activePage.entries" :key="entry.id" :data-done="Boolean(entry.done)">
+                    <Icon v-if="entry.icon" :icon="entryIcon(entry)" size="sm" class="knote-task-list-icon" :style="entryIconStyle(entry)" aria-hidden="true" />
                     <Checkbox :id="'entry-' + entry.id" :model-value="Boolean(entry.done)" :label="entry.title" size="sm" variant="surface" @update:model-value="(done) => entryDoneChanged(activePage!, entry, done)" />
                     <Badge v-if="entry.tag" variant="outline" color="secondary" size="sm">{{ entry.tag }}</Badge>
                     <Button variant="soft" color="neutral" size="sm" shape="fab" :prefix-icon="ArrowUpRight" :aria-label="'Editar ' + entry.title" :title="'Editar ' + entry.title" @click="openEntryDetails(activePage, entry)" />
@@ -1487,13 +1487,19 @@ onBeforeUnmount(() => {
 
             <template v-else-if="activePage.type === 'calendar'">
               <div class="knote-calendar-view">
-                <Calendar :id="'calendar-' + activePage.id" v-model="selectedDate" label="Calendario de la página" mode="single" locale="es-ES" :week-starts-on="1" :months="1" class="knote-calendar" />
+                <Calendar :id="'calendar-' + activePage.id" v-model="selectedDate" label="Calendario de la página" mode="single" locale="es-ES" :week-starts-on="1" :months="1" :marked-dates="(date) => calendarEventDays.has(date.toDateString())" class="knote-calendar" />
                 <section class="knote-calendar-agenda">
-                  <div class="knote-agenda-heading"><div><span class="knote-overline">AGENDA</span><h2>{{ selectedDateLabel }}</h2></div><Button variant="glass" color="neutral" size="sm" :prefix-icon="Plus" @click="openEntryModal()">Añadir evento</Button></div>
+                  <div class="knote-agenda-heading"><h2>{{ selectedDateLabel }}</h2><div class="knote-section-actions"><Button v-if="!selectedDateIsToday" variant="glass" color="neutral" size="sm" @click="selectedDate = new Date()">Hoy</Button><Button variant="glass" color="neutral" size="sm" :prefix-icon="Plus" @click="openEntryModal()">Añadir evento</Button></div></div>
                   <ul class="knote-agenda-list">
                     <li v-for="entry in entriesForSelectedDate(activePage)" :key="entry.id" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ entryTagsLabel(entry) }}</span></small></div></li>
-                    <li v-if="!entriesForSelectedDate(activePage).length" class="knote-empty-row">No hay elementos para esta fecha.</li>
+                    <li v-if="!entriesForSelectedDate(activePage).length" class="knote-empty-row">No hay eventos este día.</li>
                   </ul>
+                  <template v-if="upcomingEntries(activePage).length">
+                    <h3 class="knote-agenda-upcoming">Próximos eventos</h3>
+                    <ul class="knote-agenda-list">
+                      <li v-for="entry in upcomingEntries(activePage)" :key="entry.id" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ entryTagsLabel(entry) }}</span></small></div></li>
+                    </ul>
+                  </template>
                 </section>
               </div>
             </template>

@@ -250,7 +250,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-database-shell .knote-sheet[data-balsa="table"] {
   width: min(100%, calc(var(--knote-sheet-width) + 2px));
   max-width: 100%; border: 1px solid var(--balsa-role-border) !important;
-  border-radius: var(--balsa-radius-control) !important; scrollbar-width: thin;
+  border-radius: var(--balsa-radius-control) !important;
 }
 .knote-database-shell .knote-sheet table {
   width: var(--knote-sheet-width); min-width: 0; table-layout: fixed; border-collapse: separate; border-spacing: 0;
@@ -516,8 +516,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 /* ── Task panel: one left edge for title, properties, subtasks and document ─────────── */
 .knote-entry-inspector-scroll {
   --knote-task-edge: 3.4rem;
-  padding: 2rem var(--knote-task-edge) 7rem; scrollbar-width: thin;
-  scrollbar-color: color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent) transparent;
+  padding: 2rem var(--knote-task-edge) 7rem;
 }
 .knote-entry-inspector-scroll > * { max-width: 46rem; }
 .knote-entry-detail-title-row { display: flex !important; flex-direction: column; align-items: stretch; gap: .55rem; margin-bottom: 1.25rem; }

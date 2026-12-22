@@ -111,7 +111,7 @@ const visibleEvents = computed(() => {
     <div v-else-if="page.type === 'calendar'" class="knote-calendar-view">
       <Calendar
         id="public-calendar" v-model="selectedDate" label="Días con eventos" mode="single" locale="es-ES" :week-starts-on="1" :month="month"
-        :disabled-dates="(date) => !eventDates.has(dateKey(date))"
+        :disabled-dates="(date) => !eventDates.has(dateKey(date))" :marked-dates="(date) => eventDates.has(dateKey(date))"
       />
       <section class="knote-calendar-agenda">
         <div class="knote-agenda-heading">

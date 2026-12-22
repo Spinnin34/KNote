@@ -9,7 +9,7 @@ import { basicSetup } from 'codemirror';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { EditorView, hoverTooltip, keymap, type Tooltip } from '@codemirror/view';
-import { AlertCircle, ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronUp, Code2, Download, LayoutPanelTop, LoaderCircle, MoreHorizontal, PanelBottom, PanelRight, Play, Replace, Search, Square, Terminal, Trash2, Upload, X } from '@lucide/vue';
+import { AlertCircle, ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronUp, Code2, Download, FileCode2, LayoutPanelTop, LoaderCircle, PanelBottom, PanelRight, Play, Replace, Search, Square, Terminal, Trash2, Upload, X } from '@lucide/vue';
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import Attachment, { type AttachmentRejection } from '@/components/ui/Attachment.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -1024,7 +1024,7 @@ onBeforeUnmount(() => {
     <Teleport to="#knote-code-actions-target">
       <div class="knote-code-actions" aria-label="Acciones de Python">
         <DropdownMenu :id="`python-script-actions-${pageId}`" label="Acciones del script" align="end" variant="surface" :items="scriptItems" @select="handleScriptAction">
-          <template #trigger><Icon :icon="MoreHorizontal" size="sm" /><span class="sr-only">Acciones del script</span></template>
+          <template #trigger><Icon :icon="FileCode2" size="sm" /><span class="sr-only">Acciones del script</span></template>
         </DropdownMenu>
         <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar y reemplazar" title="Buscar y reemplazar (Ctrl/Cmd+F)" :disabled="!editor" @click="openFind()"><span class="knote-code-search-label">Buscar</span></Button>
         <DropdownMenu :id="`python-layout-${pageId}`" label="Distribución del editor" align="end" variant="surface" :items="layoutItems" @select="changeLayout">
@@ -1128,7 +1128,7 @@ onBeforeUnmount(() => {
           </div>
           <div ref="editorHost" class="knote-code-editor-host" aria-label="Código Python" />
           <div v-if="signatureHelp" class="knote-code-signature" role="status">{{ signatureHelp }}</div>
-          <div class="knote-code-statusbar"><span>Línea {{ currentLine }}, columna {{ currentColumn }}</span><span>{{ lineCount }} líneas · {{ characterCount }} caracteres</span><span>{{ jediReady ? 'Ayuda contextual activa' : 'Sugerencias locales activas' }}</span></div>
+          <div class="knote-code-statusbar"><span>Línea {{ currentLine }}, columna {{ currentColumn }}</span><span>{{ lineCount }} {{ lineCount === 1 ? 'línea' : 'líneas' }} · {{ characterCount }} {{ characterCount === 1 ? 'carácter' : 'caracteres' }}</span><span>{{ jediReady ? 'Ayuda contextual activa' : 'Sugerencias locales activas' }}</span></div>
         </div>
       </template>
 
