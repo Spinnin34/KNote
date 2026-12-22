@@ -200,7 +200,6 @@ const karmancosWebOrigin = computed(() => window.location.origin);
 const appPreferencesStyle = computed(() => ({
   '--knote-glass-alpha': preferences.value.glass === 'soft' ? '50%' : preferences.value.glass === 'deep' ? '84%' : '68%',
   '--knote-glass-blur': preferences.value.glass === 'soft' ? '12px' : preferences.value.glass === 'deep' ? '30px' : '20px',
-  '--knote-canvas-width': preferences.value.width === 'compact' ? '48rem' : preferences.value.width === 'wide' ? '72rem' : '56rem',
 }));
 async function signOutAndCloseAccount(close: () => void): Promise<void> {
   await signOutFromKarmancos();
@@ -1146,7 +1145,7 @@ onBeforeUnmount(() => {
       <strong>Revisa tus espacios para continuar</strong>
       <span>Los cambios locales se conservan.</span>
     </div>
-    <div v-if="appReady" class="knote-shell" :data-density="preferences.density" :data-sidebar="sidebarMode" :data-sidebar-hidden="sidebarHidden || undefined" :style="appPreferencesStyle">
+    <div v-if="appReady" class="knote-shell" :data-density="preferences.density" :data-width="preferences.width" :data-sidebar="sidebarMode" :data-sidebar-hidden="sidebarHidden || undefined" :style="appPreferencesStyle">
     <button
       v-if="sidebarMode !== 'fixed'"
       class="knote-edge-trigger"

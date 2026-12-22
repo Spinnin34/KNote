@@ -10,6 +10,7 @@
 :root[data-palette="karmancos"] {
   --knote-page-reading: 50rem;
   --knote-page-wide: 80rem;
+  --knote-page-home: 64rem;
   --knote-page-gutter: clamp(1.1rem, 4vw, 3.5rem);
   --knote-page-top: clamp(1.75rem, 5vh, 3rem);
   --knote-control-height: 2rem;
@@ -25,6 +26,10 @@
   --knote-progress: color-mix(in oklab, var(--balsa-role-accent) 78%, var(--balsa-role-background));
 }
 
+/* "Ancho de página" in the settings; the values above are the standard width. */
+.knote-shell[data-width="compact"] { --knote-page-reading: 40rem; --knote-page-wide: 60rem; --knote-page-home: 52rem; }
+.knote-shell[data-width="wide"] { --knote-page-reading: 68rem; --knote-page-wide: 110rem; --knote-page-home: 84rem; }
+
 /* ── Page column ───────────────────────────────────────────────────────────── */
 .knote-main:not(.knote-main--inspector) > .knote-canvas:is(.knote-canvas--reading, .knote-canvas--wide) {
   width: min(100%, calc(var(--knote-page-reading) + 2 * var(--knote-page-gutter)));
@@ -34,6 +39,8 @@
 .knote-main:not(.knote-main--inspector) > .knote-canvas.knote-canvas--wide {
   width: min(100%, calc(var(--knote-page-wide) + 2 * var(--knote-page-gutter)));
 }
+.knote-main:not(.knote-main--inspector) > .knote-canvas.knote-canvas--home { width: min(100%, calc(var(--knote-page-home) + 14rem)); }
+.knote-canvas--home .knote-home-dashboard { max-width: var(--knote-page-home); }
 .knote-main:not(.knote-main--inspector) > .knote-canvas.knote-canvas--writing { padding-bottom: max(30vh, 8rem); }
 
 /* ── Page header: icon, title, summary. Same anatomy on every page type. ───── */

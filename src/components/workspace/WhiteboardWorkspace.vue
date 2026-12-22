@@ -7,6 +7,7 @@ import type { ExcalidrawImperativeAPI, ExcalidrawProps, ExcalidrawInitialDataSta
 import type { ExcalidrawElement, ExcalidrawFrameElement } from '@excalidraw/excalidraw/element/types';
 import '@excalidraw/excalidraw/index.css';
 import type { WorkspacePage } from '@/domain/workspace/types';
+import { changedStyleKeys, pickWhiteboardStyle, readWhiteboardSettings, writeWhiteboardSettings } from '@/lib/whiteboard-settings';
 
 import Button from '@/components/ui/Button.vue';
 import {
@@ -32,7 +33,9 @@ const toolGroups: readonly (readonly Tool[])[] = [
 const boldIcons = new Set<ToolType>(['arrow', 'line', 'text', 'laser', 'frame']);
 const api = shallowRef<ExcalidrawImperativeAPI>();
 const active = ref<string>('selection');
-const locked = ref(false);
+// Drawing options belong to the person, not to one board: every board opens with the last ones used.
+const settings = readWhiteboardSettings();
+const locked = ref(settings.locked);
 const popupOpen = ref(false);
 const dock = ref<HTMLElement>();
 const indicator = ref<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -61,9 +64,13 @@ function placeIndicator() {
   if (indicator.value && !indicatorReady.value) requestAnimationFrame(() => { indicatorReady.value = true; });
 }
 watch(active, () => nextTick(placeIndicator));
-const dots = ref(true);
+const dots = ref(settings.dots);
 const focused = ref(false);
-const inspector = ref(false);
+const inspector = ref(settings.inspector);
+watch([dots, inspector, locked], () => {
+  Object.assign(settings, { dots: dots.value, inspector: inspector.value, locked: locked.value });
+  writeWhiteboardSettings(settings);
+});
 const selected = ref(false);
 const textOnly = ref(false);
 const hasContent = ref(false);
@@ -172,10 +179,26 @@ function nameNewFrames(elements: readonly ExcalidrawElement[]): boolean {
   return true;
 }
 
+// "Clear canvas" also resets Excalidraw's drawing options. Any other change touches the
+// options one at a time, so a reset is recognisable and the person's options are put back.
+function rememberStyle(elements: readonly ExcalidrawElement[], state: Parameters<NonNullable<ExcalidrawProps['onChange']>>[1]): void {
+  const style = pickWhiteboardStyle(state);
+  const changed = changedStyleKeys(settings.style, style);
+  if (!changed.length) return;
+  const emptied = !elements.some(element => !element.isDeleted);
+  if (emptied && (hasContent.value || changed.length > 1) && api.value && version) {
+    api.value.updateScene({ appState: settings.style as typeof state, captureUpdate: CaptureUpdateAction.NEVER });
+    return;
+  }
+  settings.style = style;
+  writeWhiteboardSettings(settings);
+}
+
 // Ignore selection, cursor and viewport events. Save edits synchronously so
 // switching pages or hiding the window can flush the latest stroke.
 const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) => {
   if (state.isLoading) return;
+  rememberStyle(elements, state);
   if (host.value && (lastZoom !== state.zoom.value || lastX !== state.scrollX || lastY !== state.scrollY)) {
     const scale = state.zoom.value;
     lastZoom = scale;
@@ -251,7 +274,10 @@ onMounted(() => {
     if (!Array.isArray(scene.elements)) throw new Error();
     initialData = {
       ...scene, scrollToContent: true,
-      appState: { currentItemRoughness: 0, currentItemFontFamily: FONT_FAMILY.Nunito, ...scene.appState },
+      appState: {
+        currentItemRoughness: 0, currentItemFontFamily: FONT_FAMILY.Excalifont, ...scene.appState, ...settings.style,
+        activeTool: { type: 'selection', customType: null, lastActiveTool: null, fromSelection: false, locked: settings.locked },
+      },
     };
   } catch {
     error.value = 'No se pudo leer la pizarra. Se conserva el contenido original.';
