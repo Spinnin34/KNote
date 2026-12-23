@@ -11,6 +11,7 @@ function supportedMethods(path: string): readonly string[] | null {
     case '/api/live/page': return ['GET'];
     case '/api/live/change':
     case '/api/live/presence':
+    case '/api/live/pointer':
     case '/api/live/invite':
     case '/api/live/answer':
     case '/api/live/remove': return ['POST'];

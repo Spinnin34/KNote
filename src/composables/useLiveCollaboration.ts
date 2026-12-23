@@ -7,6 +7,7 @@ import { normalizePages } from '@/domain/workspace/normalizers';
 import type { WorkspacePage } from '@/domain/workspace/types';
 import { getBlockImage } from '@/lib/block-images';
 import { CloudRequestError } from '@/lib/cloud-workspace-api';
+import { useLivePointer } from '@/composables/useLivePointer';
 import { answerInvitation, fetchLiveLibrary, fetchLivePage, leaveSharedPage, sendLiveChange, sendLivePresence, uploadMissingAssets } from '@/lib/live-api';
 import { pageAssetIds } from '@/lib/page-assets';
 
@@ -44,6 +45,7 @@ interface PageSync {
 const PUSH_DELAY = 110;
 const POLL_INTERVAL = 4_000;
 const PRESENCE_INTERVAL = 90;
+const SOCKET_PRESENCE_INTERVAL = 25;
 const PRESENCE_REFRESH = 25_000;
 
 /**
@@ -229,9 +231,12 @@ export function useLiveCollaboration(options: LiveOptions) {
       reconnectDelay = 1_000;
       connected.value = true;
       visitors.value = new Map();
+      pointer.connect();
       void refresh().then(() => announce(true));
     } else if (event.type === 'library') void refresh();
+    else if (event.type === 'pointer') pointer.receive(event.client, event.pointer);
     else if (event.type === 'presence') {
+      if (!event.at || visitors.value.get(event.client)?.pageId !== localId(event.at)) pointer.receive(event.client, null);
       const next = new Map(visitors.value);
       const joined = event.at !== null && next.get(event.client)?.pageId !== localId(event.at);
       if (event.at) next.set(event.client, { person: event.person, pageId: localId(event.at), cursor: event.cursor });
@@ -366,6 +371,7 @@ export function useLiveCollaboration(options: LiveOptions) {
       if (source !== opened) return;
       connected.value = false;
       visitors.value = new Map();
+      pointer.disconnect();
       startPolling();
       if (opened.readyState === EventSource.CLOSED) scheduleReconnect();
     };
@@ -389,7 +395,7 @@ export function useLiveCollaboration(options: LiveOptions) {
   function announce(force = false): void {
     if (force) announced = '';
     if (!running || !connected.value || presenceTimer !== undefined || presenceBusy) return;
-    presenceTimer = window.setTimeout(() => { presenceTimer = undefined; void sendPresence(); }, force ? 0 : PRESENCE_INTERVAL);
+    presenceTimer = window.setTimeout(() => { presenceTimer = undefined; void sendPresence(); }, force ? 0 : pointer.ready() ? SOCKET_PRESENCE_INTERVAL : PRESENCE_INTERVAL);
   }
 
   async function sendPresence(): Promise<void> {
@@ -399,6 +405,8 @@ export function useLiveCollaboration(options: LiveOptions) {
     if (!running || !connected.value || text === announced || (!page && !joinedPage)) return;
     // Nobody is watching: joining the page is all the others need to know.
     if (id === joinedPage && announced && !pageVisitors.value.length && Date.now() - presenceSentAt < PRESENCE_REFRESH) return;
+    // The server already knows the page: only the position travels.
+    if (page && id === joinedPage && announced && pointer.send({ ...page, cursor })) { announced = text; presenceSentAt = Date.now(); return; }
     announced = text;
     joinedPage = id;
     presenceSentAt = Date.now();
@@ -422,6 +430,8 @@ export function useLiveCollaboration(options: LiveOptions) {
     return [...visitors.value].filter(([, visitor]) => visitor.pageId === selectedId.value && visitor.person.id !== me.value?.id)
       .map(([id, visitor]) => ({ client: id, person: visitor.person, color: personColor(visitor.person.id, everyone), cursor: visitor.cursor }));
   });
+  const pointer = useLivePointer(client, () => (connected.value && activeRef.value && joinedPage === selectedId.value && pageVisitors.value.length ? activeRef.value : null));
+
   /** People on each page, for the navigation. */
   const presentPeople = computed(() => {
     const result = new Map<string, LivePerson[]>();
@@ -470,6 +480,7 @@ export function useLiveCollaboration(options: LiveOptions) {
     openStream();
   }
   function stop(): void {
+    pointer.disconnect();
     session += 1;
     running = false;
     library = null;
@@ -532,6 +543,7 @@ export function useLiveCollaboration(options: LiveOptions) {
     session += 1;
     running = false;
     source?.close();
+    pointer.disconnect();
     window.clearInterval(heartbeat);
     window.clearInterval(pollTimer);
     window.clearTimeout(reconnectTimer);
@@ -545,6 +557,6 @@ export function useLiveCollaboration(options: LiveOptions) {
 
   return {
     me, invitations, members, pageStates, connected, visitors: pageVisitors, presentPeople,
-    isLive, prepare, start, stop, refresh, touched, touchOwnPages, setCursor, answer, leave, drain,
+    isLive, prepare, start, stop, refresh, touched, touchOwnPages, setCursor, pointers: pointer.pointers, onPointer: pointer.onPointer, setPointer: pointer.set, answer, leave, drain,
   };
 }

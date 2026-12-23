@@ -110,7 +110,7 @@ En la web, desde **Compartir → Editar juntos** puedes invitar a otra persona p
 - Los cambios simultáneos se combinan, y deshacer solo quita los tuyos.
 - Solo quien creó la página puede invitar, quitar el acceso, publicarla o eliminarla. Las personas invitadas pueden editarla y salir de ella.
 
-Los cambios llegan por `GET /api/live/stream` (Server-Sent Events). Si un proxy retiene ese canal, KNote consulta los cambios cada pocos segundos. La presencia se guarda en memoria, así que el servidor debe ejecutarse como un solo proceso.
+Los cambios llegan por `GET /api/live/stream` (Server-Sent Events). Si un proxy retiene ese canal, KNote consulta los cambios cada pocos segundos. Los punteros y cursores se envían por un WebSocket (`/api/live/socket`); si el proxy no lo admite, se usan peticiones normales, con algo más de retraso. La presencia se guarda en memoria, así que el servidor debe ejecutarse como un solo proceso.
 
 ### Imágenes en la pizarra
 

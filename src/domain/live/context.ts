@@ -1,11 +1,15 @@
 import { inject, type ComputedRef, type InjectionKey } from 'vue';
 import type { LiveVisitor } from '@/composables/useLiveCollaboration';
-import type { LiveCursor } from './protocol';
+import type { LiveCursor, LivePointer } from './protocol';
 
 /** What the editors of a page need to show other people and to be seen by them. */
 export interface LiveContext {
   visitors: ComputedRef<LiveVisitor[]>;
   setCursor: (cursor: LiveCursor | null) => void;
+  /** Where the others are pointing. It changes with every frame, so it is not reactive. */
+  pointers: ReadonlyMap<string, LivePointer>;
+  onPointer: (listener: (client: string, pointer: LivePointer | null) => void) => () => void;
+  setPointer: (pointer: LivePointer | null) => void;
 }
 export const liveContextKey: InjectionKey<LiveContext> = Symbol('knote-live');
 

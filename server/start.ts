@@ -2,6 +2,7 @@ import { file, serve } from 'bun';
 import { resolve, sep } from 'node:path';
 import { dispatchApiRequest } from './api-dispatch.js';
 import { crossOriginIsolationHeaders } from './cross-origin-isolation.js';
+import { acceptLiveSocket, liveSocket } from './live-socket.js';
 
 const root = resolve('dist');
 const origin = new URL(process.env.KARMANCOSID_REDIRECT_URI || 'http://localhost:3000').origin;
@@ -43,9 +44,15 @@ const server = serve({
   hostname: process.env.HOST || '0.0.0.0',
   port: Number(process.env.SERVER_PORT || process.env.PORT || 3000),
   maxRequestBodySize: 12 * 1024 * 1024,
+  websocket: liveSocket,
   async fetch(request, server) {
+    const { pathname, search } = new URL(request.url);
+    if (pathname === '/api/live/socket') {
+      const trusted = new Request(origin + pathname + search, { headers: request.headers });
+      return acceptLiveSocket(request, trusted, (data) => server.upgrade(request, { data }));
+    }
     // The live connection stays open for as long as the page does.
-    if (new URL(request.url).pathname === '/api/live/stream') server.timeout(request, 0);
+    if (pathname === '/api/live/stream') server.timeout(request, 0);
     const response = await respond(request);
     const document = response.headers.get('content-type')?.startsWith('text/html') ?? false;
     for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers.get('user-agent'), { document }))) {

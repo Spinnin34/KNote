@@ -18,7 +18,7 @@ vi.mock('./asset-store.js', async (importOriginal) => ({
   loadImage: async () => Buffer.from([1]),
 }));
 const { handleCloudRequest } = await import('./cloud-router');
-const { personId } = await import('./live');
+const { liveInput, openLiveInput, personId } = await import('./live');
 
 const origin = 'https://knote.test';
 const aborts: AbortController[] = [];
@@ -106,6 +106,31 @@ it('shows who is working where and forgets them when they leave or lose access',
   await vi.waitFor(() => expect(bea.events.at(-1)).toEqual({ type: 'library' }));
   expect((await library('bea')).shared).toEqual([]);
   expect((await call('bea', '/api/live/presence', { client: bea.client, owner, page: 'plan', cursor: {} })).status).toBe(403);
+});
+
+it('carries pointers only between people on the same page', async () => {
+  await save('ana', page('plan', { type: 'whiteboard' }));
+  await share('plan');
+  const owner = personId('subject-ana');
+  const [ana, bea] = [await connect('ana'), await connect('bea')];
+  const pointers = () => ana.events.filter((event) => event.type === 'pointer');
+  const input = { close: vi.fn() };
+  expect(openLiveInput(bea.client, 'subject-ana', input)).toBe(false);
+  expect(openLiveInput(bea.client, 'subject-bea', input)).toBe(true);
+  const move = (x: number, where = 'plan') => liveInput(bea.client, input, JSON.stringify({ owner, page: where, pointer: { x, y: 2, secret: 'x' } }));
+  await call('bea', '/api/live/presence', { client: bea.client, owner, page: 'plan', cursor: null });
+  move(1);
+  await call('ana', '/api/live/presence', { client: ana.client, owner, page: 'plan', cursor: null });
+  move(5);
+  move(6, 'otra');
+  await vi.waitFor(() => expect(pointers()).toEqual([{ type: 'pointer', client: bea.client, pointer: { x: 5, y: 2 } }]));
+  // Requests that arrive late do not move the pointer back.
+  for (const turn of [2, 1]) await call('bea', '/api/live/pointer', { client: bea.client, turn, pointer: { x: turn * 10, y: 0 } });
+  await vi.waitFor(() => expect(pointers().at(-1)).toMatchObject({ pointer: { x: 20 } }));
+  await call('ana', '/api/live/remove', { page: 'plan', person: personId('subject-bea') });
+  move(9);
+  await vi.waitFor(() => expect(bea.events.at(-1)).toEqual({ type: 'library' }));
+  expect(pointers()).toHaveLength(2);
 });
 
 it('shares a folder with the pages inside it, and nothing else', async () => {

@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Collection, Db } from 'mongodb';
 import { applyPagePatch, OWNER_PAGE_FIELDS, SHARED_PAGE_FIELDS, type PagePatch } from '../src/domain/live/page-patch.js';
-import type { LiveCursor, LiveEvent, LiveInvitation, LiveLibrary, LiveMember, LivePerson, LiveSharedPage } from '../src/domain/live/protocol.js';
+import type { LiveCursor, LivePointer, LiveEvent, LiveInvitation, LiveLibrary, LiveMember, LivePerson, LiveSharedPage } from '../src/domain/live/protocol.js';
 import type { WorkspacePage } from '../src/domain/workspace/types.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId, safePage } from './cloud-http.js';
 import type { KarmancosProfile } from './karmancos-auth.js';
-import { inOrder, liveConnections, sendTo, type LiveConnection } from './live-hub.js';
+import { inOrder, liveConnections, sendTo, type LiveConnection, type LiveInput } from './live-hub.js';
 import { getDatabase } from './mongodb.js';
 
 type PersonDocument = { _id: string; subject: string; username: string | null; usernameKey: string | null; name: string; picture: string | null; seenAt: number };
@@ -196,11 +196,26 @@ async function leavePage(db: Db, connection: LiveConnection): Promise<void> {
   if (!page) return;
   connection.page = null;
   connection.cursor = null;
+  connection.audience = null;
   leave(connection, await audience(db, page.owner, page.pageId));
+}
+
+// Answers read from the database before a change in sharing are not remembered after it.
+let sharingVersion = 0;
+
+async function viewers(connection: LiveConnection): Promise<Set<string>> {
+  const page = connection.page;
+  if (connection.audience || !page) return connection.audience ?? new Set();
+  const version = sharingVersion;
+  const found = await audience(await getDatabase(), page.owner, page.pageId);
+  if (version === sharingVersion && connection.page === page) connection.audience = found;
+  return found;
 }
 
 /** Tells everyone involved that pages were shared, moved, added or removed, and shows out whoever lost access. */
 export async function sharingChanged(owner: string, also: readonly string[] = []): Promise<void> {
+  sharingVersion += 1;
+  for (const connection of liveConnections.values()) if (connection.page?.owner === owner) connection.audience = null;
   if (!liveConnections.size) return;
   try {
     const db = await getDatabase();
@@ -212,6 +227,7 @@ export async function sharingChanged(owner: string, also: readonly string[] = []
       if (page?.owner !== owner || await canEditPage(db, connection.subject, owner, page.pageId)) continue;
       connection.page = null;
       connection.cursor = null;
+      connection.audience = null;
       leave(connection, subjects);
     }
     sendTo(subjects, { type: 'library' });
@@ -261,10 +277,12 @@ async function openStream(request: Request, profile: KarmancosProfile, client: s
       };
       let beats = 0;
       const created: LiveConnection = {
-        client, subject: profile.subject, person, page: null, cursor: null,
+        client, subject: profile.subject, person, page: null, cursor: null, audience: null, pointerTurn: 0, input: null,
+        behind: () => (controller.desiredSize ?? 0) <= 0,
         send: (event: LiveEvent) => write(`data: ${JSON.stringify(event)}\n\n`),
         close: () => {
           clearInterval(heartbeat);
+          created.input?.close();
           if (liveConnections.get(client) === created) liveConnections.delete(client);
           void leavePage(db, created).catch((error: unknown) => logFailure('leave', error));
           try { controller.close(); } catch { /* It was already closed. */ }
@@ -313,8 +331,8 @@ function presenceEvent(connection: LiveConnection): LiveEvent {
 function readCursor(value: unknown): LiveCursor | null {
   if (!isRecord(value)) return null;
   const cursor: LiveCursor = {};
-  for (const key of ['at', 'from', 'x', 'y'] as const) if (typeof value[key] === 'number' && Number.isFinite(value[key])) cursor[key] = value[key];
-  for (const key of ['down', 'laser', 'inEntry'] as const) if (value[key] === true) cursor[key] = true;
+  for (const key of ['at', 'from'] as const) if (typeof value[key] === 'number' && Number.isFinite(value[key])) cursor[key] = value[key];
+  if (value.inEntry === true) cursor.inEntry = true;
   if (typeof value.entry === 'string') cursor.entry = value.entry.slice(0, 128);
   if (Array.isArray(value.selected)) cursor.selected = value.selected.filter((id): id is string => typeof id === 'string').slice(0, 200).map((id) => id.slice(0, 64));
   return cursor;
@@ -336,9 +354,66 @@ async function presence(profile: KarmancosProfile, body: Record<string, unknown>
     connection.page = { ...target, ownerId: String(body.owner) };
   }
   connection.cursor = readCursor(body.cursor);
-  const page = connection.page!;
-  sendTo(await audience(db, page.owner, page.pageId), presenceEvent(connection), connection.client);
+  await showCursor(connection);
   return cloudResponse({ connected: true });
+}
+
+async function showCursor(connection: LiveConnection): Promise<void> {
+  const subjects = await viewers(connection);
+  if (connection.page) sendTo(subjects, presenceEvent(connection), connection.client);
+}
+
+function readPointer(value: unknown): LivePointer | null {
+  if (!isRecord(value) || !Number.isFinite(value.x) || !Number.isFinite(value.y)) return null;
+  return { x: value.x as number, y: value.y as number, ...(value.down === true ? { down: true } : {}), ...(value.laser === true ? { laser: true } : {}) };
+}
+
+/** Everyone on the page was checked when they entered it, so a pointer goes straight to them. */
+function showPointer(connection: LiveConnection, value: unknown): void {
+  const page = connection.page;
+  if (!page) return;
+  const event: LiveEvent = { type: 'pointer', client: connection.client, pointer: readPointer(value) };
+  for (const other of liveConnections.values()) {
+    if (other.subject === connection.subject || other.page?.owner !== page.owner || other.page.pageId !== page.pageId) continue;
+    // Only the latest position matters: it does not queue behind old ones.
+    if (!event.pointer || !other.behind()) other.send(event);
+  }
+}
+
+/** For networks without WebSocket: positions may arrive out of order. */
+function pointer(profile: KarmancosProfile, body: Record<string, unknown>): Response {
+  const connection = typeof body.client === 'string' ? liveConnections.get(body.client) : undefined;
+  if (!connection || connection.subject !== profile.subject) return cloudResponse({ connected: false });
+  if (typeof body.turn === 'number' && body.turn > connection.pointerTurn) {
+    connection.pointerTurn = body.turn;
+    showPointer(connection, body.pointer);
+  }
+  return cloudResponse({ connected: true });
+}
+
+export function openLiveInput(client: string, subject: string, input: LiveInput): boolean {
+  const connection = liveConnections.get(client);
+  if (!connection || connection.subject !== subject) return false;
+  connection.input?.close();
+  connection.input = input;
+  return true;
+}
+export function closeLiveInput(client: string, input: LiveInput): void {
+  const connection = liveConnections.get(client);
+  if (connection?.input === input) connection.input = null;
+}
+export function liveInput(client: string, input: LiveInput, text: string): void {
+  const connection = liveConnections.get(client);
+  if (!connection?.page || connection.input !== input) return;
+  let message: unknown;
+  try { message = JSON.parse(text); } catch { return; }
+  // What was sent while leaving a page does not belong to the next one.
+  if (!isRecord(message) || message.page !== connection.page.pageId || message.owner !== connection.page.ownerId) return;
+  if ('pointer' in message) showPointer(connection, message.pointer);
+  else if ('cursor' in message) {
+    connection.cursor = readCursor(message.cursor);
+    void showCursor(connection).catch((error: unknown) => logFailure('cursor', error));
+  }
 }
 
 async function change(profile: KarmancosProfile, body: Record<string, unknown>): Promise<Response> {
@@ -467,6 +542,7 @@ export async function handleLiveRoute(request: Request, path: string): Promise<R
   if (!isRecord(body)) return cloudError('La petición no es válida.', 400);
   if (action === 'change') return change(profile, body);
   if (action === 'presence') return presence(profile, body);
+  if (action === 'pointer') return pointer(profile, body);
   if (action === 'invite') return invite(profile, body);
   if (action === 'answer') return answer(profile, body);
   if (action === 'remove') return remove(profile, body);

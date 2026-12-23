@@ -1,11 +1,19 @@
 import type { LiveCursor, LiveEvent, LivePerson } from '../src/domain/live/protocol.js';
 
+export interface LiveInput { close: () => void }
 export interface LiveConnection {
   client: string;
   subject: string;
   person: LivePerson;
   page: { owner: string; ownerId: string; pageId: string } | null;
   cursor: LiveCursor | null;
+  /** Who can see this page, until the way it is shared changes. */
+  audience: Set<string> | null;
+  /** The order of the pointer positions that arrive in separate requests. */
+  pointerTurn: number;
+  input: LiveInput | null;
+  /** The other side is not reading fast enough. */
+  behind: () => boolean;
   send: (event: LiveEvent) => void;
   close: () => void;
 }

@@ -231,7 +231,7 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
   if (!state.newElement && !state.resizingElement && nameNewFrames(elements)) return;
   if (live && (state.selectedElementIds !== lastSelection)) {
     lastSelection = state.selectedElementIds;
-    reportPointer();
+    reportSelection();
   }
   const next = hashElementsVersion(elements) + ':' + state.viewBackgroundColor + ':' + Object.keys(files).length;
   if (version === next) return;
@@ -410,7 +410,6 @@ const received = new Set<string>();
 let agreedContent = props.page.content;
 let background: string | undefined;
 let lastSelection: unknown;
-let lastPointer: { x: number; y: number; laser: boolean; down: boolean } | null = null;
 function agree(elements: readonly ExcalidrawElement[], color: string | undefined, content: string) {
   agreed.clear();
   // Excalidraw changes its elements in place, so a copy is what can be compared later.
@@ -456,17 +455,13 @@ function receive(content: string) {
 }
 watch(() => props.page.content, receive);
 
-function reportPointer() {
+function reportSelection() {
   const editor = api.value;
   if (!live || !editor) return;
   const selection = Object.keys(editor.getAppState().selectedElementIds).slice(0, 50);
-  live.setCursor(lastPointer || selection.length ? {
-    ...(lastPointer ? { x: Math.round(lastPointer.x), y: Math.round(lastPointer.y) } : {}),
-    ...(lastPointer?.down ? { down: true } : {}), ...(lastPointer?.laser ? { laser: true } : {}),
-    ...(selection.length ? { selected: selection } : {}),
-  } : null);
+  live.setCursor(selection.length ? { selected: selection } : null);
 }
-function forgetPointer() { lastPointer = null; reportPointer(); }
+function forgetPointer() { live?.setPointer(null); }
 const view = ref({ x: 0, y: 0, zoom: 1 });
 // Moving the drawing moves the frames other people have around what they selected.
 const drawing = ref(0);
@@ -478,19 +473,22 @@ function boundsOf(ids: readonly string[]): BoardBounds[] {
   return [{ x: left, y: top, width: right - left, height: bottom - top }];
 }
 /** Pointers and selections are drawn over the board in each person's colour; only the laser trail is Excalidraw's. */
-function showVisitors() {
-  const lasers = (live?.visitors.value ?? []).filter(({ cursor }) => cursor?.laser && cursor.x !== undefined && cursor.y !== undefined);
+function showLasers() {
+  const lasers = (live?.visitors.value ?? []).filter(({ client }) => live?.pointers.get(client)?.laser);
   if (!lasers.length && !api.value?.getAppState().collaborators.size) return;
   api.value?.updateScene({
-    collaborators: new Map(lasers.map(({ client, person, color, cursor }) => [client as SocketId, {
-      id: person.id, socketId: client as SocketId, username: person.username || person.name,
-      color: { background: color, stroke: color }, button: cursor!.down ? 'down' : 'up',
-      pointer: { x: cursor!.x!, y: cursor!.y!, tool: 'laser' },
-    } satisfies Collaborator])),
+    collaborators: new Map(lasers.map(({ client, person, color }) => {
+      const { x, y, down } = live!.pointers.get(client)!;
+      return [client as SocketId, {
+        id: person.id, socketId: client as SocketId, username: person.username || person.name,
+        color: { background: color, stroke: color }, button: down ? 'down' : 'up', pointer: { x, y, tool: 'laser' },
+      } satisfies Collaborator];
+    })),
     captureUpdate: CaptureUpdateAction.NEVER,
   });
 }
-watch(() => live?.visitors.value, showVisitors);
+const stopLasers = live?.onPointer(showLasers);
+onBeforeUnmount(() => { stopLasers?.(); live?.setPointer(null); });
 
 function render() {
   if (!host.value || !root) return;
@@ -498,11 +496,10 @@ function render() {
     excalidrawAPI: instance => {
       api.value = instance;
       loadFiles(initialFiles);
-      showVisitors();
+      showLasers();
     },
     onPointerUpdate: ({ pointer, button }) => {
-      lastPointer = { x: pointer.x, y: pointer.y, laser: pointer.tool === 'laser', down: button === 'down' };
-      reportPointer();
+      live?.setPointer({ x: pointer.x, y: pointer.y, ...(button === 'down' ? { down: true } : {}), ...(pointer.tool === 'laser' ? { laser: true } : {}) });
     },
     initialData, name: props.page.title, langCode: 'es-ES',
     theme: getComputedStyle(host.value).colorScheme === 'dark' ? 'dark' : 'light',

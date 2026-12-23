@@ -1,5 +1,5 @@
 import type { PagePatch } from '@/domain/live/page-patch';
-import type { LiveCursor, LiveLibrary, LivePageRef, LivePerson } from '@/domain/live/protocol';
+import type { LiveCursor, LivePointer, LiveLibrary, LivePageRef, LivePerson } from '@/domain/live/protocol';
 import type { WorkspacePage } from '@/domain/workspace/types';
 import { CloudRequestError } from '@/lib/cloud-workspace-api';
 
@@ -32,6 +32,7 @@ export async function sendLiveChange(client: string, ref: LivePageRef, revision:
 export async function sendLivePresence(client: string, ref: LivePageRef | null, cursor: LiveCursor | null, keepalive = false): Promise<boolean> {
   return (await call<{ connected: boolean }>('/presence', { client, owner: ref?.owner, page: ref?.page ?? null, cursor }, { keepalive })).data.connected;
 }
+export async function sendLivePointer(client: string, turn: number, pointer: LivePointer | null): Promise<void> { await call('/pointer', { client, turn, pointer }); }
 export async function inviteToPage(page: string, username: string): Promise<LivePerson> {
   return (await call<{ person: LivePerson }>('/invite', { page, username })).data.person;
 }

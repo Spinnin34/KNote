@@ -19,13 +19,12 @@ export interface LiveCursor {
   entry?: string;
   /** The same position refers to the text of that entry. */
   inEntry?: boolean;
-  /** Pointer and selection on a whiteboard. */
-  x?: number;
-  y?: number;
-  down?: boolean;
-  laser?: boolean;
+  /** Selection on a whiteboard. */
   selected?: string[];
 }
+
+/** The pointer on a whiteboard moves too often to travel with the rest. */
+export interface LivePointer { x: number; y: number; down?: boolean; laser?: boolean }
 
 export interface LivePageRef { owner: string; page: string }
 export interface LiveSharedPage extends LivePageRef { revision: number; root: boolean; people: LiveMember[]; content: WorkspacePage }
@@ -38,4 +37,5 @@ export type LiveEvent =
   | { type: 'library' }
   | ({ type: 'change'; client: string; from: number; revision: number; patch: PagePatch } & LivePageRef)
   | ({ type: 'stale'; revision: number } & LivePageRef)
+  | { type: 'pointer'; client: string; pointer: LivePointer | null }
   | { type: 'presence'; client: string; person: LivePerson; at: LivePageRef | null; cursor: LiveCursor | null };
