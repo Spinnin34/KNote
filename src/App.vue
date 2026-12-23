@@ -495,7 +495,7 @@ const live = useLiveCollaboration({
   },
   onError: (page, message) => notify('No se guardó un cambio', `${page.title || 'Sin título'}: ${message}`, 'destructive'),
 });
-provide(liveContextKey, { visitors: live.visitors, setCursor: live.setCursor, pointers: live.pointers, onPointer: live.onPointer, setPointer: live.setPointer, sendDraft: live.sendDraft, onDraft: live.onDraft });
+provide(liveContextKey, { visitors: live.visitors, setCursor: live.setCursor, pointers: live.pointers, onPointer: live.onPointer, setPointer: live.setPointer, sendDraft: live.sendDraft, onDraft: live.onDraft, playTime: live.playTime });
 const activeShared = computed(() => Boolean(activePage.value && isSharedPageId(activePage.value.id)));
 const activeMembers = computed(() => live.members.value[selectedId.value] ?? []);
 const presentIds = computed(() => new Set(live.visitors.value.map(({ person }) => person.id)));

@@ -234,8 +234,8 @@ export function useLiveCollaboration(options: LiveOptions) {
       pointer.connect();
       void refresh().then(() => announce(true));
     } else if (event.type === 'library') void refresh();
-    else if (event.type === 'draft') { if (localId(event) === selectedId.value) pointer.receiveDraft(event); }
-    else if (event.type === 'pointer') pointer.receive(event.client, event.pointer);
+    else if (event.type === 'draft') { if (localId(event) === selectedId.value) pointer.receiveDraft(event, event.client, event.time); }
+    else if (event.type === 'pointer') pointer.receive(event.client, event.pointer, event.time);
     else if (event.type === 'presence') {
       if (!event.at || visitors.value.get(event.client)?.pageId !== localId(event.at)) pointer.receive(event.client, null);
       const next = new Map(visitors.value);
@@ -431,7 +431,7 @@ export function useLiveCollaboration(options: LiveOptions) {
     return [...visitors.value].filter(([, visitor]) => visitor.pageId === selectedId.value && visitor.person.id !== me.value?.id)
       .map(([id, visitor]) => ({ client: id, person: visitor.person, color: personColor(visitor.person.id, everyone), cursor: visitor.cursor }));
   });
-  const pointer = useLivePointer(client, () => (connected.value && activeRef.value && joinedPage === selectedId.value && pageVisitors.value.length ? activeRef.value : null));
+  const pointer = useLivePointer(client, () => (connected.value && activeRef.value && joinedPage === selectedId.value && pageVisitors.value.length ? activeRef.value : null), receive);
 
   /** People on each page, for the navigation. */
   const presentPeople = computed(() => {
@@ -558,6 +558,6 @@ export function useLiveCollaboration(options: LiveOptions) {
 
   return {
     me, invitations, members, pageStates, connected, visitors: pageVisitors, presentPeople,
-    isLive, prepare, start, stop, refresh, touched, touchOwnPages, setCursor, pointers: pointer.pointers, onPointer: pointer.onPointer, setPointer: pointer.set, sendDraft: pointer.sendDraft, onDraft: pointer.onDraft, answer, leave, drain,
+    isLive, prepare, start, stop, refresh, touched, touchOwnPages, setCursor, pointers: pointer.pointers, onPointer: pointer.onPointer, setPointer: pointer.set, sendDraft: pointer.sendDraft, onDraft: pointer.onDraft, playTime: pointer.playTime, answer, leave, drain,
   };
 }

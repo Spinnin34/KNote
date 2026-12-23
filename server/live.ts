@@ -370,29 +370,34 @@ function readPointer(value: unknown): LivePointer | null {
 }
 
 /** Everyone on the page was checked when they entered it, so a pointer goes straight to them. */
-function showPointer(connection: LiveConnection, value: unknown): void {
+function showPointer(connection: LiveConnection, value: unknown, time: unknown): void {
   const pointer = readPointer(value);
-  sendToPage(connection, { type: 'pointer', client: connection.client, pointer }, !pointer);
+  sendToPage(connection, { type: 'pointer', client: connection.client, ...readTime(time), pointer }, !pointer);
 }
 
+const readTime = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? { time: value } : {};
+
 /** What is being drawn right now. It is never stored: the edit that follows it is. */
-function showDraft(connection: LiveConnection, value: unknown): void {
+function showDraft(connection: LiveConnection, value: unknown, time: unknown): void {
   if (!isRecord(value) || !Array.isArray(value.updates) || !Array.isArray(value.gone)) return;
   const updates = value.updates.filter((update): update is DraftUpdate => isRecord(update) && isRecord(update.element)
     && typeof update.element.id === 'string' && Number.isSafeInteger(update.element.version) && Number.isSafeInteger(update.element.versionNonce)
     && (update.from === undefined || Number.isSafeInteger(update.from)));
   const gone = value.gone.filter((id): id is string => typeof id === 'string');
   const { ownerId, pageId } = connection.page!;
-  sendToPage(connection, { type: 'draft', client: connection.client, owner: ownerId, page: pageId, updates, gone }, false);
+  sendToPage(connection, { type: 'draft', client: connection.client, ...readTime(time), owner: ownerId, page: pageId, updates, gone }, false);
 }
 
 function sendToPage(connection: LiveConnection, event: LiveEvent, always: boolean): void {
   const page = connection.page;
   if (!page) return;
+  const text = JSON.stringify(event);
   for (const other of liveConnections.values()) {
     if (other.subject === connection.subject || other.page?.owner !== page.owner || other.page.pageId !== page.pageId) continue;
     // Only the latest position matters: it does not queue behind old ones.
-    if (always || !other.behind()) other.send(event);
+    if (!always && (other.input?.behind ?? other.behind)()) continue;
+    if (other.input?.send) other.input.send(text);
+    else other.send(event);
   }
 }
 
@@ -402,7 +407,7 @@ function pointer(profile: KarmancosProfile, body: Record<string, unknown>): Resp
   if (!connection || connection.subject !== profile.subject) return cloudResponse({ connected: false });
   if (typeof body.turn === 'number' && body.turn > connection.pointerTurn) {
     connection.pointerTurn = body.turn;
-    showPointer(connection, body.pointer);
+    showPointer(connection, body.pointer, body.time);
   }
   return cloudResponse({ connected: true });
 }
@@ -425,8 +430,8 @@ export function liveInput(client: string, input: LiveInput, text: string): void 
   try { message = JSON.parse(text); } catch { return; }
   // What was sent while leaving a page does not belong to the next one.
   if (!isRecord(message) || message.page !== connection.page.pageId || message.owner !== connection.page.ownerId) return;
-  if ('pointer' in message) showPointer(connection, message.pointer);
-  else if ('draft' in message) showDraft(connection, message.draft);
+  if ('pointer' in message) showPointer(connection, message.pointer, message.time);
+  else if ('draft' in message) showDraft(connection, message.draft, message.time);
   else if ('cursor' in message) {
     connection.cursor = readCursor(message.cursor);
     void showCursor(connection).catch((error: unknown) => logFailure('cursor', error));

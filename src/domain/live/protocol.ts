@@ -38,6 +38,7 @@ export type LiveEvent =
   | { type: 'library' }
   | ({ type: 'change'; client: string; from: number; revision: number; patch: PagePatch } & LivePageRef)
   | ({ type: 'stale'; revision: number } & LivePageRef)
-  | ({ type: 'draft'; client: string } & BoardDraft & LivePageRef)
-  | { type: 'pointer'; client: string; pointer: LivePointer | null }
+  /** The time is the one of the device where it happened, to repeat the movement at its pace. */
+  | ({ type: 'draft'; client: string; time?: number } & BoardDraft & LivePageRef)
+  | { type: 'pointer'; client: string; time?: number; pointer: LivePointer | null }
   | { type: 'presence'; client: string; person: LivePerson; at: LivePageRef | null; cursor: LiveCursor | null };

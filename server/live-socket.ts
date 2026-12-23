@@ -25,7 +25,11 @@ export const liveSocket = {
   idleTimeout: 60,
   perMessageDeflate: false,
   open(socket: ServerWebSocket<LiveSocketData>) {
-    socket.data.input.close = () => socket.close();
+    Object.assign(socket.data.input, {
+      close: () => socket.close(),
+      send: (text: string) => { socket.send(text); },
+      behind: () => socket.getBufferedAmount() > 64 * 1024,
+    } satisfies LiveInput);
     if (!openLiveInput(socket.data.client, socket.data.subject, socket.data.input)) socket.close(1008);
   },
   message(socket: ServerWebSocket<LiveSocketData>, message: string | Buffer) {

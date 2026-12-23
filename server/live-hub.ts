@@ -1,6 +1,11 @@
 import type { LiveCursor, LiveEvent, LivePerson } from '../src/domain/live/protocol.js';
 
-export interface LiveInput { close: () => void }
+export interface LiveInput {
+  close: () => void;
+  /** Movements go back through the same connection, when there is one. */
+  send?: (text: string) => void;
+  behind?: () => boolean;
+}
 export interface LiveConnection {
   client: string;
   subject: string;

@@ -2,6 +2,7 @@
 import { computed, inject, onBeforeUnmount, watch } from 'vue';
 import type { LiveVisitor } from '@/composables/useLiveCollaboration';
 import { liveContextKey } from '@/domain/live/context';
+import { between, createPlayTrack, type PlayTrack } from '@/domain/live/playout';
 import type { LivePointer } from '@/domain/live/protocol';
 
 export interface BoardBounds { x: number; y: number; width: number; height: number }
@@ -13,50 +14,39 @@ const people = computed(() => props.visitors.map(({ client, person, color, curso
 })));
 
 // Pointers are moved here, frame by frame, without going through the rest of the screen.
-interface Arrow { element: HTMLElement | null; x: number; y: number; shown: boolean; at: number; gap: number }
+interface Arrow { element: HTMLElement | null; track: PlayTrack<LivePointer> | null; at: LivePointer | null }
 const arrows = new Map<string, Arrow>();
 let frame = 0;
-let drawnAt = 0;
 
 function arrowOf(client: string): Arrow {
   let arrow = arrows.get(client);
-  if (!arrow) arrows.set(client, arrow = { element: null, x: 0, y: 0, shown: false, at: 0, gap: 16 });
+  if (!arrow) arrows.set(client, arrow = { element: null, track: null, at: null });
   return arrow;
 }
-function place(client: string, arrow: Arrow): void {
-  const { element, x, y } = arrow;
+function place({ element, at }: Arrow): void {
   if (!element) return;
-  const pointer = live?.pointers.get(client);
-  element.hidden = !pointer || Boolean(pointer.laser);
-  element.toggleAttribute('data-down', Boolean(pointer?.down));
-  element.style.transform = `translate3d(${x * props.view.zoom}px, ${y * props.view.zoom}px, 0)`;
+  element.hidden = !at || Boolean(at.laser);
+  if (!at) return;
+  element.toggleAttribute('data-down', Boolean(at.down));
+  element.style.transform = `translate3d(${at.x * props.view.zoom}px, ${at.y * props.view.zoom}px, 0)`;
 }
-function moved(client: string, pointer: LivePointer | null): void {
+function moved(client: string, pointer: LivePointer | null, time: number): void {
   const arrow = arrowOf(client);
-  const now = performance.now();
-  if (!pointer) arrow.shown = false;
-  else if (!arrow.shown) Object.assign(arrow, { x: pointer.x, y: pointer.y, shown: true, gap: 16 });
-  else arrow.gap += (Math.min(80, now - arrow.at) - arrow.gap) * .2;
-  arrow.at = now;
-  if (!frame) { drawnAt = now; frame = requestAnimationFrame(draw); }
+  if (!pointer) { arrow.track = null; arrow.at = null; place(arrow); return; }
+  arrow.track ??= createPlayTrack();
+  arrow.track.push(time, pointer);
+  frame ||= requestAnimationFrame(draw);
 }
-/** Closes most of the distance on each frame: it hides the gaps between positions without falling behind. */
 function draw(now: number): void {
   frame = 0;
-  const elapsed = Math.max(1, now - drawnAt);
-  drawnAt = now;
   let moving = false;
   for (const [client, arrow] of arrows) {
-    const pointer = live?.pointers.get(client);
-    if (pointer) {
-      const step = 1 - Math.exp(-elapsed / Math.max(8, arrow.gap * .6));
-      const [left, top] = [pointer.x - arrow.x, pointer.y - arrow.y];
-      const near = Math.hypot(left, top) * props.view.zoom < .3;
-      arrow.x = near ? pointer.x : arrow.x + left * step;
-      arrow.y = near ? pointer.y : arrow.y + top * step;
-      moving ||= !near;
-    }
-    place(client, arrow);
+    const step = arrow.track?.read(live?.playTime(client, now) ?? now);
+    if (!step) continue;
+    const { from, to, part, done } = step;
+    arrow.at = { ...from, x: between(from.x, to.x, part), y: between(from.y, to.y, part) };
+    place(arrow);
+    moving ||= !done;
   }
   if (moving) frame = requestAnimationFrame(draw);
 }
@@ -65,12 +55,11 @@ function attach(client: string, element: unknown): void {
   const arrow = arrowOf(client);
   if (arrow.element === element) return;
   arrow.element = element;
-  const pointer = live?.pointers.get(client);
-  if (pointer) Object.assign(arrow, { x: pointer.x, y: pointer.y, shown: true });
-  place(client, arrow);
+  arrow.at ??= live?.pointers.get(client) ?? null;
+  place(arrow);
 }
 const stopPointers = live?.onPointer(moved);
-watch(() => props.view.zoom, () => { arrows.forEach((arrow, client) => place(client, arrow)); }, { flush: 'post' });
+watch(() => props.view.zoom, () => { arrows.forEach(place); }, { flush: 'post' });
 onBeforeUnmount(() => { stopPointers?.(); cancelAnimationFrame(frame); });
 </script>
 

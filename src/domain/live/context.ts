@@ -9,11 +9,13 @@ export interface LiveContext {
   setCursor: (cursor: LiveCursor | null) => void;
   /** Where the others are pointing. It changes with every frame, so it is not reactive. */
   pointers: ReadonlyMap<string, LivePointer>;
-  onPointer: (listener: (client: string, pointer: LivePointer | null) => void) => () => void;
+  onPointer: (listener: (client: string, pointer: LivePointer | null, time: number) => void) => () => void;
+  /** What moment of someone's movements to show on this frame. */
+  playTime: (client: string, now: number) => number;
   setPointer: (pointer: LivePointer | null) => void;
   /** Drawings in progress, shown to the others before they are saved. */
   sendDraft: (draft: BoardDraft) => number | null;
-  onDraft: (listener: (draft: BoardDraft) => void) => () => void;
+  onDraft: (listener: (draft: BoardDraft, client: string, time: number) => void) => () => void;
 }
 export const liveContextKey: InjectionKey<LiveContext> = Symbol('knote-live');
 
