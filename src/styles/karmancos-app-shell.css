@@ -22,9 +22,8 @@ button, input, textarea { font: inherit; }
 *::-webkit-scrollbar { width: .62rem; height: .62rem; }
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-thumb { border: .18rem solid transparent; border-radius: 999px; background: color-mix(in oklab, var(--balsa-role-secondary) 48%, transparent); background-clip: padding-box; }
-*::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--balsa-role-accent) 76%, transparent); background-clip: padding-box; }
+*::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--balsa-role-foreground) 60%, transparent); background-clip: padding-box; }
 *::-webkit-scrollbar-corner { background: transparent; }
-::selection { background: color-mix(in oklab, var(--balsa-role-accent) 26%, transparent); color: var(--balsa-role-foreground); }
 /* Focus policy (see karmancos-app-canvas.css for the shared rule): text fields
    never get an outline frame; they tint their own border and show a soft halo. */
 .knote-shell {
@@ -35,8 +34,8 @@ button, input, textarea { font: inherit; }
 .knote-edge-trigger {
   position: fixed;
   z-index: 31;
-  inset: .65rem auto .65rem .65rem;
-  width: .65rem;
+  inset: 0 auto 0 0;
+  width: 1.3rem;
   padding: 0;
   border: 0;
   background: transparent;
@@ -79,7 +78,7 @@ button, input, textarea { font: inherit; }
 .knote-tree-row { position: relative; display: flex; min-width: 0; align-items: center; }
 .knote-tree-row > .knote-tree-link { min-width: 0; width: 100%; flex: 1 1 auto; gap: .55rem; padding-inline: .58rem; }
 .knote-tree-icon-wrap { display: grid; width: 1.45rem; height: 1.45rem; flex: 0 0 auto; place-items: center; }
-.knote-tree-icon { color: var(--knote-item-icon-color, var(--balsa-role-accent)); transition: opacity 120ms ease, transform 120ms ease; }
+.knote-tree-icon { color: var(--knote-item-icon-color, var(--knote-icon)); transition: opacity 120ms ease, transform 120ms ease; }
 .knote-sidebar-tree .knote-tree-row[data-has-children="true"] > .knote-tree-link { padding-left: 1.8rem; }
 .knote-sidebar-tree .knote-tree-expand {
   position: absolute !important; z-index: 2; top: 50%; left: .1rem;
@@ -97,34 +96,8 @@ button, input, textarea { font: inherit; }
   padding: 0 !important;
   border-bottom: 0 !important;
 }
-.knote-sidebar-header {
-  display: flex;
-  flex-direction: column;
-  width: 100%;
-  min-width: 0;
-  padding: .3rem .55rem .4rem;
-  border-bottom: 1px solid var(--balsa-role-border);
-}
 .knote-sidebar button[aria-label="Collapse sidebar"] { position: absolute; z-index: 3; top: .82rem; right: .7rem; display: inline-flex !important; width: 1.8rem; height: 1.8rem; min-height: 1.8rem; padding: 0; border-color: transparent; background: transparent; color: var(--balsa-role-secondary); }
 .knote-sidebar button[aria-label="Collapse sidebar"]:hover { border-color: color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent); background: color-mix(in oklab, var(--balsa-role-surface) 74%, transparent); color: var(--balsa-role-foreground); }
-.knote-side-shortcuts {
-  order: 1;
-  display: flex;
-  align-items: center;
-  gap: .2rem;
-  min-height: 2.45rem;
-}
-.knote-side-shortcuts > :first-child { margin-right: auto; }
-.knote-side-shortcuts button { min-width: 2rem; }
-/* Quiet, evenly sized header controls: same height and radius as the top bar's buttons. */
-.knote-side-shortcuts [data-balsa="button"] {
-  height: 1.9rem !important; min-height: 1.9rem !important; border-color: transparent !important;
-  border-radius: .5rem !important; background: transparent !important; box-shadow: none !important;
-  color: color-mix(in oklab, var(--balsa-role-foreground) 70%, transparent) !important;
-}
-.knote-side-shortcuts [data-balsa="button"]:not(:first-child) { width: 1.9rem !important; min-width: 1.9rem !important; padding: 0 !important; }
-.knote-side-shortcuts [data-balsa="button"]:first-child { padding-inline: .5rem .65rem !important; color: var(--balsa-role-foreground) !important; font-weight: 600; }
-.knote-side-shortcuts [data-balsa="button"]:hover { background: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent) !important; color: var(--balsa-role-foreground) !important; }
 .knote-workspace-heading {
   order: 0;
   display: flex;
@@ -296,7 +269,7 @@ button, input, textarea { font: inherit; }
   display: flex;
   min-height: 2.6rem;
   align-items: center;
-  color: var(--balsa-role-accent);
+  color: var(--knote-icon);
 }
 .knote-page-icon-picker > button {
   position: relative;
@@ -306,7 +279,7 @@ button, input, textarea { font: inherit; }
   padding: 0;
   border-color: transparent;
   background: transparent;
-  color: var(--balsa-role-accent);
+  color: var(--knote-icon);
   transition: background-color 180ms ease, border-color 180ms ease, transform 180ms ease;
 }
 .knote-page-glyph-controls { gap: .4rem; }
@@ -314,7 +287,7 @@ button, input, textarea { font: inherit; }
 .knote-icon-color-picker [data-balsa-color-picker-trigger] { border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent); box-shadow: inset 0 1px color-mix(in oklab, var(--balsa-role-foreground) 15%, transparent); }
 .knote-icon-color-picker [data-balsa-color-picker-trigger]:hover { transform: translateY(-1px); }
 .knote-icon-color-picker [data-balsa-color-picker-trigger] span { font-size: .52rem; letter-spacing: .02em; }
-.knote-page-icon-picker > button:hover { transform: translateY(-1px); border-color: color-mix(in oklab, var(--balsa-role-foreground) 12%, transparent); background: color-mix(in oklab, var(--balsa-role-surface) 58%, transparent); color: var(--balsa-role-accent); }
+.knote-page-icon-picker > button:hover { transform: translateY(-1px); border-color: color-mix(in oklab, var(--balsa-role-foreground) 12%, transparent); background: color-mix(in oklab, var(--balsa-role-surface) 58%, transparent); color: var(--knote-icon); }
 .knote-icon-edit { position: absolute; right: -.15rem; bottom: -.15rem; display: grid; width: 1.15rem; height: 1.15rem; place-items: center; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 12%, transparent); border-radius: 50%; background: color-mix(in oklab, var(--balsa-role-surface) 82%, transparent); color: var(--balsa-role-foreground); opacity: 0; transform: scale(.8); transition: opacity 160ms ease, transform 160ms ease; }
 .knote-page-icon-picker > button:hover .knote-icon-edit, .knote-page-icon-picker > button:focus-visible .knote-icon-edit { opacity: 1; transform: scale(1); }
 .knote-page-heading > [data-balsa="badge"] { margin-top: .65rem; }
@@ -416,7 +389,7 @@ button, input, textarea { font: inherit; }
   isolation: isolate;
 }
 .knote-focus-topline { display: flex; align-items: center; gap: .65rem; }
-.knote-focus-icon { display: grid; width: 2.15rem; height: 2.15rem; place-items: center; border: 1px solid var(--balsa-role-border); border-radius: var(--balsa-radius-control); color: var(--knote-page-icon-color, var(--balsa-role-accent)); }
+.knote-focus-icon { display: grid; width: 2.15rem; height: 2.15rem; place-items: center; border: 1px solid var(--balsa-role-border); border-radius: var(--balsa-radius-control); color: var(--knote-page-icon-color, var(--knote-icon)); }
 .knote-focus-topline > div { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: .12rem; }
 .knote-focus-topline strong { color: var(--balsa-role-foreground); font-size: .85rem; font-weight: 610; }
 .knote-focus-topline small { color: var(--balsa-role-secondary); font-size: .7rem; }
@@ -524,7 +497,7 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 .knote-document-preview mark { border-radius: .18em; background: color-mix(in oklab, var(--balsa-role-accent) 28%, transparent); color: var(--balsa-role-foreground); }
 .knote-document-preview details { margin: .8rem 0; padding: .7rem .85rem; border: 1px solid var(--balsa-role-border); border-radius: var(--balsa-radius-control); background: color-mix(in oklab, var(--balsa-role-surface) 54%, transparent); }
 .knote-document-preview summary { color: var(--balsa-role-foreground); cursor: pointer; font-weight: 560; }
-.knote-document-preview .knote-equation { margin: 1rem 0; padding: 1rem; border: 1px solid var(--balsa-role-border); border-radius: var(--balsa-radius-control); color: var(--balsa-role-accent); font-family: var(--balsa-font-mono, ui-monospace, monospace); text-align: center; white-space: pre-wrap; }
+.knote-document-preview .knote-equation { margin: 1rem 0; padding: 1rem; border: 1px solid var(--balsa-role-border); border-radius: var(--balsa-radius-control); color: var(--knote-icon); font-family: var(--balsa-font-mono, ui-monospace, monospace); text-align: center; white-space: pre-wrap; }
 .knote-document-preview .knote-preview-columns { display: grid; grid-template-columns: repeat(var(--knote-columns), minmax(0, 1fr)); gap: .75rem; margin: .9rem 0; }
 .knote-document-preview .knote-preview-columns > div { min-width: 0; padding: .75rem; border: 1px solid var(--balsa-role-border); border-radius: var(--balsa-radius-control); background: color-mix(in oklab, var(--balsa-role-surface) 52%, transparent); }
 .knote-format-toolbar {
@@ -550,7 +523,7 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 
 .knote-folder-contents { margin-top: 1.8rem; }
 .knote-folder-list > li { min-height: 3.1rem; }
-.knote-list-icon { display: grid; width: 1.25rem; place-items: center; color: var(--knote-page-icon-color, var(--balsa-role-accent)); }
+.knote-list-icon { display: grid; width: 1.25rem; place-items: center; color: var(--knote-page-icon-color, var(--knote-icon)); }
 .knote-folder-list > li > a { min-width: 0; flex: 1; justify-content: flex-start; }
 .knote-empty-row, .knote-column-empty {
   padding: 1.1rem 0;
@@ -579,8 +552,8 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 .knote-board-column-title h2 { margin: 0; flex: 1; color: var(--balsa-role-foreground); font-size: .77rem; font-weight: 610; }
 .knote-board-column-title > [data-balsa="button"] { flex: 0 0 auto; }
 .knote-status-mark { color: var(--balsa-role-secondary); }
-.knote-status-active { color: var(--balsa-role-info); }
-.knote-status-done { color: var(--balsa-role-success); }
+.knote-status-active { color: var(--knote-red); }
+.knote-status-done { color: var(--balsa-role-foreground); }
 .knote-board-cards { display: flex; flex-direction: column; gap: .6rem; }
 .knote-board-card {
   border-color: var(--balsa-role-border) !important;
@@ -644,7 +617,7 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 }
 
 .knote-create-location { display: block; gap: .55rem; margin: 0; color: var(--balsa-role-secondary); font-size: .75rem; }
-.knote-create-location > [data-balsa="icon"] { flex: 0 0 auto; margin-bottom: .55rem; color: var(--balsa-role-accent); }
+.knote-create-location > [data-balsa="icon"] { flex: 0 0 auto; margin-bottom: .55rem; color: var(--knote-icon); }
 .knote-create-location > :not([data-balsa="icon"]) { min-width: 0; flex: 1 1 auto; }
 .knote-create-location strong { color: var(--balsa-role-foreground); font-weight: 550; }
 .knote-command-empty { margin: 0; padding: 1rem; color: var(--balsa-role-secondary); font-size: .83rem; }
@@ -811,9 +784,8 @@ button[role="tab"].bg-balsa-selected { color: var(--balsa-role-background); }
 /* The sidebar header shares the top bar's exact height so both dividers form one straight line. */
 .knote-shell[data-sidebar="fixed"] .knote-sidebar > header { padding: 0 !important; }
 .knote-shell[data-sidebar="fixed"] .knote-sidebar-header {
-  box-sizing: border-box; height: var(--knote-topbar-height); justify-content: center; padding: 0 .6rem;
+  box-sizing: border-box; padding: 0;
 }
-.knote-shell[data-sidebar="fixed"] .knote-side-shortcuts { min-height: 0; }
 .knote-shell[data-sidebar="fixed"] .knote-sidebar > nav { padding-top: .85rem !important; }
 .knote-shell[data-sidebar="fixed"] .knote-sidebar > footer { box-sizing: border-box; min-height: 3.75rem; display: flex; align-items: center; padding: .5rem .6rem !important; }
 .knote-shell[data-sidebar="fixed"] .knote-workspace-heading--footer { width: 100%; margin: 0; padding: 0 .1rem; border-bottom: 0; }

@@ -134,13 +134,13 @@ function todayTaskChanged(id: string, done: boolean): void { emit('today-task-ch
             <span class="knote-task-count" role="status">{{ todayDoneCount }} de {{ todayTasks.length }} {{ todayTasks.length === 1 ? 'completada' : 'completadas' }}</span>
           </div>
           <p v-if="!todayTasks.length" class="knote-home-empty">No tienes tareas para hoy.</p>
-          <ul v-else class="knote-today-list">
+          <TransitionGroup v-else tag="ul" name="knote-row" class="knote-today-list">
             <li v-for="task in todayTasks" :key="task.id" :data-done="task.done">
               <Checkbox :id="'today-' + task.id" :model-value="task.done" :label="task.title" size="sm" variant="surface" @update:model-value="(done) => todayTaskChanged(task.id, Boolean(done))" />
               <span v-if="task.group" class="knote-task-group" :title="task.group">{{ task.group }}</span>
               <Button variant="soft" color="neutral" size="sm" :prefix-icon="X" class="knote-remove-task" :aria-label="'Quitar tarea ' + task.title" title="Quitar tarea" @click="emit('remove-today-task', task.id)" />
             </li>
-          </ul>
+          </TransitionGroup>
           <div v-if="todayTasks.length < 500" class="knote-add-task">
             <Input id="today-task" v-model="taskDraft" label="Nueva tarea" placeholder="Añadir una tarea…" :maxlength="500" size="sm" variant="surface" @keydown.enter="addTask" />
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" aria-label="Añadir tarea" :disabled="!taskDraft.trim() || taskDraft.length > 500" @click="addTask()" />

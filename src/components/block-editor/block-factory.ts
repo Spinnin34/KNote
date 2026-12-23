@@ -50,7 +50,7 @@ export function createBlock(id: string): HTMLElement {
   }
   if (id === 'block:callout-icon' || id === 'block:callout-plain') {
     const isIcon = id === 'block:callout-icon';
-    const color = '#cbd5e1';
+    const color = '#d4d4d8';
     const callout = document.createElement('div');
     callout.className = `knote-callout knote-callout-${isIcon ? 'icon' : 'plain'}`;
     callout.dataset.knoteCallout = isIcon ? 'icon' : 'plain';

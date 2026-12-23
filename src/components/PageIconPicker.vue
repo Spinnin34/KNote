@@ -25,7 +25,7 @@ const emit = defineEmits<{
 }>();
 const open = ref(false);
 const activeOption = computed(() => props.options.find((option) => option.id === props.iconId));
-const swatches = ['#cbd5e1', '#60a5fa', '#34d399', '#fbbf24', '#fb7185', '#c084fc', '#22d3ee', '#f97316'];
+const swatches = ['#f4f4f5', '#ff2f3c', '#f97316', '#fbbf24', '#34d399', '#22d3ee', '#60a5fa', '#c084fc'];
 
 function choose(id: string | undefined, close: (restoreFocus?: boolean) => void): void {
   emit('update:iconId', id);
@@ -36,7 +36,7 @@ function choose(id: string | undefined, close: (restoreFocus?: boolean) => void)
 <template>
   <Popup :id="props.id" v-model="open" :label="props.label" side="bottom" align="start" size="lg" variant="surface" rounded="xl" shadow="lg" :initial-focus="props.compact" class="knote-icon-popup">
     <template #trigger>
-      <Icon class="knote-icon-trigger" :class="{ 'knote-icon-trigger--cell': props.compact }" :icon="props.icon" :size="props.compact ? 'sm' : 'xl'" :stroke-width="1.5" :style="{ color: props.color || (props.compact ? 'var(--balsa-role-secondary)' : 'var(--balsa-role-accent)') }" />
+      <Icon class="knote-icon-trigger" :class="{ 'knote-icon-trigger--cell': props.compact }" :icon="props.icon" :size="props.compact ? 'sm' : 'xl'" :stroke-width="1.5" :style="{ color: props.color || (props.compact ? 'var(--balsa-role-secondary)' : 'var(--knote-icon)') }" />
       <span class="sr-only">{{ props.label }}</span>
     </template>
     <template #default="{ close }">
@@ -58,7 +58,7 @@ function choose(id: string | undefined, close: (restoreFocus?: boolean) => void)
               :aria-pressed="props.iconId === option.id"
               :title="option.label"
               :class="{ 'knote-icon-option-selected': props.iconId === option.id }"
-              :style="{ color: props.color || 'var(--balsa-role-accent)' }"
+              :style="{ color: props.color || 'var(--knote-icon)' }"
               @click="choose(option.id, close)"
             >
               <Icon :icon="option.icon" size="md" />
@@ -69,7 +69,7 @@ function choose(id: string | undefined, close: (restoreFocus?: boolean) => void)
           <span>Color del icono</span>
           <ColorPicker
             :id="`${props.id}-color`"
-            :model-value="props.color || '#cbd5e1'"
+            :model-value="props.color || '#d4d4d8'"
             label="Elegir color"
             accessible-label="Cambiar color del icono"
             label-position="inside"

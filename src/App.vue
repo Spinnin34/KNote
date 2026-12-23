@@ -7,6 +7,7 @@ import {
   Link2, ListTodo, LogIn, LogOut, Menu, MessageCircle, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings2,
   Star, Table2, Tag, Trash2, Users, X,
 } from '@lucide/vue';
+import KnoteMark from '@/components/KnoteMark.vue';
 import Avatar from '@/components/ui/Avatar.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Breadcrumb from '@/components/ui/Breadcrumb.vue';
@@ -262,7 +263,7 @@ function pageIcon(page: WorkspacePage): LucideIcon {
   return pageIconOptions.find((option) => option.id === icon)?.icon ?? pageTypeIcon(page.type);
 }
 function pageIconColor(page: WorkspacePage): string {
-  return pageAppearance(pages.value, page).iconColor || 'var(--balsa-role-accent)';
+  return pageAppearance(pages.value, page).iconColor || 'var(--knote-icon)';
 }
 function pageIconStyle(page: WorkspacePage): Record<string, string> {
   return { '--knote-page-icon-color': pageIconColor(page) };
@@ -271,7 +272,7 @@ function entryIcon(entry: PageEntry): LucideIcon {
   return pageIconOptions.find((option) => option.id === entry.icon)?.icon ?? FileText;
 }
 function entryIconStyle(entry: PageEntry): Record<string, string> {
-  return { color: entry.iconColor || 'var(--balsa-role-accent)' };
+  return { color: entry.iconColor || 'var(--knote-icon)' };
 }
 function pageBannerStyle(page: WorkspacePage): Record<string, string> {
   if (!page.banner) return {};
@@ -1307,11 +1308,8 @@ onBeforeUnmount(() => {
     >
       <template #header>
         <div class="knote-sidebar-header">
-          <div class="knote-side-shortcuts">
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="House" :aria-current="selectedId === 'home' ? 'page' : undefined" @click="goHome">Inicio</Button>
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="MessageCircle" aria-label="Reuniones" title="Abrir reuniones" @click="openMeetings" />
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="NotebookPen" aria-label="Nueva página" title="Nueva página (Ctrl + N)" @click="openCreatePage('doc')" />
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" aria-label="Buscar" title="Buscar (Ctrl + K)" @click="commandOpen = true" />
+          <div class="knote-brand-row">
+            <Button variant="soft" color="neutral" size="sm" class="knote-brand" aria-label="KNote, ir al inicio" @click="goHome"><KnoteMark /><span>KNote</span></Button>
             <Button
               class="knote-sidebar-dock"
               variant="soft"
@@ -1322,6 +1320,14 @@ onBeforeUnmount(() => {
               :title="(sidebarMode === 'fixed' ? 'Ocultar barra lateral' : 'Fijar barra lateral') + ' (Ctrl + \\)'"
               @click="toggleSidebar"
             />
+          </div>
+          <div class="knote-side-search">
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" class="knote-side-search-trigger" aria-label="Buscar" title="Buscar (Ctrl + K)" @click="commandOpen = true"><span>Buscar</span><kbd>Ctrl K</kbd></Button>
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="NotebookPen" class="knote-side-new" aria-label="Nueva página" title="Nueva página (Ctrl + N)" @click="openCreatePage('doc')" />
+          </div>
+          <div class="knote-side-shortcuts">
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="House" :aria-current="selectedId === 'home' ? 'page' : undefined" @click="goHome">Inicio</Button>
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="MessageCircle" title="Abrir reuniones" @click="openMeetings">Reuniones</Button>
           </div>
         </div>
       </template>
@@ -1601,15 +1607,15 @@ onBeforeUnmount(() => {
               <section class="knote-section knote-task-page">
                 <div class="knote-section-heading knote-section-heading--compact"><h2>Pasos de la lista</h2><div class="knote-section-actions"><Badge variant="outline" color="secondary" size="sm">{{ activePage.entries.filter((entry) => entry.done).length }} / {{ activePage.entries.length }}</Badge><Button variant="glass" color="neutral" size="sm" :prefix-icon="Plus" @click="openEntryModal()">Añadir paso</Button></div></div>
                 <Progress label="Progreso de la lista" :value="activePage.entries.length ? Math.round(activePage.entries.filter((entry) => entry.done).length / activePage.entries.length * 100) : 0" :show-value="false" color="info" size="sm" />
-                <ul class="knote-today-list knote-page-task-list">
+                <TransitionGroup tag="ul" name="knote-row" class="knote-today-list knote-page-task-list">
                   <li v-for="entry in activePage.entries" :key="entry.id" v-bind="entryPresence(entry.id)" :data-done="Boolean(entry.done)">
                     <Icon v-if="entry.icon" :icon="entryIcon(entry)" size="sm" class="knote-task-list-icon" :style="entryIconStyle(entry)" aria-hidden="true" />
                     <Checkbox :id="'entry-' + entry.id" :model-value="Boolean(entry.done)" :label="entry.title" size="sm" variant="surface" @update:model-value="(done) => entryDoneChanged(activePage!, entry, done)" />
                     <Badge v-if="entry.tag" variant="outline" color="secondary" size="sm">{{ entry.tag }}</Badge>
                     <Button variant="soft" color="neutral" size="sm" shape="fab" :prefix-icon="ArrowUpRight" :aria-label="'Editar ' + entry.title" :title="'Editar ' + entry.title" @click="openEntryDetails(activePage, entry)" />
                   </li>
-                  <li v-if="!activePage.entries.length" class="knote-empty-row">Esta lista está vacía. Añade un paso para empezar.</li>
-                </ul>
+                  <li v-if="!activePage.entries.length" key="empty" class="knote-empty-row">Esta lista está vacía. Añade un paso para empezar.</li>
+                </TransitionGroup>
               </section>
             </template>
 

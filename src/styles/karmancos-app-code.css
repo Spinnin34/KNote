@@ -107,7 +107,7 @@
 .knote-code-file-name > svg { flex: 0 0 auto; }
 .knote-code-file-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .knote-code-syntax-status { display: inline-flex; align-items: center; gap: .3rem; }
-.knote-code-file-name > svg { color: var(--balsa-role-accent); }
+.knote-code-file-name > svg { color: var(--knote-icon); }
 .knote-code-analysis-state { flex: 0 0 auto; color: var(--balsa-role-secondary); }
 .knote-code-analysis-state > svg:not(.knote-code-spinner) { color: var(--balsa-role-success); }
 .knote-code-diagnostic-count { display: inline-flex; align-items: center; gap: .3rem; font-weight: 600; }
@@ -229,7 +229,7 @@
 }
 .knote-code-console-heading { min-height: 2.4rem; flex-wrap: wrap; gap: .15rem .4rem; }
 .knote-code-console-heading > div:first-child, .knote-code-console-actions { display: flex; align-items: center; gap: .5rem; }
-.knote-code-console-heading > div:first-child > svg { color: var(--balsa-role-accent); }
+.knote-code-console-heading > div:first-child > svg { color: var(--knote-icon); }
 .knote-code-console-heading strong { color: var(--balsa-role-foreground); font-size: .76rem; font-weight: 640; }
 .knote-code-input-status-short { display: none; }
 .knote-code-console-actions [data-balsa="button"] { width: 1.85rem; min-height: 1.85rem; color: var(--balsa-role-secondary); }
@@ -276,7 +276,7 @@
 .knote-code-file-dialog-body [data-balsa="attachment"] > label:nth-of-type(2) > span:nth-of-type(2) { color: var(--balsa-role-secondary); font-size: .68rem; }
 .knote-code-file-dialog-body [data-balsa="attachment"] > ul > li { border-color: var(--balsa-role-border); background: color-mix(in oklab, var(--balsa-role-surface) 55%, var(--balsa-role-background)); }
 #knote-command-menu [data-balsa="command-list"] [role="option"][aria-selected="true"] {
-  background: color-mix(in oklab, var(--balsa-role-accent) 15%, var(--balsa-role-surface)) !important;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 9%, var(--balsa-role-surface)) !important; box-shadow: inset 2px 0 var(--knote-red);
   color: var(--balsa-role-foreground) !important;
 }
 

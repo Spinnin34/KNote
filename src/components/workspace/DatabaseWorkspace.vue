@@ -389,7 +389,7 @@ function releaseEntry(): void {
                 <div class="knote-board" aria-label="Tablero por estado">
                   <section v-for="status in visibleBoardStatuses" :key="status" class="knote-board-column" :data-status="status" @dragover.prevent @drop.prevent="dropBoardEntry(status, $event)">
                     <div class="knote-board-column-title"><span :class="'knote-status-mark knote-status-' + (status === 'Hecho' ? 'done' : status === 'En curso' ? 'active' : 'todo')"><Icon :icon="status === 'Hecho' ? CircleCheck : status === 'En curso' ? CircleDot : CircleDashed" size="xs" /></span><h2>{{ status }}</h2><Badge variant="outline" color="secondary" size="sm">{{ entriesForStatus(activePage, status).length }}</Badge><Button variant="glass" color="neutral" size="sm" shape="fab" :prefix-icon="Plus" :aria-label="'Añadir tarjeta en ' + status" :title="'Añadir tarjeta en ' + status" @click="openEntryModal(status)" /></div>
-                    <div class="knote-board-cards">
+                    <TransitionGroup tag="div" name="knote-card" class="knote-board-cards">
                       <Card v-for="entry in entriesForStatus(activePage, status)" :key="entry.id" v-bind="entryAttributes(entry.id)" :data-entry-id="entry.id" variant="glass" padding="sm" class="knote-board-card" :class="{ 'knote-board-card--dragging': draggedEntryId === entry.id, 'knote-board-card--drop-target': dropTargetEntryId === entry.id }" role="button" tabindex="0" draggable="true" :aria-label="'Abrir ' + entry.title + '. Mantén y arrastra para cambiar su posición o estado.'" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)" @dragstart.stop="handleBoardDragStart(entry, $event); useEntry(entry.id)" @dragover="handleBoardDragOver(entry.id, $event)" @drop.stop.prevent="dropBoardEntry(status, $event, entry)" @dragend="handleBoardDragEnd(); releaseEntry()">
                         <h3 class="knote-board-card-heading"><Icon :icon="entryIcon(entry)" size="sm" :style="entryIconStyle(entry)" aria-hidden="true" /><span>{{ entry.title }}</span></h3>
                         <div v-if="entrySubtasks(entry).length" class="knote-board-subtasks" :aria-label="entrySubtasks(entry).length + ' subtareas'">
@@ -403,8 +403,8 @@ function releaseEntry(): void {
                         </div>
                         <div v-if="entry.priority" class="knote-entry-priority" :data-priority="entry.priority"><span class="knote-priority-dot" />{{ entry.priority }} prioridad</div>
                       </Card>
-                      <p v-if="!entriesForStatus(activePage, status).length" class="knote-column-empty" @dragover.prevent @drop.stop.prevent="dropBoardEntry(status, $event)">Suelta aquí una tarjeta o crea una nueva.</p>
-                    </div>
+                      <p v-if="!entriesForStatus(activePage, status).length" key="empty" class="knote-column-empty" @dragover.prevent @drop.stop.prevent="dropBoardEntry(status, $event)">Suelta aquí una tarjeta o crea una nueva.</p>
+                    </TransitionGroup>
                   </section>
                 </div>
               </template>

@@ -1,0 +1,178 @@
+/*
+ * KNote ink layer: the brand and how it moves.
+ *
+ * The interface is black and white. Red is the ink of the logo's ribbon, so it
+ * only appears where something is being written, is selected, is under way or
+ * is the one action a screen asks for. Everything else stays grey.
+ */
+
+:is(input, textarea, [contenteditable="true"]) { caret-color: var(--knote-red); }
+
+/* ── Mark ─────────────────────────────────────────────────────────────────── */
+.knote-mark { display: block; flex: none; width: 1.35rem; height: 1.35rem; overflow: visible; transform-origin: 8% 94%; }
+.knote-mark-reveal { stroke-dasharray: 1; stroke-dashoffset: 0; }
+
+/* ── Sidebar header: brand, search, places ────────────────────────────────── */
+.knote-sidebar-header { display: grid; width: 100%; min-width: 0; }
+.knote-brand-row {
+  box-sizing: border-box; display: flex; height: var(--knote-topbar-height); align-items: center; justify-content: space-between;
+  padding: 0 .55rem 0 .6rem; border-bottom: 1px solid var(--balsa-role-border);
+}
+:is(.knote-shell, .knote-drawer-header) .knote-brand[data-balsa="button"] {
+  height: 2rem; min-height: 2rem; gap: .5rem; padding: 0 .55rem 0 .35rem !important; border-color: transparent; border-radius: .6rem;
+  background: transparent; box-shadow: none; color: var(--balsa-role-foreground); font-size: .95rem; font-weight: 660; letter-spacing: -.03em;
+}
+:is(.knote-shell, .knote-drawer-header) .knote-sidebar-dock[data-balsa="button"] {
+  width: 1.9rem; height: 1.9rem; min-height: 1.9rem; margin: 0; padding: 0 !important; border-color: transparent; border-radius: .55rem; background: transparent; box-shadow: none;
+}
+:is(.knote-shell, .knote-drawer-header) .knote-sidebar-dock[data-balsa="button"]:hover { background: var(--knote-hover-wash-strong); }
+.knote-side-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem; padding: .75rem .75rem .5rem; }
+:is(.knote-shell, .knote-drawer-header) .knote-side-search > [data-balsa="button"] {
+  height: 2.1rem; min-height: 2.1rem; border: 1px solid var(--knote-hairline); border-radius: .6rem;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 4%, transparent); box-shadow: none; color: var(--balsa-role-secondary); font-size: .82rem; font-weight: 480;
+  transition: border-color var(--knote-dur-fast) ease, background-color var(--knote-dur-fast) ease, color var(--knote-dur-fast) ease, transform var(--knote-dur-fast) ease;
+}
+:is(.knote-shell, .knote-drawer-header) .knote-side-search > [data-balsa="button"]:hover {
+  border-color: color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent); background: var(--knote-hover-wash); color: var(--balsa-role-foreground);
+}
+:is(.knote-shell, .knote-drawer-header) .knote-side-search > [data-balsa="button"]:active { transform: scale(.98); }
+:is(.knote-shell, .knote-drawer-header) .knote-side-search-trigger[data-balsa="button"] { width: 100%; justify-content: flex-start; gap: .5rem; padding: 0 .4rem 0 .6rem !important; }
+.knote-side-search-trigger kbd { margin-left: auto; }
+:is(.knote-shell, .knote-drawer-header) .knote-side-new[data-balsa="button"] { width: 2.1rem; padding: 0 !important; }
+.knote-side-shortcuts { display: grid; gap: .15rem; padding: 0 .75rem; }
+:is(.knote-shell, .knote-drawer-header) .knote-side-shortcuts > [data-balsa="button"] {
+  position: relative; width: 100%; height: 2.1rem; min-height: 2.1rem; justify-content: flex-start; gap: .8rem; padding: 0 .82rem !important;
+  border-color: transparent; border-radius: .6rem; background: transparent; box-shadow: none;
+  color: var(--balsa-role-secondary); font-size: .82rem; font-weight: 480;
+  transition: background-color var(--knote-dur-fast) ease, color var(--knote-dur-fast) ease;
+}
+:is(.knote-shell, .knote-drawer-header) .knote-side-shortcuts > [data-balsa="button"] svg { color: var(--knote-icon); }
+:is(.knote-shell, .knote-drawer-header) .knote-side-shortcuts > [data-balsa="button"]:hover { background: var(--knote-hover-wash); color: var(--balsa-role-foreground); }
+:is(.knote-shell, .knote-drawer-header) .knote-side-shortcuts > [data-balsa="button"][aria-current="page"] { background: var(--knote-hover-wash-strong); color: var(--balsa-role-foreground); font-weight: 560; }
+.knote-sidebar > nav { padding-top: 1.1rem !important; }
+
+/* "You are here" is a stroke of ink on the edge of the row. */
+:is(.knote-sidebar, .knote-sidebar-tree) .knote-tree-link { position: relative; }
+:is(.knote-tree-link, .knote-side-shortcuts > [data-balsa="button"])[aria-current="page"]::before {
+  position: absolute; top: 50%; left: 0; width: 3px; height: 1.05rem; margin-top: -.525rem; border-radius: 0 3px 3px 0; background: var(--knote-red); content: "";
+}
+:is(.knote-tree-link, .knote-side-shortcuts > [data-balsa="button"])[aria-current="page"] svg { color: var(--knote-item-icon-color, var(--balsa-role-foreground)); }
+
+.knote-drawer-header { margin: -.25rem 0 1rem; }
+.knote-drawer-header .knote-brand-row { padding: 0; border: 0; }
+.knote-drawer-header :is(.knote-side-search, .knote-side-shortcuts) { padding-inline: 0; }
+.knote-drawer-header .knote-side-search-trigger kbd { display: none; }
+.knote-drawer-header .knote-brand-row { height: 2.5rem; }
+.knote-drawer-header .knote-brand[data-balsa="button"] { height: 2.5rem; font-size: 1.05rem; }
+.knote-drawer-header .knote-side-search > [data-balsa="button"] { height: 2.6rem; font-size: .9rem; }
+.knote-drawer-header .knote-side-new[data-balsa="button"] { width: 2.6rem; }
+.knote-drawer-header .knote-side-shortcuts > [data-balsa="button"] { height: 2.5rem; font-size: .88rem; }
+
+/* ── Buttons ──────────────────────────────────────────────────────────────── */
+[data-balsa="button"][data-variant="solid"]:is([data-color="primary"], [data-color="destructive"]):not(:disabled) {
+  border-color: transparent; background: var(--knote-red-fill); color: #fff;
+}
+[data-balsa="button"][data-variant="solid"]:is([data-color="primary"], [data-color="destructive"]):not(:disabled):hover {
+  background: var(--knote-red-fill-hover); box-shadow: 0 6px 20px -4px color-mix(in oklab, var(--knote-red) 45%, transparent);
+}
+[data-balsa="button"][data-variant="solid"] kbd { border-color: rgb(255 255 255 / .35); color: #fff; }
+
+/* ── Tabs ─────────────────────────────────────────────────────────────────── */
+[data-balsa="tabs-underline"] { border-radius: 2px 2px 0 0; background: var(--knote-red); }
+.knote-view-tabs [data-balsa="tabs-list"]::before { border-radius: 2px; }
+
+/* ── Choices ──────────────────────────────────────────────────────────────── */
+.knote-create-tabs [role="tab"][aria-selected="true"] { background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent) !important; box-shadow: none !important; }
+.knote-settings-card[aria-pressed="true"] {
+  border-color: var(--knote-red); background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent); box-shadow: none;
+}
+[data-balsa="calendar"] [role="gridcell"] { transition: background-color var(--knote-dur-fast, 140ms) ease, color var(--knote-dur-fast, 140ms) ease; }
+[data-balsa="calendar"] [role="gridcell"][aria-current="date"]:not([aria-selected="true"]) { box-shadow: none; color: var(--knote-red); font-weight: 650; }
+[data-balsa="calendar"] [role="gridcell"][aria-current="date"][aria-selected="true"] { background: var(--knote-red-fill) !important; color: #fff !important; font-weight: 650; }
+[data-balsa="calendar"] [role="gridcell"][data-marked]:not([aria-selected="true"])::after { background: var(--knote-red); opacity: 1; }
+
+[data-balsa="calendar"] > header [data-balsa="button"] { border-color: transparent; background: transparent; color: var(--balsa-role-secondary); }
+[data-balsa="calendar"] > header [data-balsa="button"]:hover { color: var(--balsa-role-foreground); }
+
+/* ── Home ─────────────────────────────────────────────────────────────────── */
+.knote-home-dashboard .knote-home-page-icon {
+  box-sizing: content-box; width: 1.05rem; height: 1.05rem; padding: .48rem; border: 1px solid var(--knote-hairline); border-radius: .6rem;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 4%, transparent);
+}
+.knote-focus-icon { border-color: var(--knote-hairline); background: color-mix(in oklab, var(--balsa-role-foreground) 4%, transparent); }
+.knote-dashboard-grid .knote-today-list > li { border-top-color: var(--knote-hairline); }
+.knote-dashboard-grid .knote-home-star[aria-pressed="true"] svg { fill: currentColor; }
+
+/* Writing an idea draws a line under it, the way the start-up pencil does. */
+.knote-home-dashboard .knote-quick-capture { border-color: color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent) !important; }
+.knote-home-dashboard .knote-quick-capture::after {
+  position: absolute; right: 0; bottom: 0; left: 0; height: 2px; background: var(--knote-progress);
+  content: ""; transform: scaleX(0); transform-origin: left; pointer-events: none;
+}
+.knote-home-dashboard .knote-quick-capture:focus-within {
+  border-color: color-mix(in oklab, var(--balsa-role-foreground) 22%, transparent) !important; box-shadow: none !important;
+}
+.knote-home-dashboard .knote-quick-capture:focus-within::after { transform: none; }
+.knote-quick-capture > svg { transition: color var(--knote-dur) ease; }
+.knote-quick-capture:focus-within > svg { color: var(--knote-red); }
+
+/* ── Finished tasks: a pen stroke crosses them out, line by line ──────────── */
+.knote-today-list label > span:last-child { font-size: .875rem; line-height: 1.25rem; }
+.knote-today-list label > span:last-child > span {
+  display: inline; line-height: inherit; background: linear-gradient(currentColor, currentColor) 0 54% / 0 1.5px no-repeat;
+}
+.knote-today-list li[data-done="true"] label > span:last-child > span { background-size: 100% 1.5px; color: var(--balsa-role-secondary); }
+
+/* ── Database ─────────────────────────────────────────────────────────────── */
+@media (hover: hover) {
+  /* Row tools wait for the pointer; permanent grips made every row look busy. */
+  .knote-sheet tbody tr:not(:hover, :focus-within) .knote-row-page { opacity: 0; }
+  .knote-sheet tbody tr:not(:hover, :focus-within) :is(.knote-row-grip, .knote-row-add) { opacity: .28; }
+  .knote-sheet thead th:not(:hover, :focus-within) .knote-column-menu:not([data-state="open"]) { opacity: 0; }
+  .knote-sheet :is(.knote-row-grip, .knote-row-add, .knote-row-page, .knote-column-menu) { transition: opacity var(--knote-dur-fast) ease, background-color var(--knote-dur-fast) ease; }
+}
+
+/* ── Motion ───────────────────────────────────────────────────────────────── */
+@media (prefers-reduced-motion: no-preference) {
+  [data-balsa="tabs-underline"][data-settled] { transition: transform 320ms cubic-bezier(.32, .72, 0, 1), width 320ms cubic-bezier(.32, .72, 0, 1); }
+
+  .knote-brand .knote-mark { transition: transform 360ms var(--knote-ease-spring); }
+  .knote-brand:hover .knote-mark { transform: rotate(-5deg); }
+  .knote-brand:hover .knote-mark-reveal { animation: knote-ink-draw 620ms cubic-bezier(.5, 0, .2, 1); }
+
+  :is(.knote-tree-link, .knote-side-shortcuts > [data-balsa="button"])[aria-current="page"]::before { animation: knote-ink-mark 260ms var(--knote-ease-out); }
+
+  .knote-home-dashboard .knote-quick-capture::after { transition: transform 460ms cubic-bezier(.32, .72, 0, 1); }
+
+  .knote-today-list label > span:last-child > span { transition: background-size 320ms cubic-bezier(.5, 0, .2, 1), color var(--knote-dur) ease; }
+
+  [data-balsa="progress-indicator"][data-state] { animation: knote-ink-fill 620ms var(--knote-ease-out) backwards; }
+
+  /* Header, then body: one soft step, short enough to never wait for text. */
+  .knote-canvas:is(.knote-canvas--reading, .knote-canvas--wide) > :nth-child(n + 3) { animation-delay: 35ms; }
+
+  /* Rows and cards open a gap, close it and slide to their new place. */
+  .knote-row-enter-active { transition: opacity 220ms ease, transform 260ms var(--knote-ease-out) !important; }
+  .knote-row-enter-from { opacity: 0; transform: translateY(-6px); }
+  .knote-row-move { transition: transform 280ms cubic-bezier(.32, .72, 0, 1) !important; }
+  .knote-row-leave-active { position: absolute; width: 100%; transition: opacity 140ms ease !important; pointer-events: none; }
+  .knote-row-leave-to { opacity: 0; }
+  .knote-card-enter-active { transition: opacity 200ms ease, transform 280ms var(--knote-ease-out) !important; }
+  .knote-card-enter-from { opacity: 0; transform: translateY(-6px) scale(.98); }
+  .knote-card-move { transition: transform 280ms cubic-bezier(.32, .72, 0, 1) !important; }
+}
+.knote-today-list { position: relative; }
+.knote-card-leave-active { display: none; }
+
+@keyframes knote-ink-draw { from { stroke-dashoffset: 1; } }
+@keyframes knote-ink-mark { from { opacity: 0; transform: scaleY(.2); } }
+@keyframes knote-ink-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+/* Avisos: la acción (casi siempre «Deshacer») es neutra; en rojo parecía un botón de peligro. */
+[data-balsa="toast"][data-variant="surface"] { border-color: var(--balsa-role-border-strong, var(--balsa-role-border)); background: var(--balsa-role-surface); }
+[data-balsa="toast"][data-variant="surface"] > [data-balsa-toast-action] > [data-balsa="button"] {
+  height: 1.9rem; padding-inline: .7rem; border-color: transparent;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent);
+  color: var(--balsa-role-foreground); font-size: .78rem; font-weight: 560;
+}
+[data-balsa="toast"][data-variant="surface"] > [data-balsa-toast-action] > [data-balsa="button"]:hover { background: color-mix(in oklab, var(--balsa-role-foreground) 16%, transparent); }

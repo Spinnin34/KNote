@@ -73,7 +73,7 @@ function showDragChip(item: SidebarItem, event: DragEvent): void {
   if (!(row instanceof HTMLElement) || !event.dataTransfer?.setDragImage) return;
   const chip = document.createElement('div');
   chip.className = 'knote-drag-chip';
-  chip.style.setProperty('--knote-item-icon-color', item.iconColor || 'var(--balsa-role-accent)');
+  chip.style.setProperty('--knote-item-icon-color', item.iconColor || 'var(--knote-icon)');
   const icon = row.querySelector('.knote-tree-icon')?.cloneNode(true);
   if (icon) chip.append(icon);
   const label = document.createElement('span');

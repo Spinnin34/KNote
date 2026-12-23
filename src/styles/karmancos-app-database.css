@@ -8,7 +8,7 @@
 }
 .knote-view-tabs [data-balsa="tabs-list"]::before {
   position: absolute; inset: auto auto 0 0; width: 50%; height: 2px; content: ""; pointer-events: none;
-  background: var(--balsa-role-foreground); transition: transform 180ms var(--balsa-motion-easing);
+  background: var(--knote-red); transition: transform 320ms cubic-bezier(.32, .72, 0, 1);
 }
 .knote-view-tabs [data-balsa="tabs-list"]:has(> [role="tab"]:last-child[aria-selected="true"])::before { transform: translateX(100%); }
 .knote-view-tabs [data-balsa="tabs-list"] [role="tab"] {
@@ -291,7 +291,7 @@
   background: color-mix(in oklab, var(--balsa-role-foreground) 4%, var(--balsa-role-background));
   color: var(--balsa-role-foreground);
 }
-.knote-table-date-picker [data-balsa="popup"] > button > [data-balsa="icon"] { width: .88rem; height: .88rem; flex: 0 0 auto; color: color-mix(in oklab, var(--balsa-role-accent) 78%, var(--balsa-role-foreground)); }
+.knote-table-date-picker [data-balsa="popup"] > button > [data-balsa="icon"] { width: .88rem; height: .88rem; flex: 0 0 auto; color: color-mix(in oklab, var(--knote-icon) 78%, var(--balsa-role-foreground)); }
 [data-balsa="popup-panel"][id^="database-due-"] { z-index: 230 !important; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 12%, transparent) !important; background: color-mix(in oklab, var(--balsa-role-surface) 97%, var(--balsa-role-background)) !important; box-shadow: 0 18px 44px color-mix(in oklab, var(--balsa-role-background) 76%, transparent) !important; backdrop-filter: blur(20px) saturate(132%); }
 [data-balsa="popup-panel"][id^="database-due-"] [role="gridcell"][aria-selected="true"] { background: color-mix(in oklab, var(--balsa-role-accent) 18%, var(--balsa-role-surface)) !important; color: var(--balsa-role-foreground) !important; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--balsa-role-accent) 28%, transparent); }
 [data-balsa="popup-panel"][id^="database-due-"] [role="gridcell"]:hover:not(:disabled) { background: color-mix(in oklab, var(--balsa-role-foreground) 5%, var(--balsa-role-surface)) !important; color: var(--balsa-role-foreground) !important; }
@@ -321,7 +321,7 @@
   padding: .25rem .1rem !important; border-color: transparent !important; background: transparent !important;
   box-shadow: none !important; color: var(--balsa-role-foreground); font-size: .77rem; font-weight: 560; text-align: left;
 }
-.knote-table-entry-open[data-balsa="button"]:hover { color: var(--balsa-role-accent) !important; }
+.knote-table-entry-open[data-balsa="button"]:hover { color: var(--knote-icon) !important; }
 .knote-table-entry-open > [data-balsa="icon"] { flex: 0 0 auto; color: var(--balsa-role-secondary); }
 .knote-database-table tbody td.knote-table-description-cell,
 .knote-database-table tbody td.knote-table-date-cell { padding: .22rem .35rem; }

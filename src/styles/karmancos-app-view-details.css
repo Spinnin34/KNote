@@ -220,10 +220,10 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
   background: currentColor;
   content: "";
 }
-.knote-document-save-status[data-state="saving"] { color: var(--balsa-role-accent); }
 .knote-document-save-status:is([data-state="error"], [data-state="pending"], [data-state="conflict"]) {
   color: var(--balsa-role-foreground);
 }
+.knote-document-save-status:is([data-state="error"], [data-state="conflict"])::before { background: var(--knote-red); }
 .knote-document-editor > .knote-block-editor { min-height: 9rem; line-height: 1.7; }
 .knote-document-editor > .knote-block-editor > :is(p, ul, ol) { margin-block: .7rem; }
 .knote-block-editor li + li, .knote-block-editor li > :is(ul, ol) { margin-top: .25rem; }
@@ -361,10 +361,17 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-property-value { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: .37rem; font-size: .74rem; line-height: 1.2; white-space: nowrap; }
 .knote-property-value > i { width: .46rem; height: .46rem; flex: 0 0 auto; border-radius: 50%; background: currentColor; }
 .knote-property-value[data-status="Por hacer"], .knote-property-value[data-priority="Sin prioridad"] { color: var(--balsa-role-secondary); }
-.knote-property-value[data-status="En curso"], .knote-property-value[data-priority="Baja"] { color: var(--balsa-role-info); }
-.knote-property-value[data-status="Hecho"] { color: var(--balsa-role-success); }
-.knote-property-value[data-priority="Media"], .knote-property-value[data-priority="Alta"] { color: var(--balsa-role-warning); }
-.knote-property-value[data-priority="Urgente"] { color: var(--balsa-role-destructive); }
+/* Status and priority speak in black and white; red marks what is moving and what is urgent. */
+.knote-property-value[data-status="Hecho"] { color: var(--balsa-role-secondary); }
+.knote-property-value[data-status="Hecho"] > i { background: var(--balsa-role-foreground); }
+.knote-property-value[data-status="Por hacer"] > i { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+.knote-property-value[data-status="En curso"] { color: var(--balsa-role-foreground); }
+.knote-property-value[data-status="En curso"] > i { background: var(--knote-red); }
+.knote-property-value[data-priority="Baja"] { color: var(--balsa-role-secondary); }
+.knote-property-value:is([data-priority="Media"], [data-priority="Alta"]) { color: var(--balsa-role-foreground); }
+.knote-property-value[data-priority="Alta"] > svg { fill: currentColor; }
+.knote-property-value[data-priority="Urgente"] { color: var(--knote-red); }
+.knote-property-value[data-priority="Urgente"] > svg { fill: currentColor; }
 .knote-tag-selection { display: flex; min-width: 0; align-items: center; gap: .24rem; overflow: hidden; }
 .knote-tag-chip { display: inline-block; max-width: 12rem; overflow: hidden; border-radius: .31rem; padding: .13rem .38rem;
   background: var(--balsa-role-muted); color: var(--balsa-role-foreground); font-size: .73rem; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
@@ -385,11 +392,11 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
   width: .96rem; height: .96rem; border: 1px solid var(--balsa-role-secondary); border-radius: .24rem;
   appearance: none; background: transparent; cursor: pointer; box-shadow: none; transition: none;
 }
-.knote-subtask-tick [data-balsa="checkbox-control"]:checked { background: #fff !important; border-color: var(--balsa-role-secondary); }
+.knote-subtask-tick [data-balsa="checkbox-control"]:checked { background: var(--knote-red-fill) !important; border-color: var(--knote-red-fill); }
 .knote-subtask-tick [data-balsa="checkbox-control"]:focus-visible {
   outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 3px;
 }
-.knote-subtask-tick svg { display: none; }
+.knote-subtask-tick svg { inset: 0; width: .7rem; height: .7rem; margin: auto; color: #fff; stroke-width: 3.2; }
 .knote-sheet .knote-sheet-draft-row > :is(th, td) {
   background: color-mix(in oklab, var(--balsa-role-surface) 32%, var(--balsa-role-background));
 }
@@ -599,10 +606,10 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
   content: ""; flex: 0 0 auto; width: .62rem; height: .62rem; border-radius: 50%;
   border: 2px solid var(--property-color, var(--balsa-role-secondary));
 }
-.knote-property-value:is([data-value="En curso"], [data-value="Baja"]) { --property-color: var(--balsa-role-info); }
-.knote-property-value[data-value="Hecho"] { --property-color: var(--balsa-role-success); }
-.knote-property-value:is([data-value="Media"], [data-value="Alta"]) { --property-color: var(--balsa-role-warning); }
-.knote-property-value[data-value="Urgente"] { --property-color: var(--balsa-role-destructive); }
+.knote-property-value[data-value="Baja"] { --property-color: #6f6f76; }
+.knote-property-value[data-value="Media"] { --property-color: var(--balsa-role-secondary); }
+.knote-property-value:is([data-value="Hecho"], [data-value="Alta"]) { --property-color: var(--balsa-role-foreground); }
+.knote-property-value:is([data-value="En curso"], [data-value="Urgente"]) { --property-color: var(--knote-red); }
 .knote-property-value[data-value]:not([data-value="Por hacer"], [data-value="Sin prioridad"])::before { background: var(--property-color); }
 [data-balsa="select-popover"][data-detached] {
   padding: .32rem !important; border-radius: .7rem !important;

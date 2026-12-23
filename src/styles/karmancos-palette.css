@@ -6,17 +6,38 @@
   --balsa-font-title: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif !important;
   --balsa-font-body: "Inter Variable", Inter, "Segoe UI", system-ui, sans-serif !important;
   --balsa-control-font-weight: 550 !important;
-  --balsa-color-background: #0f1012;
-  --balsa-color-foreground: #f4f4f5;
-  --balsa-color-surface: #191a1c;
-  --balsa-color-muted: #2b2c2e;
-  --balsa-color-primary: #f4f4f5;
-  --balsa-color-secondary: #a1a1aa;
-  --balsa-color-accent: #cbd5e1;
-  /* Focus uses a calm slate instead of the near-white primary, so a focused
-     field reads as "active" without drawing a bright frame around it. */
-  --balsa-color-focus-ring: #7c8a9c;
-  --balsa-role-focus-ring: #7c8a9c;
-  --knote-focus-halo: color-mix(in oklab, #7c8a9c 22%, transparent);
-  --knote-focus-border: color-mix(in oklab, #7c8a9c 62%, var(--balsa-role-border, #2b2c2e));
+
+  /* Black, white and the red of the pencil's ribbon. Greys carry no hue, so red
+     is the only colour the interface itself ever adds. */
+  --knote-red: #ff2f3c;
+  /* The same red, deep enough for white text on top (4.5:1). */
+  --knote-red-fill: #e81c2d;
+  --knote-red-fill-hover: #f5283a;
+  --knote-red-wash: color-mix(in oklab, #ff2f3c 13%, transparent);
+  /* Icons without a colour of their own are ink, not accent. */
+  --knote-icon: #c9c9ce;
+
+  --balsa-color-background: #0a0a0b;
+  --balsa-color-foreground: #f5f5f6;
+  --balsa-color-surface: #151517;
+  --balsa-color-muted: #262629;
+  --balsa-color-primary: var(--knote-red-fill);
+  --balsa-color-primary-foreground: #ffffff;
+  --balsa-color-primary-hover: var(--knote-red-fill-hover);
+  --balsa-color-primary-active: #cf1626;
+  --balsa-color-selected: #f5f5f6;
+  --balsa-color-selected-foreground: #0a0a0b;
+  --balsa-color-secondary: #a2a2a8;
+  --balsa-color-accent: var(--knote-red);
+  --balsa-color-accent-foreground: #ffffff;
+  --balsa-color-input-border: #45454b;
+  --balsa-color-info: #d6d6da;
+  --balsa-color-destructive: #ff6b75;
+
+  /* A red frame around a field reads as an error, so focus stays grey and only
+     the caret is red. */
+  --balsa-color-focus-ring: #9a9aa1;
+  --balsa-role-focus-ring: #9a9aa1;
+  --knote-focus-halo: color-mix(in oklab, #f5f5f6 9%, transparent);
+  --knote-focus-border: color-mix(in oklab, #f5f5f6 42%, var(--balsa-role-border, #2b2c2e));
 }

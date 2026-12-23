@@ -52,18 +52,7 @@
 }
 .knote-public-brand { display: inline-flex; align-items: center; gap: .65rem; color: inherit; text-decoration: none; }
 .knote-public-brand strong { font-size: 1rem; font-weight: 650; letter-spacing: -.035em; }
-.knote-public-mark {
-  display: grid;
-  width: 2rem;
-  height: 2rem;
-  place-items: center;
-  border-radius: .65rem;
-  background: var(--balsa-role-accent);
-  color: var(--balsa-role-accent-foreground);
-  font-size: 1.1rem;
-  font-weight: 750;
-  letter-spacing: -.08em;
-}
+.knote-public-brand .knote-mark { width: 1.6rem; height: 1.6rem; }
 .knote-public-readonly { color: var(--balsa-role-secondary); font-size: .88rem; }
 .knote-public-page--board {
   display: flex;

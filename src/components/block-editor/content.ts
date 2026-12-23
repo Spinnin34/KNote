@@ -381,7 +381,7 @@ function sanitizeElement(node: HTMLElement, children: string): string {
   if (tag === 'DIV' && node.classList.contains('knote-callout')) {
     const type = node.dataset.knoteCallout === 'icon' ? 'icon' : 'plain';
     const icon = CALL_OUT_ICONS.some((candidate) => candidate.id === node.dataset.knoteIcon) ? node.dataset.knoteIcon! : 'archive';
-    const color = safeBlockColor(node.dataset.knoteColor) || '#cbd5e1';
+    const color = safeBlockColor(node.dataset.knoteColor) || '#d4d4d8';
     const iconAttr = type === 'icon' ? ` data-knote-icon="${icon}"` : '';
     const body = node.querySelector(':scope > p');
     const empty = !body?.textContent?.trim();

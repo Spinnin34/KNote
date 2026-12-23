@@ -119,7 +119,7 @@ const copiedCode = ref(false);
 const copyCodeUnavailable = ref(false);
 const activeCallout = ref<HTMLElement | null>(null);
 const calloutToolsPinned = ref(false);
-const calloutColorDraft = ref('#cbd5e1');
+const calloutColorDraft = ref('#d4d4d8');
 const calloutIconMenuOpen = ref(false);
 const activeImage = ref<HTMLElement | null>(null);
 const imageToolsPinned = ref(false);
@@ -1122,7 +1122,7 @@ function showComponentSettings(target: Element): boolean {
   imageToolsPinned.value = Boolean(nextImage);
   if (nextCode) codeToolbarPosition.value = positionInsideShell(nextCode, -42);
   if (nextCallout) {
-    calloutColorDraft.value = safeBlockColor(nextCallout.dataset.knoteColor) || '#cbd5e1';
+    calloutColorDraft.value = safeBlockColor(nextCallout.dataset.knoteColor) || '#d4d4d8';
     calloutToolsPosition.value = positionInsideShell(nextCallout, -38, 'end');
   }
   if (nextImage) {

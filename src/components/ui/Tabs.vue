@@ -1,7 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: "BalsaTabs" });
 
-import { computed, useSlots, watchEffect } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch, watchEffect } from "vue";
 import type { Shadow, ThemeInput } from "./theme";
 import { useResolvedThemeProps } from "./theme-context";
 import Icon, { type IconComponent, type IconSize } from "./Icon.vue";
@@ -93,10 +93,10 @@ const listClassesByType: Readonly<Record<TabsType, Record<TabsVariant, string[]>
     glass: ["flex w-fit gap-balsa-3xs border-balsa-border/70 bg-balsa-surface/70 p-balsa-3xs backdrop-balsa"],
   },
   underline: {
-    surface: ["flex w-full min-w-0 items-end gap-balsa-3xs border-b border-balsa-border bg-transparent p-0"],
-    outline: ["flex w-full min-w-0 items-end gap-balsa-3xs border-b-2 border-balsa-border-strong bg-transparent p-0"],
-    soft: ["flex w-full min-w-0 items-end gap-balsa-3xs border-b border-balsa-primary/20 bg-balsa-primary/5 p-0"],
-    glass: ["flex w-full min-w-0 items-end gap-balsa-3xs border-b border-balsa-border/70 bg-balsa-surface/50 p-0 backdrop-balsa"],
+    surface: ["relative flex w-full min-w-0 items-end gap-balsa-3xs border-b border-balsa-border bg-transparent p-0"],
+    outline: ["relative flex w-full min-w-0 items-end gap-balsa-3xs border-b-2 border-balsa-border-strong bg-transparent p-0"],
+    soft: ["relative flex w-full min-w-0 items-end gap-balsa-3xs border-b border-balsa-primary/20 bg-balsa-primary/5 p-0"],
+    glass: ["relative flex w-full min-w-0 items-end gap-balsa-3xs border-b border-balsa-border/70 bg-balsa-surface/50 p-0 backdrop-balsa"],
   },
   pills: {
     surface: ["flex w-fit gap-balsa-xs border-0 bg-transparent p-0"],
@@ -119,10 +119,10 @@ const tabClassesByType: Readonly<Record<TabsType, Record<TabsVariant, Record<Tab
     glass: { active: ["border-balsa-border/70 bg-balsa-surface/80 text-balsa-foreground shadow-balsa-detail backdrop-balsa"], inactive: ["text-balsa-muted-foreground hover:bg-balsa-surface/55 hover:text-balsa-foreground"] },
   },
   underline: {
-    surface: { active: ["-mb-px rounded-none border-b-2 border-balsa-primary text-balsa-foreground"], inactive: ["rounded-none text-balsa-muted-foreground hover:text-balsa-foreground"] },
-    outline: { active: ["-mb-0.5 rounded-none border-b-2 border-balsa-primary text-balsa-foreground"], inactive: ["rounded-none text-balsa-muted-foreground hover:text-balsa-foreground"] },
-    soft: { active: ["-mb-px rounded-none border-b-2 border-balsa-primary bg-balsa-primary/10 text-balsa-primary"], inactive: ["rounded-none text-balsa-muted-foreground hover:bg-balsa-primary/5 hover:text-balsa-primary"] },
-    glass: { active: ["-mb-px rounded-none border-b-2 border-balsa-primary bg-balsa-surface/60 text-balsa-foreground backdrop-balsa"], inactive: ["rounded-none text-balsa-muted-foreground hover:bg-balsa-surface/45 hover:text-balsa-foreground"] },
+    surface: { active: ["rounded-none text-balsa-foreground"], inactive: ["rounded-none text-balsa-muted-foreground hover:text-balsa-foreground"] },
+    outline: { active: ["rounded-none text-balsa-foreground"], inactive: ["rounded-none text-balsa-muted-foreground hover:text-balsa-foreground"] },
+    soft: { active: ["rounded-none bg-balsa-primary/10 text-balsa-primary"], inactive: ["rounded-none text-balsa-muted-foreground hover:bg-balsa-primary/5 hover:text-balsa-primary"] },
+    glass: { active: ["rounded-none bg-balsa-surface/60 text-balsa-foreground backdrop-balsa"], inactive: ["rounded-none text-balsa-muted-foreground hover:bg-balsa-surface/45 hover:text-balsa-foreground"] },
   },
   pills: {
     surface: { active: ["bg-balsa-selected text-balsa-selected-foreground shadow-balsa-detail"], inactive: ["text-balsa-muted-foreground hover:bg-balsa-muted hover:text-balsa-foreground"] },
@@ -244,6 +244,36 @@ function handleKeydown(event: KeyboardEvent, id: string): void {
   }
 }
 
+/*
+ * One underline travels between tabs instead of each tab owning a border. The
+ * border made the label of the selected tab jump, because it took its two
+ * pixels from the tab's fixed height.
+ */
+const list = ref<HTMLElement | null>(null);
+const underline = ref<{ left: number; width: number } | null>(null);
+// The first position is where it belongs, not somewhere it should travel to.
+const underlineSettled = ref(false);
+let listObserver: ResizeObserver | undefined;
+
+function measureUnderline(): void {
+  if (props.type !== "underline") return;
+  const tab = document.getElementById(activeTabId.value);
+  if (!tab || !list.value?.contains(tab) || !tab.offsetWidth) return;
+  underline.value = { left: tab.offsetLeft, width: tab.offsetWidth };
+}
+
+onMounted(() => {
+  measureUnderline();
+  if (typeof ResizeObserver === "function" && list.value) {
+    listObserver = new ResizeObserver(measureUnderline);
+    listObserver.observe(list.value);
+    for (const tab of list.value.querySelectorAll('[role="tab"]')) listObserver.observe(tab);
+  }
+  requestAnimationFrame(() => { underlineSettled.value = true; });
+});
+onBeforeUnmount(() => listObserver?.disconnect());
+watch([activeId, () => props.items], () => nextTick(measureUnderline));
+
 watchEffect(() => {
   if (activeId.value && model.value !== activeId.value) model.value = activeId.value;
 });
@@ -263,6 +293,7 @@ watchEffect(() => {
     class="min-w-0"
   >
     <div
+      ref="list"
       data-balsa="tabs-list"
       :data-type="props.type"
       role="tablist"
@@ -287,6 +318,14 @@ watchEffect(() => {
         <Icon v-if="item.icon" :icon="item.icon" :size="iconSize" class="shrink-0" />
         <span>{{ item.label }}</span>
       </button>
+      <span
+        v-if="props.type === 'underline' && underline"
+        data-balsa="tabs-underline"
+        aria-hidden="true"
+        class="pointer-events-none absolute bottom-0 left-0 h-0.5 bg-balsa-primary"
+        :data-settled="underlineSettled || undefined"
+        :style="{ width: `${underline.width}px`, transform: `translateX(${underline.left}px)` }"
+      ></span>
     </div>
 
     <section

@@ -1,8 +1,8 @@
 /* Task icons use the same searchable icon and color picker as pages. */
 .knote-board-card-heading { display: flex; min-width: 0; align-items: flex-start; gap: .52rem; }
-.knote-board-card-heading > [data-balsa="icon"] { flex: 0 0 auto; margin-top: .16rem; color: var(--balsa-role-accent); }
+.knote-board-card-heading > [data-balsa="icon"] { flex: 0 0 auto; margin-top: .16rem; color: var(--knote-icon); }
 .knote-board-card-heading > span { min-width: 0; overflow-wrap: anywhere; }
-.knote-task-list-icon { flex: 0 0 auto; color: var(--balsa-role-accent); }
+.knote-task-list-icon { flex: 0 0 auto; color: var(--knote-icon); }
 .knote-page-task-list > li { display: flex; min-width: 0; align-items: center; gap: .55rem; }
 .knote-page-task-list > li > [data-balsa="checkbox"] { flex: 1 1 auto; min-width: 0; }
 .knote-entry-detail-title-row { display: flex; min-width: 0; align-items: center; gap: .55rem; }
@@ -162,14 +162,14 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
 
 .knote-block-editor .knote-callout {
   display: flex; align-items: center; gap: .72rem; width: 100%; margin: .72rem 0; padding: .8rem .95rem;
-  border: 0; border-radius: .78rem; background: color-mix(in oklab, var(--knote-callout-color, #cbd5e1) 13%, var(--balsa-role-surface));
+  border: 0; border-radius: .78rem; background: color-mix(in oklab, var(--knote-callout-color, #d4d4d8) 13%, var(--balsa-role-surface));
   color: var(--balsa-role-foreground); line-height: 1.55;
 }
 .knote-block-editor .knote-callout.knote-callout-plain { display: block; padding: .82rem 1rem; }
 .knote-block-editor .knote-callout > p { min-width: 0; margin: 0; }
 .knote-block-editor .knote-callout > .knote-callout-icon {
   display: inline-grid; flex: 0 0 2rem; width: 2rem; height: 2rem; place-items: center;
-  border: 0; background: transparent; color: var(--knote-callout-color, #cbd5e1); line-height: 1;
+  border: 0; background: transparent; color: var(--knote-callout-color, #d4d4d8); line-height: 1;
 }
 .knote-block-editor .knote-callout > .knote-callout-icon svg { display: block; width: 1.65rem; height: 1.65rem; }
 .knote-block-editor li[data-task] { position: relative; display: block; padding-left: 1.4rem; list-style: none; }

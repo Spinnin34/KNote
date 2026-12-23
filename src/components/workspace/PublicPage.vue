@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue';
 import { ArrowLeft, RotateCw } from '@lucide/vue';
+import KnoteMark from '@/components/KnoteMark.vue';
 import Button from '@/components/ui/Button.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Link from '@/components/ui/Link.vue';
@@ -77,7 +78,7 @@ onBeforeUnmount(() => {
   <main class="knote-public-page" :class="{ 'knote-public-page--board': isWhiteboard }">
     <header class="knote-public-topbar">
       <a href="/" class="knote-public-brand" aria-label="KNote">
-        <span class="knote-public-mark">K</span><strong>KNote</strong>
+        <KnoteMark /><strong>KNote</strong>
       </a>
       <strong v-if="isWhiteboard" class="knote-public-board-title">{{ pageTitle }}</strong>
       <span class="knote-public-readonly">Solo lectura</span>

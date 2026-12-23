@@ -7,6 +7,7 @@ import './styles/karmancos-app.css';
 import './styles/karmancos-app-cloud.css';
 import './styles/karmancos-app-live.css';
 import './styles/karmancos-app-harmony.css';
+import './styles/karmancos-app-ink.css';
 import { karmancosTheme } from '@/themes/karmancos';
 import { createDesignThemeStore } from '@/theme/theme-store';
 import { bootstrapDesktopVault, isDesktopRuntime } from '@/lib/desktop-vault';
