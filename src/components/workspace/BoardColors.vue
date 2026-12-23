@@ -7,7 +7,12 @@ import Popup from '@/components/ui/Popup.vue';
 import { BOARD_COLORS, colorForDark, isHex, seenOnDark } from '@/lib/whiteboard-colors';
 
 export type ColorTarget = 'strokeColor' | 'backgroundColor';
-const props = defineProps<{ stroke: string; fill: string; fillable: boolean; dark: boolean; recent: readonly string[]; common: readonly string[] }>();
+const props = defineProps<{
+  id?: string;
+  /** Colors just this, without asking which of the two. */
+  only?: ColorTarget;
+  stroke: string; fill: string; fillable: boolean; dark: boolean; recent: readonly string[]; common: readonly string[];
+}>();
 const emit = defineEmits<{
   /** `trying` while a color is still being looked for, to keep it all as one step of the history. */
   pick: [target: ColorTarget, color: string, trying: boolean];
@@ -15,9 +20,10 @@ const emit = defineEmits<{
 }>();
 const open = ref(false);
 const chosen = ref<ColorTarget>('strokeColor');
-const target = computed<ColorTarget>(() => props.fillable ? chosen.value : 'strokeColor');
+const target = computed<ColorTarget>(() => props.only ?? (props.fillable ? chosen.value : 'strokeColor'));
 const current = computed(() => target.value === 'strokeColor' ? props.stroke : props.fill);
-const special = computed(() => !props.common.includes(props.stroke));
+const shown = computed(() => props.only === 'backgroundColor' ? props.fill : props.stroke);
+const special = computed(() => !props.common.includes(shown.value));
 // Every sample looks as the color will look on the canvas.
 const look = (color: string) => props.dark ? seenOnDark(color) : color;
 
@@ -38,12 +44,12 @@ watch(open, (value) => { if (!value) emit('close'); });
 </script>
 
 <template>
-  <Popup id="board-colors" v-model="open" label="Más colores" side="bottom" align="center" size="md" rounded="xl" class="board-colors">
+  <Popup :id="props.id ?? 'board-colors'" v-model="open" label="Más colores" side="bottom" align="center" size="sm" rounded="xl" class="board-colors">
     <template #trigger>
-      <span class="board-colors-wheel" :class="{ 'is-current': special }" :style="special ? { '--ink': look(props.stroke) } : undefined" title="Más colores" />
+      <span class="board-colors-wheel" :class="{ 'is-current': special }" :style="special ? { '--ink': look(shown) } : undefined" title="Más colores" />
       <span class="sr-only">Más colores</span>
     </template>
-    <div v-if="props.fillable" class="board-colors-target" role="group" aria-label="Qué colorear">
+    <div v-if="props.fillable && !props.only" class="board-colors-target" role="group" aria-label="Qué colorear">
       <Button v-for="[value, label] in ([['strokeColor', 'Trazo'], ['backgroundColor', 'Relleno']] as const)" :key="value"
         variant="soft" color="neutral" size="sm" :aria-pressed="target === value" @click="chosen = value">
         <span class="board-colors-dot" :class="{ 'is-empty': (value === 'strokeColor' ? props.stroke : props.fill) === 'transparent' }"
@@ -66,11 +72,11 @@ watch(open, (value) => { if (!value) emit('close'); });
       </div>
     </template>
     <div class="board-colors-own">
-      <div><strong>El color que quieras</strong><small>Elígelo a mano o escribe su código</small></div>
+      <div><strong>Otro color</strong></div>
       <ColorPicker id="board-color-own" v-model="own" :label="target === 'strokeColor' ? 'Trazo' : 'Relleno'" accessible-label="Elegir cualquier color"
         label-position="inside" size="md" variant="glass" rounded="lg" />
     </div>
-    <Button v-if="target === 'backgroundColor'" variant="soft" color="neutral" size="sm" class="board-colors-none"
+    <Button v-if="target === 'backgroundColor' && !props.only" variant="soft" color="neutral" size="sm" class="board-colors-none"
       :aria-pressed="current === 'transparent'" @click="emit('pick', target, 'transparent', false)">
       <Ban aria-hidden="true" />Sin relleno
     </Button>
@@ -99,16 +105,16 @@ watch(open, (value) => { if (!value) emit('close'); });
 .board-colors-wheel.is-current {
   background: radial-gradient(circle, var(--ink) 54%, transparent 57%), conic-gradient(#ff6b6b, #ffd43b, #69db7c, #3bc9db, #748ffc, #da77f2, #ff6b6b);
 }
-.board-style :is(button:hover, button[aria-expanded="true"]) > .board-colors-wheel, .board-colors-wheel.is-current { outline-color: color-mix(in oklab, var(--balsa-role-foreground) 75%, transparent); }
+:is(.board-style, .board-picks) :is(button:hover, button[aria-expanded="true"]) > .board-colors-wheel, .board-colors-wheel.is-current { outline-color: color-mix(in oklab, var(--balsa-role-foreground) 75%, transparent); }
 .board-style button:hover > .board-colors-wheel { transform: scale(1.14); }
 
-.board-colors { display: grid; gap: .7rem; }
+.board-colors { display: grid; gap: .6rem; padding: .7rem; }
 .board-colors-target { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem; padding: .2rem; border-radius: .7rem; background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent); }
 .board-colors-target button { width: 100%; height: 2rem; justify-content: center; border-radius: .55rem; font-size: .82rem; background: transparent; box-shadow: none; }
 .board-colors-target button[aria-pressed="true"] { background: color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent); }
 .board-colors-dot { flex: none; width: .85rem; height: .85rem; margin-inline-end: .4rem; border-radius: 50%; background: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--balsa-role-foreground) 30%, transparent); }
 .board-colors-dot.is-empty { background: linear-gradient(135deg, transparent 44%, var(--balsa-role-destructive) 45% 55%, transparent 56%); }
-.board-colors-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: .3rem; }
+.board-colors-grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: .24rem; }
 .board-colors-grid button {
   display: grid;
   place-items: center;
@@ -126,10 +132,9 @@ watch(open, (value) => { if (!value) emit('close'); });
 .board-colors-grid button[aria-pressed="true"] { outline: 2px solid var(--balsa-role-foreground); outline-offset: 1.5px; }
 .board-colors-grid svg { display: none; }
 .board-colors-title { margin: 0 0 -.35rem; font-size: .72rem; font-weight: 600; color: var(--balsa-role-secondary); }
-.board-colors-own { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-top: .7rem; border-top: 1px solid var(--balsa-role-border); }
-.board-colors-own strong { display: block; font-size: .85rem; font-weight: 600; }
-.board-colors-own small { font-size: .74rem; color: var(--balsa-role-secondary); }
-.board-colors-own [data-balsa-color-picker-trigger] { width: 3.2rem; height: 2.1rem; }
+.board-colors-own { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-top: .6rem; border-top: 1px solid var(--balsa-role-border); }
+.board-colors-own strong { display: block; font-size: .8rem; font-weight: 600; }
+.board-colors-own [data-balsa-color-picker-trigger] { width: 2.6rem; height: 1.7rem; }
 .board-colors-own [data-balsa-color-picker-trigger] > span:not(.sr-only) { display: none; }
 .board-colors-none { justify-content: center; gap: .4rem; }
 @media (prefers-reduced-motion: reduce) { .board-colors-grid button, .board-colors-wheel { transition: none; } }

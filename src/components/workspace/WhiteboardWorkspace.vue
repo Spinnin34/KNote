@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, h, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component, type FunctionalComponent } from 'vue';
 import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
@@ -20,17 +20,20 @@ import { changedStyleKeys, pickWhiteboardStyle, readWhiteboardSettings, writeWhi
 import Button from '@/components/ui/Button.vue';
 import { addRecentColor } from '@/lib/whiteboard-colors';
 import { NOTE_COLORS, boardTemplate, type BoardTemplateId } from '@/lib/board-templates';
+import { readBoardControls, useBoardControl, type BoardControl, type BoardControls } from '@/lib/board-controls';
+import BoardInspector, { type Arrowhead, type InspectorAction } from './BoardInspector.vue';
 import BoardStart from './BoardStart.vue';
 import BoardColors, { type ColorTarget } from './BoardColors.vue';
 import {
   Check, Circle, Copy, Diamond, Eraser, Frame, Grip, Hand, Image as ImageIcon, Lock, LockOpen, Maximize2, Minimize2,
-  MousePointer2, MoveUpRight, Pencil, Scan, Slash, SlidersHorizontal, Square, StickyNote, Trash2, Type, WandSparkles,
+  MousePointer2, MoveUpRight, Pencil, Scan, Slash, SlidersHorizontal, Square, StickyNote, Trash2, Type,
 } from '@lucide/vue';
-import type { LucideIcon } from '@lucide/vue';
+import BoardGlyph from './BoardGlyph.vue';
 
 type ToolType = 'selection' | 'hand' | 'rectangle' | 'diamond' | 'ellipse' | 'arrow' | 'line'
   | 'freedraw' | 'text' | 'eraser' | 'frame' | 'laser';
-type Tool = readonly [ToolType, string, LucideIcon, string];
+const LaserIcon: FunctionalComponent = () => h(BoardGlyph, { name: 'laser' });
+type Tool = readonly [ToolType, string, Component, string];
 // Grouped as they read on the dock: navigation, shapes, ink, presentation.
 const toolGroups: readonly (readonly Tool[])[] = [
   [['selection', 'Seleccionar', MousePointer2, 'V'], ['hand', 'Mover lienzo', Hand, 'H']],
@@ -39,7 +42,7 @@ const toolGroups: readonly (readonly Tool[])[] = [
     ['ellipse', 'Elipse', Circle, 'O'], ['arrow', 'Flecha', MoveUpRight, 'A'], ['line', 'Línea', Slash, 'L'],
   ],
   [['freedraw', 'Dibujar', Pencil, 'P'], ['text', 'Texto', Type, 'T'], ['eraser', 'Borrar', Eraser, 'E']],
-  [['frame', 'Marco', Frame, 'F'], ['laser', 'Puntero láser', WandSparkles, 'K']],
+  [['frame', 'Marco', Frame, 'F'], ['laser', 'Puntero láser', LaserIcon, 'K']],
 ];
 const api = shallowRef<ExcalidrawImperativeAPI>();
 const active = ref<string>('selection');
@@ -83,6 +86,16 @@ watch([dots, inspector, locked], () => {
   writeWhiteboardSettings(settings);
 });
 const selected = ref(false);
+const kinds = shallowRef<readonly string[]>([]);
+const controls = shallowRef<BoardControls>({});
+const opacity = ref(100);
+const heads = shallowRef<readonly [string | null, string | null]>();
+const titleFont = ref(false);
+const handling = ref(false);
+const searching = ref(false);
+/** Excalidraw's own touch layout, and its sheet of options within it. */
+const touch = ref(false);
+const sheet = ref(false);
 const textOnly = ref(false);
 const imageOnly = ref(false);
 const hasContent = ref(false);
@@ -95,6 +108,55 @@ const palette = [
   ['Grafito', '#1e1e1e'], ['Rojo', '#e03131'], ['Verde', '#2f9e44'],
   ['Azul', '#1971c2'], ['Naranja', '#f08c00'], ['Violeta', '#6741d9'],
 ] as const;
+const fills = [
+  ['Sin relleno', 'transparent'], ['Rojo', '#ffc9c9'], ['Verde', '#b2f2bb'], ['Azul', '#a5d8ff'], ['Amarillo', '#ffec99'], ['Violeta', '#d0bfff'],
+] as const;
+const kindNames: Record<string, string> = {
+  rectangle: 'Rectángulo', diamond: 'Rombo', ellipse: 'Elipse', arrow: 'Flecha', line: 'Línea', freedraw: 'Dibujo', text: 'Texto', image: 'Imagen', frame: 'Marco', embeddable: 'Contenido web',
+};
+const styled = computed(() => selected.value ? kinds.value : [active.value]);
+const canStroke = computed(() => styled.value.some(kind => !['image', 'frame', 'embeddable'].includes(kind)));
+const canFill = computed(() => styled.value.some(kind => ['rectangle', 'diamond', 'ellipse', 'line', 'freedraw', 'embeddable'].includes(kind)));
+const panelTitle = computed(() => !selected.value ? activeLabel.value
+  : kinds.value.length > 1 ? `${kinds.value.length} elementos` : kindNames[kinds.value[0]] ?? 'Selección');
+const panelOpen = computed(() => canStyle.value && !handling.value && (touch.value ? sheet.value : inspector.value && !searching.value));
+function togglePanel(open: boolean) {
+  if (touch.value) api.value?.updateScene({ appState: { openMenu: open ? 'shape' : null }, captureUpdate: CaptureUpdateAction.NEVER });
+  else inspector.value = open;
+}
+let controlsFrame: number | undefined;
+function lookAtControls() {
+  controlsFrame ??= requestAnimationFrame(() => {
+    controlsFrame = undefined;
+    controls.value = host.value && panelOpen.value ? readBoardControls(host.value) : {};
+  });
+}
+function useControl(id: BoardControl) {
+  if (host.value) useBoardControl(host.value, id);
+  lookAtControls();
+}
+/** The heading font is only in Excalidraw's list of fonts, which opens unseen for as long as it takes to pick it. */
+async function useTitleFont() {
+  const box = host.value;
+  box?.classList.add('is-picking');
+  box?.querySelector<HTMLElement>('[data-testid="font-family-show-fonts"]')?.click();
+  for (let attempt = 0; attempt < 20; attempt++) {
+    await new Promise(requestAnimationFrame);
+    const option = [...box?.querySelectorAll<HTMLElement>('.dropdown-menu-item') ?? []].find(item => item.textContent?.includes('Lilita'));
+    if (option) { option.click(); break; }
+  }
+  await new Promise(resolve => setTimeout(resolve, 60));
+  box?.classList.remove('is-picking');
+  lookAtControls();
+}
+function setHead(side: 'start' | 'end', head: Arrowhead) {
+  applyStyle(side === 'start' ? { startArrowhead: head } : { endArrowhead: head });
+}
+function runAction(action: InspectorAction) {
+  if (action === 'duplicate') press('d', 'KeyD', true);
+  else if (action === 'delete') press('Delete', 'Delete');
+  else press('k', 'KeyK', true);
+}
 const canStyle = computed(() => selected.value || !['selection', 'hand', 'eraser', 'laser', 'frame', 'image'].includes(active.value));
 const activeLabel = computed(() => toolGroups.flat().find(([type]) => type === active.value)?.[1] ?? 'Herramienta');
 
@@ -102,24 +164,44 @@ function focusCanvas() {
   host.value?.querySelector<HTMLElement>('.excalidraw')?.focus({ preventScroll: true });
 }
 
-type Style = Partial<Pick<ExcalidrawElement, 'strokeColor' | 'backgroundColor' | 'strokeWidth'>>;
-let tried = false;
+type Style = Partial<Pick<ExcalidrawElement, 'strokeColor' | 'backgroundColor' | 'strokeWidth' | 'opacity'>> & { startArrowhead?: Arrowhead; endArrowhead?: Arrowhead };
+// How each element was before trying values out on it, with a color or the opacity still in the hand.
+const untouched = new Map<string, ExcalidrawElement>();
+/** Leaves what was tried as a single step to undo. Excalidraw only records a change that starts from the last thing it recorded. */
+function settleTried() {
+  const editor = api.value;
+  if (!editor || !untouched.size) return;
+  const present = editor.getSceneElementsIncludingDeleted();
+  editor.updateScene({ elements: present.map(element => untouched.get(element.id) ?? element), captureUpdate: CaptureUpdateAction.EVENTUALLY });
+  untouched.clear();
+  editor.updateScene({ elements: present, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+}
 function applyStyle(patch: Style, trying = false) {
   const editor = api.value;
   if (!editor) return;
-  const { selectedElementIds, currentItemStrokeColor, currentItemBackgroundColor, currentItemStrokeWidth } = editor.getAppState();
+  if (!trying) settleTried();
+  const state = editor.getAppState();
+  const { selectedElementIds } = state;
+  const heading = 'startArrowhead' in patch || 'endArrowhead' in patch;
   const elements = editor.getSceneElementsIncludingDeleted().map(element => {
-    if (!selectedElementIds[element.id] || element.isDeleted || element.type === 'image') return element;
-    if (!patch.strokeColor && element.type === 'text') return element;
-    return newElementWith(element, patch);
+    if (element.isDeleted) return element;
+    // What is written inside a shape goes with it, except for its fill.
+    const inside = element.type === 'text' && element.containerId && selectedElementIds[element.containerId];
+    if (!selectedElementIds[element.id] && !inside) return element;
+    if (heading ? element.type !== 'arrow' : element.type === 'image' && patch.opacity === undefined) return element;
+    if (element.type === 'text' && !patch.strokeColor && patch.opacity === undefined) return element;
+    if (trying && !untouched.has(element.id)) untouched.set(element.id, element);
+    return newElementWith(element, patch as Style & { index?: never });
   });
-  tried = trying && selected.value;
   editor.updateScene({
     elements,
     appState: {
-      currentItemStrokeColor: patch.strokeColor ?? currentItemStrokeColor,
-      currentItemBackgroundColor: patch.backgroundColor ?? currentItemBackgroundColor,
-      currentItemStrokeWidth: patch.strokeWidth ?? currentItemStrokeWidth,
+      currentItemStrokeColor: patch.strokeColor ?? state.currentItemStrokeColor,
+      currentItemBackgroundColor: patch.backgroundColor ?? state.currentItemBackgroundColor,
+      currentItemStrokeWidth: patch.strokeWidth ?? state.currentItemStrokeWidth,
+      currentItemOpacity: patch.opacity ?? state.currentItemOpacity,
+      currentItemStartArrowhead: patch.startArrowhead === undefined ? state.currentItemStartArrowhead : patch.startArrowhead,
+      currentItemEndArrowhead: patch.endArrowhead === undefined ? state.currentItemEndArrowhead : patch.endArrowhead,
     },
     // Trying colors out ends up as a single step to undo.
     captureUpdate: !selected.value ? CaptureUpdateAction.NEVER : trying ? CaptureUpdateAction.EVENTUALLY : CaptureUpdateAction.IMMEDIATELY,
@@ -136,8 +218,7 @@ function pickColor(target: ColorTarget, color: string, trying: boolean) {
   applyStyle({ [target]: color }, trying);
 }
 function endColors() {
-  if (tried) api.value?.updateScene({ elements: api.value.getSceneElementsIncludingDeleted(), appState: {}, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
-  tried = false;
+  settleTried();
   ownColors.value = settings.colors = addRecentColor(ownColors.value, lastPicked);
   writeWhiteboardSettings(settings);
 }
@@ -257,6 +338,20 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
   ink.value = sample?.strokeColor ?? state.currentItemStrokeColor;
   fill.value = sample?.backgroundColor ?? state.currentItemBackgroundColor;
   width.value = sample?.strokeWidth ?? state.currentItemStrokeWidth;
+  opacity.value = sample?.opacity ?? state.currentItemOpacity;
+  const chosen = selected.value ? elements.filter(el => state.selectedElementIds[el.id] && !el.isDeleted) : [];
+  kinds.value = chosen.filter(el => el.type !== 'text' || !el.containerId || !state.selectedElementIds[el.containerId]).map(el => el.type);
+  const arrow = chosen.find(el => el.type === 'arrow');
+  heads.value = arrow?.type === 'arrow' ? [arrow.startArrowhead, arrow.endArrowhead]
+    : !selected.value && active.value === 'arrow' ? [state.currentItemStartArrowhead, state.currentItemEndArrowhead] : undefined;
+  const written = chosen.find(el => el.type === 'text') ?? elements.find(el => el.type === 'text' && !el.isDeleted && el.containerId && state.selectedElementIds[el.containerId]);
+  titleFont.value = (written?.type === 'text' ? written.fontFamily : state.currentItemFontFamily) === FONT_FAMILY['Lilita One'];
+  touch.value = Boolean(host.value?.querySelector('.excalidraw--mobile'));
+  sheet.value = state.openMenu === 'shape';
+  searching.value = Boolean(state.openSidebar);
+  // The bars get out of the way while the hand is drawing or moving something.
+  handling.value = Boolean(state.newElement || state.resizingElement || state.selectedElementsAreBeingDragged || state.selectionElement);
+  if (!handling.value) lookAtControls();
   if (!state.newElement && !state.resizingElement && nameNewFrames(elements)) return;
   if (live && (state.selectedElementIds !== lastSelection)) {
     lastSelection = state.selectedElementIds;
@@ -862,6 +957,7 @@ onBeforeUnmount(() => {
   releases.forEach(release => release());
   viewportObserver?.disconnect();
   dockObserver?.disconnect();
+  if (controlsFrame !== undefined) cancelAnimationFrame(controlsFrame);
   dialogObserver?.disconnect();
   observer?.disconnect();
   root?.unmount();
@@ -880,7 +976,7 @@ onBeforeUnmount(() => {
     </div>
   </Teleport>
 
-  <div class="board-stage" :class="{ 'has-popup': popupOpen, 'has-menu': menuOpen }">
+  <div class="board-stage" :class="{ 'has-popup': popupOpen, 'has-menu': menuOpen, 'has-sidebar': searching, 'has-panel': panelOpen, 'is-handling': handling }">
     <nav ref="dock" class="board-dock" :class="{ 'is-ready': indicatorReady }" aria-label="Herramientas de dibujo">
       <span class="board-dock-indicator" aria-hidden="true" :class="{ 'is-hidden': !indicator }"
         :style="indicator ? { transform: `translate(${indicator.x}px, ${indicator.y}px)`, width: indicator.w + 'px', height: indicator.h + 'px' } : undefined" />
@@ -915,8 +1011,8 @@ onBeforeUnmount(() => {
     </nav>
 
     <Transition name="board-pop">
-      <div v-if="canStyle && api" class="board-style" role="group" aria-label="Color y grosor del trazo">
-        <span class="board-style-label">{{ selected ? 'Selección' : activeLabel }}</span>
+      <div v-if="canStyle && api && !panelOpen" class="board-style" role="group" aria-label="Color y grosor del trazo">
+        <span class="board-style-label">{{ panelTitle }}</span>
         <div v-if="!imageOnly" class="board-swatches">
           <Button v-for="[name, color] in palette" :key="color" variant="soft" color="neutral" size="sm"
             :aria-label="name" :title="name" :aria-pressed="ink === color" @click="updateStroke({ strokeColor: color })">
@@ -938,24 +1034,31 @@ onBeforeUnmount(() => {
           </div>
         </template>
         <span v-if="!imageOnly" class="board-divider" aria-hidden="true" />
-        <Button variant="soft" color="neutral" size="sm" title="Relleno, trazo, opacidad y capas"
-          aria-label="Más opciones de estilo" :aria-pressed="inspector" @click="inspector = !inspector">
+        <Button variant="soft" color="neutral" size="sm" data-tip="Propiedades"
+          aria-label="Más opciones de estilo" @click="togglePanel(true)">
           <SlidersHorizontal />
         </Button>
         <template v-if="selected">
           <span class="board-divider" aria-hidden="true" />
-          <Button variant="soft" color="neutral" size="sm" aria-label="Duplicar selección" title="Duplicar · Ctrl + D" @click="press('d', 'KeyD', true)"><Copy aria-hidden="true" /></Button>
-          <Button variant="soft" color="neutral" size="sm" class="board-delete" aria-label="Eliminar selección" title="Eliminar · Supr" @click="press('Delete', 'Delete')"><Trash2 aria-hidden="true" /></Button>
+          <Button variant="soft" color="neutral" size="sm" aria-label="Duplicar selección" data-tip="Duplicar" data-key="Ctrl D" @click="press('d', 'KeyD', true)"><Copy aria-hidden="true" /></Button>
+          <Button variant="soft" color="neutral" size="sm" class="board-delete" aria-label="Eliminar selección" data-tip="Eliminar" data-key="Supr" @click="press('Delete', 'Delete')"><Trash2 aria-hidden="true" /></Button>
         </template>
       </div>
     </Transition>
 
+    <Transition name="board-inspector">
+      <BoardInspector v-if="api && panelOpen" :title="panelTitle" :controls="controls" :selected="selected" :single="kinds.length === 1"
+        :stroke="ink" :fill="fill" :opacity="opacity" :can-stroke="canStroke" :can-fill="canFill" :heads="heads" :title-font="titleFont" :dark="dark" :recent="ownColors"
+        :strokes="palette" :fills="fills" @use="useControl" @pick="pickColor" @colors-closed="endColors" @opacity="(value, trying) => applyStyle({ opacity: value }, trying)"
+        @head="setHead" @title-font="useTitleFont" @action="runAction" @close="togglePanel(false)" />
+    </Transition>
+
     <div class="board-view" role="group" aria-label="Vista del lienzo">
       <Button variant="soft" color="neutral" size="sm" :aria-pressed="dots"
-        :aria-label="dots ? 'Ocultar cuadrícula de puntos' : 'Mostrar cuadrícula de puntos'" title="Cuadrícula de puntos" @click="dots = !dots">
+        :aria-label="dots ? 'Ocultar cuadrícula de puntos' : 'Mostrar cuadrícula de puntos'" data-tip="Cuadrícula" @click="dots = !dots">
         <Grip aria-hidden="true" />
       </Button>
-      <Button aria-label="Ajustar al contenido" title="Ajustar al contenido"
+      <Button aria-label="Ajustar al contenido" data-tip="Ver todo"
         variant="soft" color="neutral" size="sm" :disabled="!hasContent"
         @click="api?.scrollToContent(undefined, { fitToContent: true, animate: true })">
         <Scan aria-hidden="true" />
@@ -969,7 +1072,7 @@ onBeforeUnmount(() => {
     <BoardPeople v-if="live && live.visitors.value.length" :visitors="live.visitors.value" :view="view" :bounds-of="boundsOf" />
     <p v-if="error || notice" class="board-error" role="alert">{{ error || notice }}</p>
     <Transition name="board-fade"><div v-if="draggingImages" class="board-drop" aria-hidden="true"><ImageIcon /><span>Suelta para añadir a la pizarra</span></div></Transition>
-    <section ref="host" class="knote-whiteboard" :class="{ 'with-dots': dots, 'show-styles': inspector }" aria-label="Pizarra de dibujo y diagramas"
+    <section ref="host" class="knote-whiteboard" :class="{ 'with-dots': dots }" aria-label="Pizarra de dibujo y diagramas"
       @dragover.capture="dragImages" @dragleave="endImageDrag" @drop.capture="dropImages" @pointerleave="forgetPointer" />
   </div>
 </template>
@@ -1041,7 +1144,7 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   gap: .15rem;
   padding: .3rem;
   border: 1px solid var(--board-island-border);
-  border-radius: .95rem;
+  border-radius: .8rem;
   background: var(--board-island-bg);
   box-shadow: var(--board-island-shadow);
   transition: opacity 120ms ease;
@@ -1055,21 +1158,21 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   scrollbar-width: none;
 }
 .board-dock-group { display: flex; gap: .15rem; }
-.board-dock [data-balsa="button"] { width: 2.45rem; height: 2.45rem; }
+.board-dock [data-balsa="button"] { width: 2.1rem; height: 2.1rem; }
 .board-divider {
   flex: none;
   width: 1px;
-  height: 1.35rem;
-  margin-inline: .2rem;
+  height: 1.1rem;
+  margin-inline: .15rem;
   background: var(--balsa-role-border);
 }
 .board-stage [data-balsa="button"] {
   position: relative;
   flex: none;
-  width: 2.25rem;
-  height: 2.25rem;
+  width: 2.1rem;
+  height: 2.1rem;
   padding: 0 !important;
-  border-radius: .65rem;
+  border-radius: .55rem;
   transition: background-color 120ms, color 120ms, transform 120ms;
 }
 .board-stage button[data-variant="soft"] {
@@ -1085,13 +1188,13 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   background: color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent);
   color: var(--balsa-role-foreground);
 }
-.board-stage button svg { width: 1.12rem !important; height: 1.12rem !important; flex: none; stroke-width: 1.9; }
+.board-stage button svg { width: 1.06rem !important; height: 1.06rem !important; flex: none; stroke-width: 1.8; }
 .board-stage button:not(:disabled):active { transform: scale(.94); }
 .board-stage button:focus-visible { outline: 2px solid color-mix(in oklab, var(--balsa-role-foreground) 55%, transparent); outline-offset: 1px; }
 .board-lock[aria-pressed="true"] { color: var(--balsa-role-foreground) !important; }
 
 .board-style {
-  top: calc(var(--board-gap) + 3.65rem);
+  top: calc(var(--board-gap) + 3.1rem);
   left: 50%;
   translate: -50% 0;
   padding-inline-start: .8rem;
@@ -1105,12 +1208,12 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   color: var(--balsa-role-secondary);
 }
 .board-swatches, .board-widths { display: flex; gap: .05rem; }
-.board-style [data-balsa="button"] { width: 2rem; height: 2rem; }
+.board-style [data-balsa="button"] { width: 1.75rem; height: 1.75rem; }
 .ink-sample {
   display: grid;
   place-items: center;
-  width: 1.1rem;
-  height: 1.1rem;
+  width: 1rem;
+  height: 1rem;
   border-radius: 50%;
   background: var(--ink);
   color: white;
@@ -1180,12 +1283,14 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 /* The name of a tool and its key, without the wait of the browser's own tooltip. */
 @media (hover: hover) {
   .board-stage:not(:has(.excalidraw--mobile)) .board-dock { overflow: visible; }
-  .board-dock [data-tip]::after {
+  .board-stage [data-tip]::after {
     content: attr(data-tip) "  " attr(data-key); position: absolute; z-index: 5; top: calc(100% + .75rem); left: 50%; translate: -50% 0;
     padding: .32rem .55rem; border-radius: .5rem; background: var(--balsa-role-foreground); color: var(--balsa-role-background);
     font-size: .72rem; font-weight: 560; white-space: pre; opacity: 0; pointer-events: none; transition: opacity 90ms ease;
   }
-  .board-dock [data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: 220ms; }
+  .board-view [data-tip]::after { top: auto; bottom: calc(100% + .75rem); }
+  .board-view [data-tip]:last-child::after { left: auto; right: 0; translate: 0 0; }
+  .board-stage [data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: 220ms; }
 }
 .board-stage .board-delete:not(:disabled):hover { background: color-mix(in oklab, var(--knote-red) 16%, transparent); color: var(--knote-red); }
 @container board (max-width: 720px) { .board-starters { grid-template-columns: repeat(2, minmax(0, 9.5rem)); } }
@@ -1263,8 +1368,7 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   display: none !important;
 }
 .knote-whiteboard .excalidraw .App-menu_top .main-menu-trigger,
-.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons),
-.knote-whiteboard .excalidraw .App-menu__left {
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) {
   border: 1px solid var(--board-island-border) !important;
   border-radius: .95rem;
   background: var(--board-island-bg);
@@ -1283,7 +1387,7 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 /* One flat surface: Excalidraw nests a darker box inside each group. */
 .knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) { box-sizing: border-box; height: 2.9rem; align-items: center; padding: .3rem; }
 .knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) :not(button:enabled:hover) { border: 0 !important; background: transparent !important; box-shadow: none !important; }
-.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button { height: 2.25rem; min-width: 2.25rem; border-radius: .65rem !important; }
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button { height: 2.1rem; min-width: 2.1rem; border-radius: .55rem !important; }
 .knote-whiteboard .excalidraw .App-bottom-bar .Island {
   border: 1px solid var(--board-island-border);
   border-radius: .95rem;
@@ -1341,7 +1445,7 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   opacity: 0;
   pointer-events: none;
 }
-.knote-whiteboard .excalidraw :is(.context-menu, .dropdown-menu .dropdown-menu-container, .popover, .picker, .color-picker-content, .App-menu__left .Island) {
+.knote-whiteboard .excalidraw :is(.context-menu, .dropdown-menu .dropdown-menu-container, .popover, .picker, .color-picker-content) {
   border: 1px solid var(--board-menu-border) !important;
   border-radius: .75rem !important;
   background: var(--board-menu-bg) !important;
@@ -1448,78 +1552,7 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   color: var(--balsa-role-secondary);
 }
 
-/* Style panel (opened from the style bar) */
-.knote-whiteboard .excalidraw .App-menu__left { margin-top: .4rem; }
-.knote-whiteboard .excalidraw .App-menu__left .Island { padding: .3rem .25rem .2rem !important; }
-.knote-whiteboard .excalidraw .App-menu__left .panelColumn { row-gap: .7rem; padding: .5rem .55rem; }
-.knote-whiteboard .excalidraw .App-menu__left :is(h3, legend, .control-label) {
-  margin: 0 0 .35rem;
-  font-size: .72rem;
-  font-weight: 600;
-  letter-spacing: .02em;
-  color: var(--balsa-role-secondary);
-}
-.knote-whiteboard .excalidraw .App-menu__left .buttonList { gap: .25rem; }
-.knote-whiteboard .excalidraw :is(.App-menu__left, .popover) .buttonList :is(.ToolIcon_type_radio + .ToolIcon__icon, .ToolIcon_type_button, label) {
-  border-radius: .5rem;
-}
-.knote-whiteboard .excalidraw .App-menu__left .buttonList :is(label, .ToolIcon_type_button) {
-  width: 2rem;
-  height: 2rem;
-  border: 1px solid transparent;
-  border-radius: .5rem;
-  background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent);
-  box-shadow: none;
-}
-.knote-whiteboard .excalidraw .App-menu__left .buttonList :is(label, .ToolIcon_type_button):hover { background: var(--board-hover); }
-.knote-whiteboard .excalidraw .App-menu__left .buttonList label:is(.active, :has(input:checked)) {
-  border-color: color-mix(in oklab, var(--balsa-role-foreground) 45%, transparent);
-  background: color-mix(in oklab, var(--balsa-role-foreground) 16%, transparent);
-}
-.knote-whiteboard .excalidraw .App-menu__left .ToolIcon__icon { border-radius: .5rem; background: transparent; }
-/* Every control in the style panel shares the same rounded-square shape. */
-.knote-whiteboard .excalidraw .App-menu__left :is(button, label, .ToolIcon, .ToolIcon__icon, .dropdown-menu-button) { border-radius: .5rem !important; }
-.knote-whiteboard .excalidraw .App-menu__left :is(.ToolIcon_type_button, .zIndexButton) {
-  width: 2rem;
-  height: 2rem;
-  border-radius: .5rem;
-  background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent);
-}
-.knote-whiteboard .excalidraw .App-menu__left :is(.ToolIcon_type_button, .zIndexButton):hover { background: var(--board-hover); }
-.knote-whiteboard .excalidraw .App-menu__left .ToolIcon_type_button .ToolIcon__icon { width: 2rem; height: 2rem; }
 .knote-whiteboard .excalidraw :is(.color-picker__button, .color-picker-swatch, .picker-swatch) { border-radius: .45rem; }
-.knote-whiteboard .excalidraw .range-wrapper { padding: .5rem 0 .4rem; }
-.knote-whiteboard .excalidraw .zero-label { display: none; }
-.knote-whiteboard .excalidraw .range-input {
-  height: 4px;
-  border-radius: 99px;
-  cursor: pointer;
-}
-.knote-whiteboard .excalidraw .range-input::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--balsa-role-foreground) 0%, transparent), 0 1px 3px rgb(0 0 0 / .4);
-  transition: transform 160ms cubic-bezier(.3, 1.4, .5, 1), box-shadow 160ms ease;
-}
-.knote-whiteboard .excalidraw .range-input:hover::-webkit-slider-thumb {
-  transform: scale(1.15);
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent), 0 1px 3px rgb(0 0 0 / .4);
-}
-.knote-whiteboard .excalidraw .range-input:active::-webkit-slider-thumb {
-  transform: scale(1.3);
-  box-shadow: 0 0 0 6px color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent), 0 1px 3px rgb(0 0 0 / .4);
-}
-.knote-whiteboard .excalidraw .range-input::-moz-range-thumb { transition: transform 160ms cubic-bezier(.3, 1.4, .5, 1); }
-.knote-whiteboard .excalidraw .range-input:active::-moz-range-thumb { transform: scale(1.3); }
-.knote-whiteboard .excalidraw .value-bubble {
-  top: -1.45rem;
-  right: 0;
-  bottom: auto;
-  left: auto !important;
-  transform: none;
-  font-size: .72rem;
-  font-variant-numeric: tabular-nums;
-  color: var(--balsa-role-secondary);
-}
-
 /* Color picker popover */
 .knote-whiteboard .excalidraw :is(.picker, .color-picker-content) { padding: .6rem !important; }
 .knote-whiteboard .excalidraw :is(.color-picker-triangle, .color-picker-triangle-shadow) { display: none; }
@@ -1636,7 +1669,7 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 
 /* ---------- Menus: one family ----------
    Same surface, same rows and the same way of opening: out of the corner of their button. */
-.knote-whiteboard .excalidraw :is(.context-menu, .dropdown-menu .dropdown-menu-container, .popover, .picker, .color-picker-content, .App-menu__left) {
+.knote-whiteboard .excalidraw :is(.context-menu, .dropdown-menu .dropdown-menu-container, .popover, .picker, .color-picker-content) {
   border: 1px solid var(--board-menu-border) !important;
   border-radius: 1rem !important;
   background: var(--board-menu-bg) !important;
@@ -1665,27 +1698,8 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 .knote-whiteboard .excalidraw .dropdown-menu .color-picker__button { width: 1.6rem; height: 1.6rem; border-radius: 50%; box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--balsa-role-foreground) 28%, transparent); }
 .knote-whiteboard .excalidraw .dropdown-menu .color-picker__button-outline { border-radius: 50%; }
 
-/* Style panel: what it changes on the left, its options on the right. */
-.knote-whiteboard .excalidraw .App-menu__left { width: 19.5rem !important; padding: .55rem .6rem !important; }
-.knote-whiteboard .excalidraw .App-menu__left .panelColumn { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .55rem 1rem; padding: .3rem .35rem; }
-.knote-whiteboard .excalidraw .App-menu__left .panelColumn > :is(div, fieldset, .control-label) { display: contents; }
-.knote-whiteboard .excalidraw .App-menu__left .panelColumn :is(h3, legend) { margin: 0 !important; padding: 0; line-height: 1.2; font-size: .8rem; font-weight: 500; letter-spacing: 0; white-space: nowrap; }
-.knote-whiteboard .excalidraw .App-menu__left .control-label { font-size: .8rem; font-weight: 500; letter-spacing: 0; }
-.knote-whiteboard .excalidraw .App-menu__left fieldset:has([name="sloppiness"]) legend { font-size: 0; }
-.knote-whiteboard .excalidraw .App-menu__left fieldset:has([name="sloppiness"]) legend::after { content: "Acabado"; font-size: .8rem; }
-.knote-whiteboard .excalidraw .App-menu__left fieldset .buttonList {
-  display: flex; flex-wrap: nowrap; gap: .15rem; padding: .18rem; border-radius: .7rem; background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent);
-}
-.knote-whiteboard .excalidraw .App-menu__left .buttonList :is(label, .zIndexButton) { width: auto; height: 1.85rem; flex: 1; margin: 0; border: 0; background: transparent; }
-.knote-whiteboard .excalidraw .App-menu__left .buttonList label:is(.active, :has(input:checked)) { background: color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent); }
-.knote-whiteboard .excalidraw .App-menu__left .color-picker-container { display: flex; align-items: center; justify-content: space-between; }
-.knote-whiteboard .excalidraw .App-menu__left .color-picker__button { width: 1.45rem; height: 1.45rem; border-radius: 50% !important; }
-.knote-whiteboard .excalidraw .App-menu__left .color-picker__button-outline { border-radius: 50%; }
-.knote-whiteboard .excalidraw .App-menu__left .range-wrapper { display: flex; align-items: center; gap: .6rem; padding: .5rem 0; }
-.knote-whiteboard .excalidraw .App-menu__left .value-bubble { position: static; min-width: 1.6rem; text-align: end; }
-
 /* Right-click menu: its wrapper is a popover too, and one frame is enough. */
-.knote-whiteboard .excalidraw .popover:has(> .context-menu) { padding: 0; border: 0 !important; background: none !important; box-shadow: none !important; }
+.knote-whiteboard .excalidraw .popover:has(> .context-menu) { padding: 0 0 .6rem; border: 0 !important; background: none !important; box-shadow: none !important; }
 .knote-whiteboard .excalidraw .context-menu { padding: .4rem !important; }
 .knote-whiteboard .excalidraw .context-menu-item { min-height: 2.15rem; padding: .3rem .5rem .3rem .7rem; border-radius: .65rem; font-weight: 480; }
 .knote-whiteboard .excalidraw .context-menu-item-separator { margin: .35rem .55rem; }
@@ -1713,11 +1727,6 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 .knote-whiteboard .excalidraw .layer-ui__search-count { font-size: .78rem; color: var(--balsa-role-secondary); }
 .knote-whiteboard .excalidraw .layer-ui__result-item { border-radius: .5rem; font-size: .85rem; }
 .knote-whiteboard .excalidraw .layer-ui__result-item:hover { background: var(--board-hover); }
-
-/* The style panel opens below the menu only when requested from the style bar. */
-@container board (min-width: 760px) {
-  .knote-whiteboard:not(.show-styles) .excalidraw .selected-shape-actions { display: none; }
-}
 
 /* Focus mode hides the workspace navigation, leaving only the board. */
 .knote-shell:has(.board-actions.is-focused) :is(.knote-sidebar, .knote-edge-trigger, .knote-sidebar-show, .knote-mobile-nav) {
@@ -1771,6 +1780,103 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 .knote-whiteboard .excalidraw { --color-selection: #27272a; }
 .knote-whiteboard .excalidraw.theme--dark { --color-selection: #0a0a0b; }
 
+/* Excalidraw's own options panel does the work, but KNote's is the one to look at. */
+.knote-whiteboard .excalidraw :is(.App-menu__left, .App-mobile-menu:has(.panelColumn)) { display: none !important; }
+.knote-whiteboard.is-picking .excalidraw .popover, .knote-whiteboard.is-picking .excalidraw [data-radix-popper-content-wrapper] { visibility: hidden; }
+
+/* One height for everything that floats at the same level. */
+.board-stage:not(:has(.excalidraw--mobile)) :is(.board-dock, .board-view) { box-sizing: border-box; height: 2.7rem; }
+.knote-whiteboard .excalidraw:not(.excalidraw--mobile) .App-menu_top .main-menu-trigger { width: 2.7rem; height: 2.7rem; }
+.knote-whiteboard .excalidraw:not(.excalidraw--mobile) :is(.zoom-actions, .undo-redo-buttons) { height: 2.7rem; }
+.board-stage .main-menu-trigger svg { width: 1.15rem; height: 1.15rem; }
+
+/* Nothing in the way of the hand while it draws or drags. */
+.board-stage.is-handling .board-style { opacity: 0; pointer-events: none; }
+.board-stage.is-handling :is(.board-dock, .board-view, .App-menu, .layer-ui__wrapper__footer) { pointer-events: none; }
+
+/* The search panel takes its place on the right and the bars centre on what is left. */
+.board-stage.has-sidebar:not(:has(.excalidraw--mobile)) :is(.board-dock, .board-style, .board-empty) { left: calc(50% - 9.5rem); }
+.board-stage.has-sidebar:not(:has(.excalidraw--mobile)) .board-view { right: calc(19rem + var(--board-gap)); }
+.knote-whiteboard .excalidraw .sidebar { box-shadow: none; background: var(--balsa-role-background); }
+.knote-whiteboard .excalidraw .sidebar .sidebar-triggers, .knote-whiteboard .excalidraw .sidebar .sidebar-tab-triggers-container { visibility: hidden; }
+
+/* The dock makes room for the options, or they go under it where there is no room to make. */
+@container board (min-width: 900px) and (max-width: 1220px) { .board-stage.has-panel .board-dock { left: calc(50% - 7.9rem); } }
+@container board (max-width: 899px) {
+  .board-stage:not(:has(.excalidraw--mobile)) .board-inspector { top: calc(var(--board-gap) + 3.1rem); max-height: calc(100% - 2 * var(--board-gap) - 6.4rem); }
+}
+
+.knote-whiteboard .excalidraw .sidebar__header { position: relative; }
+.knote-whiteboard .excalidraw .sidebar__header::before { content: "Buscar en la pizarra"; position: absolute; left: 1rem; font-size: .84rem; font-weight: 600; }
+
+/* The menus follow the same measures. */
+.knote-whiteboard .excalidraw .dropdown-menu .dropdown-menu-container { width: 16.5rem; padding: .35rem !important; }
+.knote-whiteboard .excalidraw .dropdown-menu-item { height: 2.15rem; min-height: 2.15rem; padding: 0 .5rem; border-radius: .55rem; column-gap: .6rem; font-size: .82rem; }
+.knote-whiteboard .excalidraw .dropdown-menu-item__icon, .knote-whiteboard .excalidraw [data-testid="clear-canvas-button"] .dropdown-menu-item__icon { width: 1.15rem; height: 1.15rem; background: none; }
+.knote-whiteboard .excalidraw [data-testid="clear-canvas-button"] .dropdown-menu-item__text::after { font-size: .82rem; }
+.knote-whiteboard .excalidraw .dropdown-menu .color-picker__button { width: 1.3rem; height: 1.3rem; }
+
+/* Way back when the drawing is out of sight. */
+.knote-whiteboard .excalidraw .scroll-back-to-content {
+  bottom: var(--board-gap); height: 2.7rem; padding: 0 1.1rem; border: 1px solid var(--board-island-border); border-radius: .95rem; background: var(--board-island-bg);
+  box-shadow: var(--board-island-shadow); color: var(--balsa-role-foreground); font-size: .84rem; font-weight: 560; cursor: pointer;
+}
+.knote-whiteboard .excalidraw .scroll-back-to-content:hover { border-color: color-mix(in oklab, var(--balsa-role-foreground) 32%, transparent); background: color-mix(in oklab, var(--balsa-role-foreground) 13%, var(--balsa-role-background)); }
+
+/* Right-click menu: always whole on screen, with names that fit. */
+.knote-main:has(> .knote-canvas--whiteboard), .knote-canvas--whiteboard, .knote-whiteboard, .knote-whiteboard > .excalidraw { overflow: clip !important; }
+.knote-whiteboard .excalidraw .context-menu { width: 15rem; min-width: 0; max-height: calc(100dvh - var(--knote-topbar-height, 3rem) - 1.5rem); overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.knote-whiteboard .excalidraw .context-menu-item { min-height: 1.75rem; padding-block: .1rem; border-radius: .5rem; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu-item-separator { margin-block: .28rem; }
+/* Excalidraw's names are long, and some say the opposite of what the panel says. */
+.knote-whiteboard .excalidraw .context-menu li:is([data-testid="wrapSelectionInFrame"], [data-testid="copyAsPng"], [data-testid="copyAsSvg"], [data-testid="copyText"], [data-testid="group"], [data-testid="ungroup"], [data-testid="unbindText"], [data-testid="sendBackward"], [data-testid="bringForward"], [data-testid="sendToBack"], [data-testid="bringToFront"], [data-testid="flipHorizontal"], [data-testid="flipVertical"], [data-testid="deleteSelectedElements"], [data-testid="gridMode"], [data-testid="zenMode"], [data-testid="objectsSnapMode"], [data-testid="stats"], [data-testid="selectAll"]) .context-menu-item__label { font-size: 0; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="wrapSelectionInFrame"] .context-menu-item__label::after { content: "Meter en un marco"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="copyAsPng"] .context-menu-item__label::after { content: "Copiar como PNG"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="copyAsSvg"] .context-menu-item__label::after { content: "Copiar como SVG"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="copyText"] .context-menu-item__label::after { content: "Copiar como texto"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="group"] .context-menu-item__label::after { content: "Agrupar"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="ungroup"] .context-menu-item__label::after { content: "Separar"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="unbindText"] .context-menu-item__label::after { content: "Soltar el texto"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="sendBackward"] .context-menu-item__label::after { content: "Bajar una capa"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="bringForward"] .context-menu-item__label::after { content: "Subir una capa"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="sendToBack"] .context-menu-item__label::after { content: "Enviar al fondo"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="bringToFront"] .context-menu-item__label::after { content: "Traer al frente"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="flipHorizontal"] .context-menu-item__label::after { content: "Voltear en horizontal"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="flipVertical"] .context-menu-item__label::after { content: "Voltear en vertical"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="deleteSelectedElements"] .context-menu-item__label::after { content: "Eliminar"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="gridMode"] .context-menu-item__label::after { content: "Cuadrícula con ajuste"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="zenMode"] .context-menu-item__label::after { content: "Modo sin distracciones"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="objectsSnapMode"] .context-menu-item__label::after { content: "Alinear con otros objetos"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="stats"] .context-menu-item__label::after { content: "Medidas y detalles"; font-size: .8rem; }
+.knote-whiteboard .excalidraw .context-menu [data-testid="selectAll"] .context-menu-item__label::after { content: "Seleccionar todo"; font-size: .8rem; }
+
+.excalidraw.excalidraw-modal-container .ExportDialog--json .ExportDialog-cards .ProjectName { display: grid; grid-template-columns: minmax(0, 1fr); width: 100%; gap: .35rem; margin: 1rem 0; text-align: start; }
+.excalidraw.excalidraw-modal-container .ExportDialog--json .ExportDialog-cards .ProjectName .TextInput { box-sizing: border-box; justify-self: stretch; width: 100%; max-width: none; margin: 0; text-align: start; }
+/* Save and export windows in black and white, without Excalidraw's lime. */
+.excalidraw-modal-container .ExportDialog-cards { display: block; }
+.excalidraw.excalidraw-modal-container .Card { --card-color: var(--balsa-role-foreground) !important; --card-color-darker: var(--color-primary-darker) !important; --card-color-darkest: var(--color-primary-darkest) !important; max-width: none; margin: 0; padding: 0; }
+.excalidraw-modal-container:has(.ExportDialog--json) .Modal__content { max-width: 25rem; margin-inline: auto; }
+.excalidraw.excalidraw-modal-container .Card .Card-icon { display: grid; place-items: center; margin-inline: auto; width: 3rem; height: 3rem; padding: 0; border-radius: 1rem; background: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent) !important; color: var(--balsa-role-foreground); }
+.excalidraw.excalidraw-modal-container .Card .Card-icon svg { width: 1.35rem; height: 1.35rem; margin: 0; }
+.excalidraw.excalidraw-modal-container .Card h2 { margin: .9rem 0 .3rem; font-size: 1rem; }
+.excalidraw.excalidraw-modal-container .Card .Card-details { min-height: 0; padding: 0; color: var(--balsa-role-secondary); font-size: .85rem; line-height: 1.5; }
+.excalidraw.excalidraw-modal-container .Card .Card-button.ToolIcon_type_button { display: flex; justify-content: center; width: 100%; height: 2.6rem; border-radius: .7rem; background: var(--balsa-role-foreground) !important; }
+.excalidraw.excalidraw-modal-container .Card .Card-button.ToolIcon_type_button .ToolIcon__label { width: auto; padding: 0; text-align: center; color: var(--balsa-role-background); font-size: .85rem; font-weight: 600; }
+.excalidraw-modal-container :is(.ProjectName .TextInput, .ImageExportModal__preview__filename input, .TextInput) { height: 2.5rem; border: 1px solid var(--board-menu-border); border-radius: .65rem; background: var(--input-bg-color); color: var(--balsa-role-foreground); }
+.excalidraw-modal-container .Modal__content { border-radius: 1.2rem; }
+.excalidraw-modal-container .Island { background: transparent; box-shadow: none; }
+.excalidraw-modal-container .ImageExportModal__settings__buttons { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; }
+.excalidraw-modal-container .ImageExportModal__settings__buttons > :last-child { grid-column: 1 / -1; }
+.excalidraw-modal-container .ImageExportModal__settings__buttons > :not(:first-child) { --back-color: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); --text-color: var(--balsa-role-foreground); --border-color: transparent; }
+.excalidraw-modal-container :is(button, input):focus-visible { outline: 2px solid color-mix(in oklab, var(--balsa-role-foreground) 55%, transparent) !important; outline-offset: 2px; box-shadow: none !important; }
+.excalidraw-modal-container .confirm-dialog .Dialog__action-button--danger { border-color: transparent; background: var(--knote-red-fill); color: #fff; }
+.excalidraw-modal-container .confirm-dialog p { font-size: 0; }
+.excalidraw-modal-container .confirm-dialog p::after { content: "Se quitará todo lo que hay dibujado. ¿Quieres continuar?"; font-size: .9rem; }
+
+/* What is selected reads as selected, not as one more white line of the drawing. */
+.knote-whiteboard .excalidraw { --color-selection: #ff2d3f !important; }
+.knote-whiteboard .excalidraw.theme--dark .excalidraw__canvas.interactive { filter: none; }
+
 /* ---------- Motion ---------- */
 .board-stage {
   --ease-out: cubic-bezier(.2, .8, .2, 1);
@@ -1779,7 +1885,8 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 @keyframes board-drop-in { from { opacity: 0; transform: translateY(-10px) scale(.97); } }
 @keyframes board-rise-in { from { opacity: 0; transform: translateY(10px) scale(.97); } }
 @keyframes board-fade-up { from { opacity: 0; transform: translateY(8px); } }
-@keyframes board-menu-in { from { opacity: 0; transform: translateY(-8px) scale(.86); } }
+/* No change of size: Excalidraw measures its menus as they open to keep them on screen. */
+@keyframes board-menu-in { from { opacity: 0; transform: translateY(-6px); } }
 @keyframes board-panel-in { from { opacity: 0; transform: translateX(-10px); } }
 @keyframes board-icon-pop { 0% { transform: scale(.78); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
 @keyframes board-check-in { from { opacity: 0; transform: scale(.4) rotate(-25deg); } }
@@ -1842,24 +1949,19 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 .knote-whiteboard .excalidraw .context-menu { transform-origin: top left; animation: board-menu-in 260ms var(--ease-out); }
 .knote-whiteboard .excalidraw .dropdown-menu .dropdown-menu-container { transform-origin: top left; animation: board-menu-in 260ms var(--ease-out); }
 .knote-whiteboard .excalidraw :is(.popover, .picker, .color-picker-content) { animation: board-menu-in 260ms var(--ease-out); }
-.knote-whiteboard .excalidraw .App-menu__left { animation: board-panel-in 240ms var(--ease-out); }
 /* Excalidraw starts dialogs at opacity 0, so these keyframes must end visible. */
 @keyframes board-dialog-in { from { opacity: 0; transform: translateY(-6px) scale(.97); } to { opacity: 1; transform: none; } }
 @keyframes board-backdrop-in { from { opacity: 0; } to { opacity: 1; } }
 .excalidraw-modal-container .Modal__background { animation: board-backdrop-in 200ms ease forwards; }
 .excalidraw-modal-container .Modal__content { animation: board-dialog-in 260ms cubic-bezier(.34, 1.36, .5, 1) forwards; }
 .knote-whiteboard .excalidraw :is(.context-menu-item, .dropdown-menu-item) { transition: background-color 110ms ease, color 110ms ease; }
-.knote-whiteboard .excalidraw .App-menu__left :is(label, .ToolIcon_type_button, .zIndexButton) {
-  transition: background-color 140ms ease, border-color 140ms ease, transform 160ms var(--ease-spring);
-}
-.knote-whiteboard .excalidraw .App-menu__left :is(label, .ToolIcon_type_button, .zIndexButton):active { transform: scale(.92); }
 .knote-whiteboard .excalidraw :is(.color-picker__button, .color-picker-swatch, .picker-swatch) { transition: transform 180ms var(--ease-spring), box-shadow 140ms ease; }
 .knote-whiteboard .excalidraw :is(.color-picker__button, .color-picker-swatch, .picker-swatch):hover { transform: scale(1.12); }
 .knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button { transition: background-color 120ms ease, transform 160ms var(--ease-spring); }
 .knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button:enabled:active { transform: scale(.9); }
 
 /* Floating bars step aside smoothly while a menu is open. */
-:is(.board-dock, .board-style, .board-view) { transition: opacity 160ms ease, translate 200ms var(--ease-out); }
+:is(.board-dock, .board-style, .board-view) { transition: opacity 160ms ease, translate 200ms var(--ease-out), left 260ms var(--ease-out); }
 .board-stage.has-popup .board-dock { translate: -50% -6px; }
 
 @media (prefers-reduced-motion: reduce) {
