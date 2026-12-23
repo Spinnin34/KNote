@@ -340,7 +340,7 @@ const popoverStyle = computed(() => ({
   top: `${popoverTop.value}px`,
 }));
 const popoverMotionClasses = computed(() => [
-  "origin-top transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none",
+  "origin-top transition-[opacity,transform,translate,scale] duration-150 ease-out motion-reduce:transition-none",
   popoverVisible.value
     ? "translate-y-0 opacity-100"
     : "pointer-events-none -translate-y-1 opacity-0",

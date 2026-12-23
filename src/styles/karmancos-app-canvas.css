@@ -245,7 +245,7 @@ button[id^="page-icon-"][id$="-trigger"]:hover { transform: scale(1.06); backgro
 .knote-link-editor input[aria-invalid="true"] { border-color: var(--balsa-role-destructive); }
 .knote-link-error { color: var(--balsa-role-destructive); font-size: .72rem; }
 .knote-link-editor input:focus { border-color: var(--knote-focus-border); box-shadow: 0 0 0 3px var(--knote-focus-halo); }
-[data-balsa="menu-list"] { z-index: 180 !important; max-height: none !important; overflow: visible !important; border-color: color-mix(in oklab, var(--balsa-role-foreground) 15%, transparent) !important; background: color-mix(in oklab, var(--balsa-role-surface) 98%, var(--balsa-role-background)) !important; box-shadow: 0 18px 55px color-mix(in oklab, var(--balsa-role-background) 68%, transparent) !important; backdrop-filter: blur(22px) saturate(140%); }
+[data-balsa="menu-list"] { z-index: 180 !important; max-height: none !important; overflow: visible !important; border-color: color-mix(in oklab, var(--balsa-role-foreground) 15%, transparent) !important; background: color-mix(in oklab, var(--balsa-role-foreground) 9%, var(--balsa-role-background)) !important; box-shadow: 0 18px 44px -12px rgb(0 0 0 / .75) !important; backdrop-filter: none; }
 [data-balsa="menu-list"] [role="menuitem"], [data-balsa="menu-list"] [role="menuitemradio"], [data-balsa="menu-list"] [role="menuitemcheckbox"] { min-height: 2.1rem; border-radius: .5rem; }
 [data-balsa="menu-list"] [role^="menuitem"] { background: transparent !important; color: var(--balsa-role-foreground) !important; box-shadow: none !important; }
 [data-balsa="menu-list"] [role^="menuitem"]:hover, [data-balsa="menu-list"] [role^="menuitem"]:focus, [data-balsa="menu-list"] [role^="menuitem"][aria-expanded="true"] { outline: none !important; background: color-mix(in oklab, var(--balsa-role-foreground) 10%, var(--balsa-role-surface)) !important; color: var(--balsa-role-foreground) !important; box-shadow: none !important; }
@@ -359,15 +359,14 @@ button[id^="page-icon-"][id$="-trigger"] svg { width: 3.15rem; height: 3.15rem; 
 /* Keep the select popover on the same dark surface as the rest of KNote. */
 [data-balsa="select-popover"][role="listbox"] {
   z-index: 220 !important;
-  max-height: min(17rem, 55vh) !important;
-  overflow-y: auto !important;
+  box-sizing: border-box;
+  max-height: min(21rem, var(--menu-max-height, 55vh)) !important;
+  overflow: hidden auto !important;
   padding: .34rem !important;
   border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent) !important;
   border-radius: .82rem !important;
-  background: color-mix(in oklab, var(--balsa-role-surface) 94%, var(--balsa-role-background)) !important;
   color: var(--balsa-role-foreground) !important;
   box-shadow: 0 16px 38px color-mix(in oklab, var(--balsa-role-background) 78%, transparent), 0 1px 0 color-mix(in oklab, var(--balsa-role-foreground) 5%, transparent) inset !important;
-  backdrop-filter: blur(18px) saturate(125%);
 }
 [data-balsa="select-popover"][role="listbox"] [role="option"] {
   display: flex;
@@ -394,32 +393,51 @@ button[id^="page-icon-"][id$="-trigger"] svg { width: 3.15rem; height: 3.15rem; 
 [data-balsa="select-popover"][role="listbox"] { translate: none !important; transition: none !important; }
 [data-balsa="select-popover"][role="listbox"] [role="option"] { gap: .75rem; white-space: nowrap; }
 [data-balsa="select-popover"][role="listbox"] [role="option"] > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-[data-balsa="select-popover"][role="listbox"][id^="database-entry-status-"]:not([data-morphing]),
-[data-balsa="select-popover"][role="listbox"][id^="database-entry-priority-"]:not([data-morphing]) { box-sizing: border-box; width: max-content !important; min-width: 9.5rem !important; max-width: min(15rem, calc(100vw - 1.5rem)) !important; }
-@keyframes knote-select-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
 
 /* ── A button that turns into its menu ─────────────────────────────────────────────── */
 [data-menu-origin], [data-menu-origin] ~ svg[data-balsa="icon"] { opacity: 0 !important; transition: none !important; }
 [data-unified]:is([data-balsa="menu-list"], :popover-open, [data-balsa="popup-panel"]) { display: flex !important; flex-direction: column; }
 [data-unified] { transition: none !important; }
 [data-unified] > * { flex: 0 0 auto; }
+@property --menu-bg { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --menu-line { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --menu-radius { syntax: "<length>"; inherits: true; initial-value: 0px; }
+@property --menu-shade { syntax: "<number>"; inherits: true; initial-value: 0; }
+html [data-unified][data-balsa][role] {
+  --menu-bg: color-mix(in oklab, var(--balsa-role-foreground) 9%, var(--balsa-role-background));
+  --menu-line: color-mix(in oklab, var(--balsa-role-foreground) 15%, transparent);
+  --menu-radius: .8rem; --menu-shade: .75;
+  box-sizing: border-box; border: 1px solid var(--menu-line) !important; border-radius: var(--menu-radius) !important;
+  background: linear-gradient(var(--menu-bg) 0 0), var(--menu-under, var(--balsa-role-background)) !important; backdrop-filter: none !important;
+  box-shadow: 0 18px 44px -12px rgb(0 0 0 / var(--menu-shade)) !important; scrollbar-width: thin;
+}
 [data-unified] > .menu-origin {
-  position: relative; box-sizing: border-box; display: flex; align-items: center; overflow: hidden; cursor: default;
-  margin: calc(-1 * var(--menu-pad-top, 0px)) calc(-1 * var(--menu-pad-x, 0px)) .2rem; user-select: none;
+  position: relative; box-sizing: border-box; overflow: hidden; cursor: default; user-select: none;
+  margin: calc(-1 * var(--menu-pad-top, 0px)) calc(-1 * var(--menu-pad-x, 0px)) .3rem;
 }
-[data-unified="up"] > .menu-origin { order: 99; margin: .2rem calc(-1 * var(--menu-pad-x, 0px)) calc(-1 * var(--menu-pad-bottom, 0px)); }
-[data-balsa="select-popover"] > .menu-origin { position: sticky; z-index: 3; top: calc(-1 * var(--menu-pad-top, 0px)); background: inherit; }
+[data-unified="up"] > .menu-origin { order: 99; margin: .3rem calc(-1 * var(--menu-pad-x, 0px)) calc(-1 * var(--menu-pad-bottom, 0px)); }
+[data-balsa="select-popover"] > .menu-origin { position: sticky; z-index: 3; top: calc(-1 * var(--menu-pad-top, 0px)); }
 [data-balsa="select-popover"][data-unified="up"] > .menu-origin { top: auto; bottom: calc(-1 * var(--menu-pad-bottom, 0px)); }
-.menu-origin-content { display: flex; min-width: 0; align-items: center; white-space: nowrap; }
-.menu-origin-title { min-width: 0; flex: 1 1 auto; overflow: hidden; color: var(--balsa-role-secondary); font-size: .76rem; font-weight: 540; text-overflow: ellipsis; white-space: nowrap; }
-.menu-origin[data-icon-only="true"] { gap: .6rem; justify-content: flex-end; }
-.menu-origin-chevron { position: absolute; top: 50%; translate: 0 -50%; }
-[data-unified="down"] > .menu-origin::after, [data-unified="up"] > .menu-origin::before {
-  position: absolute; right: .6rem; bottom: 0; left: .6rem; height: 1px; background: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); content: "";
+[data-balsa="select-popover"]:not([data-morphing]) > .menu-origin { background: var(--menu-bg); }
+.menu-origin-content { position: absolute; top: 0; left: 0; box-sizing: border-box; display: flex; height: 100%; min-width: 0; white-space: nowrap; }
+.menu-origin-title {
+  position: absolute; top: 0; box-sizing: border-box; display: flex; height: 100%; align-items: center; overflow: hidden; padding: 0 .8rem;
+  color: var(--balsa-role-secondary); font-size: .76rem; font-weight: 540; white-space: nowrap;
 }
-[data-unified="up"] > .menu-origin::before { top: 0; bottom: auto; }
-/* While one shape becomes the other, rows keep their final width so no text reflows. */
-[data-morphing] { min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important; overflow: hidden !important; }
+.menu-origin-chevron { position: absolute; top: 50%; translate: 0 -50%; rotate: 180deg; }
+[data-morphing="close"] .menu-origin-chevron { rotate: 0deg; }
+.menu-origin-chevron { transition: rotate 220ms cubic-bezier(.3, .9, .2, 1); }
+[data-unified] > .menu-origin::after {
+  position: absolute; right: 0; bottom: 0; left: 0; height: 1px; background: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); content: "";
+  transition: opacity 140ms ease;
+}
+[data-unified="up"] > .menu-origin::after { top: 0; bottom: auto; }
+[data-morphing="close"] > .menu-origin::after { opacity: 0; }
+/* While one shape becomes the other, rows keep their final width and nothing scrolls. */
+html [data-morphing][data-unified][data-balsa] {
+  min-width: 0 !important; max-width: none !important; min-height: 0 !important; max-height: none !important;
+  overflow: hidden !important; scrollbar-width: none; contain: layout style;
+}
 [data-morphing][data-unified="up"] { justify-content: flex-end; }
 [data-morphing] > :not(.menu-origin, .menu-glide) { width: var(--menu-content-width) !important; }
 

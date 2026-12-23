@@ -110,7 +110,7 @@ const sizeClasses: Readonly<Record<DrawerSize, Record<"vertical" | "horizontal",
 };
 const drawerClasses = computed(() =>
   mergeClasses(
-    "inset-auto m-0 flex max-w-none flex-col border p-0 shadow-balsa-panel outline-none open:flex transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none [&::backdrop]:bg-balsa-overlay [&::backdrop]:backdrop-balsa-overlay",
+    "inset-auto m-0 flex max-w-none flex-col border p-0 shadow-balsa-panel outline-none open:flex transition-[opacity,transform,translate,scale] duration-200 ease-out motion-reduce:transition-none [&::backdrop]:bg-balsa-overlay [&::backdrop]:backdrop-balsa-overlay",
     props.contained ? "absolute z-50" : "fixed",
     vertical.value ? "h-auto w-full" : "h-full max-h-none",
     sideClasses[props.side],

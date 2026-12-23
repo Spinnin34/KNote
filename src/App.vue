@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { LucideIcon } from '@lucide/vue';
 import {
   ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, CircleDot, Code2, Presentation, Copy, FileText, Flag, Folder, FolderInput, House, LayoutDashboard,
-  Link2, ListTodo, LogIn, LogOut, Menu, MessageCircle, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings2,
+  Link2, ListTodo, LogIn, LogOut, Menu, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings,
   Star, Table2, Tag, Trash2, Users, X,
 } from '@lucide/vue';
 import KnoteMark from '@/components/KnoteMark.vue';
@@ -26,7 +26,6 @@ import DatePicker from '@/components/ui/DatePicker.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Input from '@/components/ui/Input.vue';
 import Textarea from '@/components/ui/Textarea.vue';
-import Link from '@/components/ui/Link.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Progress from '@/components/ui/Progress.vue';
 import Select from '@/components/ui/Select.vue';
@@ -36,6 +35,7 @@ import Attachment from '@/components/ui/Attachment.vue';
 import PageIconPicker from '@/components/PageIconPicker.vue';
 import WorkspaceTransfer from '@/components/WorkspaceTransfer.vue';
 import McpAccess from '@/components/workspace/McpAccess.vue';
+import FolderContents from '@/components/workspace/FolderContents.vue';
 import HomeDashboard from '@/components/workspace/HomeDashboard.vue';
 import CreatePageDialog from '@/components/workspace/CreatePageDialog.vue';
 import WorkspacePreferencesDialog from '@/components/workspace/WorkspacePreferencesDialog.vue';
@@ -226,9 +226,6 @@ async function signOutAndCloseAccount(close: () => void): Promise<void> {
 const sortedPages = computed(() => [...pages.value].sort((left, right) => right.updatedAt - left.updatedAt));
 // Navigation keeps creation order (or the order chosen by dragging) instead of jumping on every edit.
 const orderedPages = computed(() => [...pages.value].sort(compareByPageOrder));
-const agendaPage = computed(() => ownPages(sortedPages.value).find((page) => page.type === 'calendar') ?? null);
-const meetingsFolder = computed(() => ownPages(pages.value).find((page) => page.type === 'folder'
-  && page.title.trim().toLocaleLowerCase('es') === 'reuniones') ?? null);
 const todayDoneCount = computed(() => todayTasks.value.filter((task) => task.done).length);
 const greeting = computed(() => {
   const hour = new Date(currentTime.value).getHours();
@@ -308,7 +305,6 @@ function sidebarItemsFor(parentId: string | null): SidebarGroup['items'] {
       ...livePeopleFor(page),
       id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: pageAppearance(pages.value, page).iconColor,
       kind: page.type === 'folder' && !isSharedPageId(page.id) ? 'folder' as const : 'page' as const, menu: true, draggable: !isSharedPageId(page.id),
-      ...(page.favorite ? { badge: '★' } : {}),
       ...(children.length ? { children } : {}),
     };
   });
@@ -574,6 +570,15 @@ const pageSaveState = computed(() => {
   if (!state || state === 'error') return state ?? saveState.value;
   return activeShared.value || state !== 'saved' ? state : saveState.value;
 });
+/** One glance at the foot of the sidebar tells where the notes live and whether they are safe. */
+const accountStatus = computed(() => {
+  const status = cloudWorkspace.status.value;
+  if (saveState.value === 'conflict' || status === 'conflict') return { state: 'error', label: 'Hay un conflicto' };
+  if (saveState.value === 'error') return { state: 'error', label: 'Error al guardar' };
+  if (!cloudWorkspace.active.value) return { state: 'local', label: 'Solo en este dispositivo' };
+  if (status === 'syncing') return { state: 'busy', label: 'Sincronizando' };
+  return status === 'pending' ? { state: 'busy', label: 'Pendiente de sincronizar' } : { state: 'saved', label: 'Sincronizado' };
+});
 const cloudSaveLabel = computed(() => {
   if (activeShared.value) return { saved: 'Sincronizado', saving: 'Sincronizando', pending: 'Pendiente de sincronizar', error: 'Error al guardar', conflict: '' }[pageSaveState.value];
   if (saveState.value === 'conflict' || cloudWorkspace.status.value === 'conflict') return 'Conflicto por resolver';
@@ -687,11 +692,6 @@ function onSidebarSelect(item: { id: string }): void {
     return;
   }
   setActive(item.id);
-}
-function openMeetings(): void {
-  const destination = meetingsFolder.value ?? agendaPage.value;
-  if (destination) setActive(destination.id);
-  else openCreatePage('calendar', null);
 }
 function goHome(): void { setActive('home'); }
 function goBreadcrumb(item: NavigationLink, event: MouseEvent): void {
@@ -1327,7 +1327,6 @@ onBeforeUnmount(() => {
           </div>
           <div class="knote-side-shortcuts">
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="House" :aria-current="selectedId === 'home' ? 'page' : undefined" @click="goHome">Inicio</Button>
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="MessageCircle" title="Abrir reuniones" @click="openMeetings">Reuniones</Button>
           </div>
         </div>
       </template>
@@ -1347,19 +1346,19 @@ onBeforeUnmount(() => {
             <Avatar
               :src="karmancosProfile?.picture ?? undefined"
               :label="karmancosAvatarLabel"
-              fallback="K"
+              :fallback="karmancosProfile ? karmancosInitials : 'K'"
               size="sm"
-              shape="rounded"
+              shape="circle"
               loading="eager"
               class="knote-workspace-avatar"
             />
-            <span class="knote-workspace-trigger-copy"><strong>{{ accountTriggerName }}</strong><small>Personal</small></span>
+            <span class="knote-workspace-trigger-copy"><strong>{{ accountTriggerName }}</strong><small class="knote-account-status" :data-state="accountStatus.state">{{ accountStatus.label }}</small></span>
           </Button>
           <template v-else>
             <span class="knote-workspace-mark">K</span>
-            <span><strong>Mi espacio</strong><small>Personal</small></span>
+            <span class="knote-workspace-trigger-copy"><strong>Mi espacio</strong><small class="knote-account-status" :data-state="accountStatus.state">{{ accountStatus.label }}</small></span>
           </template>
-          <Button variant="glass" color="neutral" size="sm" :prefix-icon="Settings2" aria-label="Personalizar espacio" title="Personalizar espacio" @click="preferencesOpen = true" />
+          <Button variant="glass" color="neutral" size="sm" :prefix-icon="Settings" aria-label="Personalizar espacio" title="Ajustes" @click="preferencesOpen = true" />
         </div>
       </template>
     </Sidebar>
@@ -1376,7 +1375,6 @@ onBeforeUnmount(() => {
       size="sm"
       close-label="Cerrar cuenta"
     >
-      <template #eyebrow>Mi espacio personal</template>
       <div class="knote-account-modal-content">
         <template v-if="karmancosProfile">
           <div class="knote-account-profile">
@@ -1549,21 +1547,10 @@ onBeforeUnmount(() => {
             </div>
             <Badge variant="outline" color="secondary" size="sm">CARPETA</Badge>
             <Textarea :id="'title-' + activePage.id" v-model="activePage.title" label="Nombre de la carpeta" placeholder="Nueva carpeta" :rows="1" auto-expand resizable="none" @keydown.enter="finishTitle" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
-            <p>{{ pageChildren(activePage.id).length === 1 ? '1 página' : pageChildren(activePage.id).length + ' páginas' }} dentro de esta carpeta</p>
           </header>
-          <section class="knote-section knote-folder-contents">
-            <div class="knote-section-heading knote-section-heading--compact"><h2>Páginas</h2><Button v-if="!activeShared" variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="openCreatePage('doc', activePage.id)">Añadir</Button></div>
-            <ul class="knote-folder-list">
-              <li v-for="child in pageChildren(activePage.id)" :key="child.id">
-                <span class="knote-list-icon" :style="pageIconStyle(child)"><Icon :icon="pageIcon(child)" size="sm" /></span>
-                <Link :href="'#' + child.id" variant="text" size="md" @click.prevent="setActive(child.id)">{{ child.title || 'Sin título' }}</Link>
-                <Badge variant="outline" color="secondary" size="sm">{{ pageTypeLabel(child.type) }}</Badge>
-                <span class="knote-recent-time">{{ formatRelative(child.updatedAt) }}</span>
-              </li>
-              <li v-if="!pageChildren(activePage.id).length" class="knote-empty-row">Todavía no hay páginas en esta carpeta.</li>
-            </ul>
-          </section>
           <BlockEditor :key="activePage.id + '-folder-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Añade una nota sobre esta carpeta…" class="knote-folder-description" @update:model-value="touchPage(activePage)" />
+          <FolderContents :pages="pageChildren(activePage.id)" :all-pages="pages" :icon="pageIcon" :icon-color="pageIconColor" :type-label="(page) => pageTypeLabel(page.type)"
+            :time="formatRelative" :banner="pageBannerStyle" :editable="!activeShared" @open="setActive" @create="openCreatePage('doc', activePage.id)" />
         </template>
 
         <WhiteboardWorkspace v-else-if="activePage.type === 'whiteboard'" :page="activePage" @change="updateWhiteboard" />
@@ -1723,14 +1710,14 @@ onBeforeUnmount(() => {
               <div class="knote-entry-detail-properties">
                 <div v-if="detailParent || (detailPage.type !== 'calendar' && detailPage.type !== 'tasks')" class="knote-detail-property-row">
                   <Icon :icon="CircleDot" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
-                  <Select id="entry-detail-status" :model-value="detailEntry.status" label="Estado" :options="statusOptions" size="sm" variant="surface" @update:model-value="setDetailStatus" detached>
+                  <Select id="entry-detail-status" :model-value="detailEntry.status" label="Estado" :options="statusOptions" size="sm" variant="surface" @update:model-value="setDetailStatus">
                     <template #selected="{ text }"><span class="knote-property-value" :data-value="text">{{ text }}</span></template>
                     <template #option="{ option }"><span class="knote-property-value" :data-value="option.label">{{ option.label }}</span></template>
                   </Select>
                 </div>
                 <div class="knote-detail-property-row">
                   <Icon :icon="Flag" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
-                  <Select id="entry-detail-priority" :model-value="detailEntry.priority || 'Sin prioridad'" label="Prioridad" :options="priorityOptions" size="sm" variant="surface" @update:model-value="setDetailPriority" detached>
+                  <Select id="entry-detail-priority" :model-value="detailEntry.priority || 'Sin prioridad'" label="Prioridad" :options="priorityOptions" size="sm" variant="surface" @update:model-value="setDetailPriority">
                     <template #selected="{ text }"><span class="knote-property-value" :data-value="text">{{ text }}</span></template>
                     <template #option="{ option }"><span class="knote-property-value" :data-value="option.label">{{ option.label }}</span></template>
                   </Select>
@@ -1824,6 +1811,7 @@ onBeforeUnmount(() => {
 
       <CommandMenu id="knote-command-menu" v-model="commandOpen" v-model:query="commandQuery" label="Buscar en KNote" title="Buscar en tu espacio" description="Busca por título, contenido o etiqueta." :groups="commandGroups" mode="dialog" variant="surface" size="md" placeholder="Buscar páginas, tareas y acciones…" hotkey="k" @select="onCommandSelect">
         <template #empty><p class="knote-command-empty">Sin resultados. Prueba con otra palabra o etiqueta.</p></template>
+        <template #footer><span><kbd>↑</kbd><kbd>↓</kbd> Moverse</span><span><kbd>↵</kbd> Abrir</span><span><kbd>Esc</kbd> Cerrar</span></template>
       </CommandMenu>
       <ContextMenu
         id="knote-page-context-menu"

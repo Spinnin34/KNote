@@ -162,22 +162,22 @@ const panelClasses = computed(() => [
 const panelEnterFromClass = computed(() =>
   props.presentation === "sheet"
     ? "translate-y-[105%] opacity-100"
-    : "translate-y-3 scale-95 opacity-0",
+    : "translate-y-2 scale-[.965] opacity-0",
 );
 const panelLeaveToClass = computed(() =>
   props.presentation === "sheet"
     ? "translate-y-[105%] opacity-100"
-    : "translate-y-3 scale-95 opacity-0",
+    : "translate-y-2 scale-[.965] opacity-0",
 );
 const panelEnterActiveClass = computed(() =>
   props.presentation === "sheet"
-    ? "transition-[opacity,transform] duration-[200ms] ease-out motion-reduce:transition-none"
-    : "transition-[opacity,transform] duration-[180ms] ease-out motion-reduce:transition-none",
+    ? "transition-[opacity,transform,translate,scale] duration-[300ms] ease-[cubic-bezier(.2,.9,.25,1)] motion-reduce:transition-none"
+    : "transition-[opacity,transform,translate,scale] duration-[260ms] ease-[cubic-bezier(.2,.9,.25,1)] motion-reduce:transition-none",
 );
 const panelLeaveActiveClass = computed(() =>
   props.presentation === "sheet"
-    ? "transition-[opacity,transform] duration-[160ms] ease-in motion-reduce:transition-none"
-    : "transition-[opacity,transform] duration-[140ms] ease-in motion-reduce:transition-none",
+    ? "transition-[opacity,transform,translate,scale] duration-[160ms] ease-in motion-reduce:transition-none"
+    : "transition-[opacity,transform,translate,scale] duration-[140ms] ease-in motion-reduce:transition-none",
 );
 const closeButtonClasses = computed(() =>
   props.presentation === "fullscreen"
@@ -348,7 +348,7 @@ onBeforeUnmount(() => {
   <Teleport to="body" :disabled="props.contained">
     <Transition
       appear
-      enter-active-class="transition-opacity duration-[150ms] ease-out motion-reduce:transition-none"
+      enter-active-class="transition-opacity duration-[200ms] ease-out motion-reduce:transition-none"
       enter-from-class="opacity-0"
       enter-to-class="opacity-100"
       leave-active-class="transition-opacity duration-[120ms] ease-in motion-reduce:transition-none"
@@ -374,6 +374,8 @@ onBeforeUnmount(() => {
       :data-theme-base="portalPresentation.base"
       :data-palette="resolvedPalette"
       :style="portalPresentation.style"
+      data-balsa="modal-viewport"
+      :data-presentation="props.presentation"
       :class="viewportClasses"
       @keydown="handleKeydown"
     >
@@ -414,7 +416,7 @@ onBeforeUnmount(() => {
             <Icon :icon="X" :size="props.presentation === 'fullscreen' ? 'lg' : 'md'" />
           </button>
 
-          <header :class="headerClasses">
+          <header data-balsa="modal-header" :class="headerClasses">
             <!-- Only when the caller has one to give: an eyebrow reading
                  "Modal" names the mechanism instead of the task. -->
             <small v-if="$slots.eyebrow" :class="eyebrowClasses">
@@ -435,11 +437,11 @@ onBeforeUnmount(() => {
             </p>
           </header>
 
-          <div ref="body" :class="bodyClasses">
+          <div ref="body" data-balsa="modal-body" :class="bodyClasses">
             <slot />
           </div>
 
-          <footer v-if="$slots.footer" class="mt-balsa-2xl flex shrink-0 flex-wrap gap-balsa-xs">
+          <footer v-if="$slots.footer" data-balsa="modal-footer" class="mt-balsa-2xl flex shrink-0 flex-wrap gap-balsa-xs">
             <slot name="footer" :close="closeModal" />
           </footer>
         </section>

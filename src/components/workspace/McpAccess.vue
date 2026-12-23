@@ -51,7 +51,7 @@ async function copy() {
 <template>
   <section class="mcp" aria-label="Acceso MCP">
     <strong>Conexiones MCP</strong>
-    <Select id="mcp-client" v-model="client" label="Cliente" :options="options" :disabled="busy" detached size="sm" />
+    <Select id="mcp-client" v-model="client" label="Cliente" :options="options" :disabled="busy" size="sm" />
     <code>{{ endpoint }}</code>
     <p v-if="expires">{{ writable ? 'Lectura y creación' : 'Solo lectura' }} hasta el {{ new Date(expires).toLocaleDateString('es') }}.</p>
     <template v-else>

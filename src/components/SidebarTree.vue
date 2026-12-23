@@ -9,7 +9,7 @@ const dropTarget = ref<{ id: string; position: SidebarDropPosition } | null>(nul
 
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue';
-import { ChevronRight, MoreHorizontal, Plus, Users } from '@lucide/vue';
+import { ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus, Users } from '@lucide/vue';
 import PersonAvatar from '@/components/live/PersonAvatar.vue';
 import Button from '@/components/ui/Button.vue';
 import Icon from '@/components/ui/Icon.vue';
@@ -144,6 +144,10 @@ function endDrag(): void {
   draggedItemId.value = null;
   dropTarget.value = null;
 }
+/** A folder shows whether it is open; one with its own icon keeps it. */
+function itemIcon(item: SidebarItem): NonNullable<SidebarItem['icon']> {
+  return item.icon === Folder && hasChildren(item) && props.expanded.has(item.id) ? FolderOpen : item.icon!;
+}
 function dropState(item: SidebarItem): string | undefined {
   return dropTarget.value?.id === item.id ? dropTarget.value.position : undefined;
 }
@@ -156,6 +160,7 @@ onBeforeUnmount(clearExpandTimer);
       <div
         class="knote-tree-row"
         :data-has-children="hasChildren(item) ? 'true' : 'false'"
+        :data-folder="item.kind === 'folder' || undefined"
         :data-has-actions="item.menu || item.kind === 'folder' ? 'true' : 'false'"
         :data-drop="dropState(item)"
         :data-dragging="draggedItemId === item.id ? 'true' : undefined"
@@ -178,7 +183,7 @@ onBeforeUnmount(clearExpandTimer);
           @dragstart="startDrag(item, $event)"
           @dragend="endDrag"
         >
-          <span v-if="item.icon" class="knote-tree-icon-wrap" aria-hidden="true"><Icon :icon="item.icon" size="md" class="knote-tree-icon shrink-0" /></span>
+          <span v-if="item.icon" class="knote-tree-icon-wrap" aria-hidden="true"><Icon :icon="itemIcon(item)" size="md" class="knote-tree-icon shrink-0" /></span>
           <span :class="props.labelClasses">{{ item.label }}</span>
           <span v-if="(item.shared || item.people?.length) && !railCollapsed()" class="knote-tree-people" :title="item.people?.length ? item.people.map(({ person }) => person.name).join(', ') + ' está aquí' : 'Página compartida'">
             <PersonAvatar v-for="{ person, color } in item.people?.slice(0, 3)" :key="person.id" :person="person" :color="color" />
@@ -231,7 +236,7 @@ onBeforeUnmount(clearExpandTimer);
             :reorderable="props.reorderable"
             :can-drop="props.canDrop"
             :depth="props.depth + 1"
-            class="ml-balsa-xl mt-balsa-3xs border-l border-balsa-border pl-balsa-xs"
+            class="knote-tree-branch"
             @select="emit('select', $event)"
             @open="emit('open', $event)"
             @expand="emit('expand', $event)"

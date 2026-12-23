@@ -183,9 +183,9 @@ onBeforeUnmount(() => {
 
     <Teleport to="body" :disabled="props.contained">
       <Transition
-        enter-active-class="transition-[opacity,transform] duration-150 ease-out"
+        enter-active-class="transition-[opacity,transform,translate,scale] duration-150 ease-out"
         enter-from-class="translate-y-1 opacity-0"
-        leave-active-class="transition-[opacity,transform] duration-100 ease-in"
+        leave-active-class="transition-[opacity,transform,translate,scale] duration-100 ease-in"
         leave-to-class="translate-y-1 opacity-0"
       >
         <span

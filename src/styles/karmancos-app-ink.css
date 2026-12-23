@@ -51,12 +51,48 @@
 :is(.knote-shell, .knote-drawer-header) .knote-side-shortcuts > [data-balsa="button"][aria-current="page"] { background: var(--knote-hover-wash-strong); color: var(--balsa-role-foreground); font-weight: 560; }
 .knote-sidebar > nav { padding-top: 1.1rem !important; }
 
-/* "You are here" is a stroke of ink on the edge of the row. */
-:is(.knote-sidebar, .knote-sidebar-tree) .knote-tree-link { position: relative; }
-:is(.knote-tree-link, .knote-side-shortcuts > [data-balsa="button"])[aria-current="page"]::before {
-  position: absolute; top: 50%; left: 0; width: 3px; height: 1.05rem; margin-top: -.525rem; border-radius: 0 3px 3px 0; background: var(--knote-red); content: "";
+/* "You are here": the row is lit and its icon takes the ink. Nothing moves under the pointer. */
+:is(.knote-tree-link, .knote-side-shortcuts > [data-balsa="button"])[aria-current="page"] { box-shadow: inset 0 0 0 1px var(--knote-hairline) !important; }
+:is(.knote-tree-link, .knote-side-shortcuts > [data-balsa="button"])[aria-current="page"] svg { color: var(--knote-red) !important; }
+:is(.knote-sidebar, .knote-sidebar-tree) .knote-tree-link, .knote-side-shortcuts > [data-balsa="button"] { transition: none !important; }
+
+/* Folders: open or closed at a glance, and their pages hang from the middle of the icon. */
+.knote-sidebar-tree .knote-tree-row { --tree-tools: 0rem; }
+.knote-sidebar-tree .knote-tree-row[data-has-children="true"] { --tree-tools: 1.6rem; }
+.knote-sidebar-tree .knote-tree-row > .knote-tree-link { padding-right: calc(.5rem + var(--tree-tools)); }
+.knote-sidebar-tree .knote-tree-row > .knote-tree-actions { right: calc(.3rem + var(--tree-tools)); }
+.knote-sidebar-tree .knote-tree-row[data-folder] .knote-tree-icon { fill: color-mix(in oklab, currentColor 20%, transparent); }
+.knote-sidebar-tree .knote-tree-row[data-folder] > .knote-tree-link { color: color-mix(in oklab, var(--balsa-role-foreground) 88%, transparent); font-weight: 540 !important; }
+.knote-tree-branch.knote-sidebar-tree { margin: .1rem 0 .3rem 1.28rem; padding-left: .55rem; border-left: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent); }
+.knote-tree-branch .knote-tree-link { gap: .4rem; padding-left: .35rem; }
+.knote-tree-branch .knote-tree-icon { width: 1rem; height: 1rem; }
+/* The tools fade the end of the name instead of pushing it around. */
+@media (hover: hover) {
+  .knote-tree-row[data-has-actions="true"]:is(:hover, :focus-within) > .knote-tree-link > .truncate { mask-image: linear-gradient(to left, transparent 1.6rem, #000 2.8rem); }
+  .knote-tree-row[data-folder]:is(:hover, :focus-within) > .knote-tree-link > .truncate { mask-image: linear-gradient(to left, transparent 3rem, #000 4.2rem); }
 }
-:is(.knote-tree-link, .knote-side-shortcuts > [data-balsa="button"])[aria-current="page"] svg { color: var(--knote-item-icon-color, var(--balsa-role-foreground)); }
+@media (hover: none) {
+  .knote-sidebar-tree .knote-tree-row[data-has-actions="true"] { --row-tools: 1.7rem; }
+  .knote-sidebar-tree .knote-tree-row[data-folder] { --row-tools: 3.2rem; }
+  .knote-sidebar-tree .knote-tree-row > .knote-tree-link { padding-right: calc(.5rem + var(--tree-tools) + var(--row-tools, 0rem)); }
+}
+
+/* ── Account: who you are, where your notes are, and the settings ─────────── */
+.knote-shell[data-sidebar] .knote-sidebar > footer, .knote-sidebar > footer { padding: .6rem .7rem .7rem !important; border-top: 0; }
+.knote-workspace-heading.knote-workspace-heading--footer {
+  box-sizing: border-box; width: 100%; min-height: 3.4rem; gap: .25rem; margin: 0 !important; padding: .3rem .45rem .3rem .3rem !important;
+  border: 1px solid var(--knote-hairline) !important; border-radius: .9rem; background: color-mix(in oklab, var(--balsa-role-foreground) 5%, transparent);
+}
+.knote-workspace-heading--footer > .knote-workspace-account-trigger[data-balsa="button"] { height: 2.75rem; gap: .65rem; padding: 0 .35rem !important; border-radius: .7rem !important; }
+.knote-workspace-heading--footer :is(.knote-workspace-avatar, .knote-workspace-mark) {
+  width: 2.1rem; height: 2.1rem; border: 0; border-radius: 50% !important; background: var(--balsa-role-foreground); color: var(--balsa-role-background); font-size: .85rem; font-weight: 700;
+}
+.knote-workspace-heading--footer .knote-workspace-trigger-copy { gap: .15rem; }
+.knote-workspace-heading--footer .knote-workspace-trigger-copy strong { font-size: .84rem; font-weight: 600; letter-spacing: -.01em; }
+.knote-account-status { display: flex; align-items: center; gap: .35rem; overflow: hidden; font-size: .69rem !important; font-weight: 450; white-space: nowrap; }
+.knote-account-status::before { width: .38rem; height: .38rem; flex: none; border-radius: 50%; background: var(--balsa-role-secondary); content: ""; }
+.knote-account-status[data-state="saved"]::before { background: var(--balsa-role-foreground); }
+.knote-account-status:is([data-state="busy"], [data-state="error"])::before { background: var(--knote-red); }
 
 .knote-drawer-header { margin: -.25rem 0 1rem; }
 .knote-drawer-header .knote-brand-row { padding: 0; border: 0; }
@@ -136,11 +172,7 @@
 @media (prefers-reduced-motion: no-preference) {
   [data-balsa="tabs-underline"][data-settled] { transition: transform 320ms cubic-bezier(.32, .72, 0, 1), width 320ms cubic-bezier(.32, .72, 0, 1); }
 
-  .knote-brand .knote-mark { transition: transform 360ms var(--knote-ease-spring); }
-  .knote-brand:hover .knote-mark { transform: rotate(-5deg); }
-  .knote-brand:hover .knote-mark-reveal { animation: knote-ink-draw 620ms cubic-bezier(.5, 0, .2, 1); }
 
-  :is(.knote-tree-link, .knote-side-shortcuts > [data-balsa="button"])[aria-current="page"]::before { animation: knote-ink-mark 260ms var(--knote-ease-out); }
 
   .knote-home-dashboard .knote-quick-capture::after { transition: transform 460ms cubic-bezier(.32, .72, 0, 1); }
 
@@ -164,8 +196,6 @@
 .knote-today-list { position: relative; }
 .knote-card-leave-active { display: none; }
 
-@keyframes knote-ink-draw { from { stroke-dashoffset: 1; } }
-@keyframes knote-ink-mark { from { opacity: 0; transform: scaleY(.2); } }
 @keyframes knote-ink-fill { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 
 /* Avisos: la acción (casi siempre «Deshacer») es neutra; en rojo parecía un botón de peligro. */
@@ -176,3 +206,114 @@
   color: var(--balsa-role-foreground); font-size: .78rem; font-weight: 560;
 }
 [data-balsa="toast"][data-variant="surface"] > [data-balsa-toast-action] > [data-balsa="button"]:hover { background: color-mix(in oklab, var(--balsa-role-foreground) 16%, transparent); }
+
+/* ── Dialogs: a title bar, the content and a row of actions ───────────────── */
+[data-balsa="modal-backdrop"] { background: rgb(0 0 0 / .62) !important; }
+[data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) {
+  --modal-pad: 1.4rem;
+  overflow: hidden; padding: 0 !important; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent) !important; border-radius: 1.15rem !important;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 6%, var(--balsa-role-background)) !important; backdrop-filter: none !important;
+  box-shadow: 0 40px 90px -24px rgb(0 0 0 / .85) !important; will-change: translate, scale, opacity;
+}
+[data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) > [data-balsa="modal-header"] { margin: 0; padding: 1.25rem 3.6rem 1.05rem var(--modal-pad); }
+[data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) > [data-balsa="modal-header"] h3 { margin: 0; font-size: 1.12rem; font-weight: 640; line-height: 1.3; letter-spacing: -.022em; }
+[data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) > [data-balsa="modal-header"] p { margin: .25rem 0 0; font-size: .84rem; line-height: 1.45; }
+[data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) > [data-balsa="modal-body"] { padding: .25rem var(--modal-pad) var(--modal-pad); scrollbar-width: thin; }
+[data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) > [data-balsa="modal-footer"] {
+  align-items: center; margin: 0; padding: .85rem var(--modal-pad); border-top: 1px solid var(--knote-hairline);
+  background: color-mix(in oklab, var(--balsa-role-background) 45%, transparent);
+}
+[data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) > button[aria-label]:first-child {
+  z-index: 2; top: 1.05rem; right: 1.05rem; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent);
+}
+[data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) > button[aria-label]:first-child:hover { background: color-mix(in oklab, var(--balsa-role-foreground) 16%, transparent); }
+[data-balsa="modal-panel"] > button[aria-label]:first-child svg { width: .95rem; height: .95rem; }
+@media (max-width: 560px) {
+  /* On a phone a dialog rises from the edge the thumb is on. */
+  [data-balsa="modal-viewport"][data-presentation="dialog"] { align-items: flex-end; padding: 0; }
+  [data-balsa="modal-panel"][data-presentation="dialog"] { --modal-pad: 1.1rem; max-width: none; max-height: calc(100dvh - 2.5rem); border-width: 1px 0 0 !important; border-radius: 1.25rem 1.25rem 0 0 !important; padding-bottom: env(safe-area-inset-bottom) !important; }
+  [data-balsa="modal-panel"][data-presentation="dialog"]:is([class*="translate-y-2"]) { translate: 0 100%; scale: 1; opacity: 1; }
+}
+
+/* ── Search: only the question and its answers ────────────────────────────── */
+[data-balsa="modal-viewport"]:has(> #knote-command-menu) { align-items: flex-start; padding-top: 13vh; }
+#knote-command-menu { max-width: 40rem; max-height: min(34rem, 74vh); }
+#knote-command-menu > [data-balsa="modal-header"] { position: absolute; width: 1px; height: 1px; overflow: hidden; padding: 0; clip-path: inset(50%); }
+#knote-command-menu > button:first-child { display: none; }
+#knote-command-menu > [data-balsa="modal-body"] { display: flex; overflow: hidden; padding: 0; }
+#knote-command-menu [data-balsa="command-list"] { display: flex; width: 100%; min-height: 0; max-width: none; flex-direction: column; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+#knote-command-menu [data-balsa="command-list"] > :first-child { flex: none; gap: .85rem; height: 3.6rem; padding: 0 1.25rem; border: 0; border-bottom: 1px solid var(--knote-hairline); border-radius: 0; background: none; box-shadow: none; outline: none; }
+#knote-command-menu [data-balsa="command-list"] input { height: 100%; font-size: 1.02rem; letter-spacing: -.01em; }
+#knote-command-menu [data-balsa="command-listbox"] { min-height: 0; max-height: none; flex: 1; overflow-y: auto; margin: 0; padding: .5rem .6rem .7rem; border: 0; background: none; box-shadow: none; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--balsa-role-foreground) 22%, transparent) transparent; }
+#knote-command-menu [role="group"] > div:first-child { padding: .6rem .7rem .35rem; color: var(--balsa-role-muted-foreground); font-size: .72rem; font-weight: 560; letter-spacing: 0; text-transform: none; }
+#knote-command-menu [data-balsa="command-list"] [role="option"] { min-height: 2.55rem; gap: .8rem; padding: .3rem .7rem; border-radius: .65rem; font-size: .89rem; transition: none; }
+#knote-command-menu [data-balsa="command-list"] [role="option"] > :nth-child(2) { display: flex; align-items: baseline; gap: 1rem; }
+#knote-command-menu [role="option"] > :nth-child(2) > :first-child { flex: 1 1 auto; font-weight: 480; }
+#knote-command-menu [data-command-description] { flex: 0 1 auto; color: var(--balsa-role-secondary); font-size: .76rem; }
+#knote-command-menu [data-command-icon] { color: var(--balsa-role-secondary); }
+#knote-command-menu [data-command-icon] svg { width: 1.1rem; height: 1.1rem; }
+#knote-command-menu [data-balsa="command-list"] [role="option"][aria-selected="true"] { background: color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent) !important; box-shadow: none; }
+#knote-command-menu [role="option"][aria-selected="true"] [data-command-icon] { color: var(--balsa-role-foreground); }
+#knote-command-menu > [data-balsa="modal-footer"] { justify-content: flex-start; gap: 1.1rem; padding: .6rem 1.25rem; color: var(--balsa-role-secondary); font-size: .73rem; }
+#knote-command-menu > [data-balsa="modal-footer"] span { display: inline-flex; align-items: center; gap: .35rem; margin: 0; }
+@media (max-width: 560px) {
+  [data-balsa="modal-viewport"]:has(> #knote-command-menu) { padding: .5rem .5rem 0; }
+  #knote-command-menu { border-width: 1px !important; border-radius: 1.15rem !important; }
+  #knote-command-menu > [data-balsa="modal-footer"] { display: none; }
+}
+
+/* ── Folder page: its pages as cards you recognise at a glance ────────────── */
+.knote-folder { margin-top: 1.4rem; }
+.knote-folder-bar { display: flex; min-height: 2.2rem; align-items: center; gap: .55rem; margin-bottom: .9rem; }
+.knote-folder-bar h2 { margin: 0; font-size: 1rem; font-weight: 620; letter-spacing: -.015em; }
+.knote-folder-count { min-width: 1.35rem; padding: .1rem .4rem; border-radius: 99px; background: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); color: var(--balsa-role-secondary); font-size: .72rem; font-variant-numeric: tabular-nums; text-align: center; }
+.knote-folder-bar > [data-balsa="button"] { height: 2.1rem; gap: .4rem; margin-left: auto; padding: 0 .8rem; border-radius: .65rem; font-size: .82rem; font-weight: 540; }
+.knote-folder-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr)); gap: .85rem; margin: 0; padding: 0; list-style: none; }
+.knote-folder-card {
+  display: grid; overflow: hidden; border: 1px solid var(--knote-hairline); border-radius: 1rem;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 4%, var(--balsa-role-background)); color: var(--balsa-role-foreground); text-decoration: none;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.knote-folder-card:hover { border-color: color-mix(in oklab, var(--balsa-role-foreground) 26%, transparent); background: color-mix(in oklab, var(--balsa-role-foreground) 7%, var(--balsa-role-background)); }
+.knote-folder-card:focus-visible { outline: 2px solid var(--knote-focus-border); outline-offset: 2px; }
+.knote-folder-preview {
+  position: relative; box-sizing: border-box; display: grid; height: 7.6rem; align-content: start; overflow: hidden; margin: .45rem .45rem 0; padding: .85rem .95rem; border-radius: .7rem;
+  background: color-mix(in oklab, var(--balsa-role-background) 78%, black); color: var(--balsa-role-secondary); font-size: .74rem; line-height: 1.55;
+}
+.knote-folder-preview.is-cover { background-position: center; background-size: cover; }
+.knote-folder-text { mask-image: linear-gradient(#000 45%, transparent 96%); }
+.knote-folder-card[data-type="code"] .knote-folder-text { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .7rem; white-space: pre-wrap; }
+.knote-folder-preview[data-kind="columns"] { grid-template-columns: repeat(3, 1fr); gap: .5rem; align-content: stretch; }
+.knote-folder-column { display: grid; align-content: start; gap: .32rem; padding: .4rem; border-radius: .45rem; background: color-mix(in oklab, var(--balsa-role-foreground) 5%, transparent); }
+.knote-folder-column::before { width: 45%; height: .22rem; margin-bottom: .12rem; border-radius: 1rem; background: color-mix(in oklab, var(--balsa-role-foreground) 34%, transparent); content: ""; }
+.knote-folder-column[data-status="En curso"]::before { background: var(--knote-red); }
+.knote-folder-column i { height: 1.05rem; border-radius: .28rem; background: color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent); }
+.knote-folder-preview[data-kind="rows"] { grid-template-columns: minmax(0, 1fr); gap: .1rem; }
+.knote-folder-row { display: flex; align-items: center; gap: .5rem; height: 1.75rem; }
+.knote-folder-row > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knote-folder-row + .knote-folder-row { border-top: 1px solid var(--knote-hairline); }
+.knote-folder-row i { width: .42rem; height: .42rem; flex: none; border: 1.5px solid currentColor; border-radius: 50%; }
+.knote-folder-row[data-done] i { border-color: var(--balsa-role-foreground); background: var(--balsa-role-foreground); }
+.knote-folder-preview[data-kind="icon"] { place-content: center; }
+.knote-folder-card[data-type="whiteboard"] .knote-folder-preview { background-image: radial-gradient(circle, color-mix(in oklab, var(--balsa-role-foreground) 17%, transparent) 1px, transparent 1.2px); background-size: 14px 14px; }
+.knote-folder-ghost { width: 1.7rem; height: 1.7rem; opacity: .55; }
+.knote-folder-info { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .12rem .6rem; padding: .75rem .95rem .85rem; }
+.knote-folder-info > svg { grid-row: 1 / 3; width: 1.15rem; height: 1.15rem; }
+.knote-folder-info strong { overflow: hidden; font-size: .88rem; font-weight: 570; letter-spacing: -.01em; text-overflow: ellipsis; white-space: nowrap; }
+.knote-folder-info small { overflow: hidden; color: var(--balsa-role-secondary); font-size: .74rem; text-overflow: ellipsis; white-space: nowrap; }
+.knote-folder-empty { display: grid; justify-items: center; gap: .3rem; padding: 2.6rem 1rem; border: 1px dashed color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent); border-radius: 1rem; text-align: center; }
+.knote-folder-empty strong { font-size: .92rem; font-weight: 580; }
+.knote-folder-empty p { margin: 0; color: var(--balsa-role-secondary); font-size: .82rem; }
+@media (max-width: 560px) { .knote-folder-grid { grid-template-columns: minmax(0, 1fr); gap: .7rem; } }
+.knote-folder-description { margin-top: 0 !important; }
+.knote-folder-description .knote-block-editor { min-height: 2.2rem !important; }
+
+/* ── Date fields: the button opens into a compact calendar ─────────────────── */
+[data-balsa="popup-panel"][data-unified]:has([data-balsa="calendar"]) { width: 17.5rem; padding: .55rem; scrollbar-width: none; }
+[data-balsa="popup-panel"][data-unified] > .menu-origin { position: sticky; z-index: 3; top: calc(-1 * var(--menu-pad-top, 0px)); background: linear-gradient(var(--menu-bg) 0 0); }
+[data-balsa="popup-panel"][data-unified="up"] > .menu-origin { top: auto; bottom: calc(-1 * var(--menu-pad-bottom, 0px)); }
+[data-balsa="popup-panel"][data-unified] [data-balsa="calendar"] { max-width: none; padding: 0 !important; background: none !important; box-shadow: none !important; }
+[data-balsa="popup-panel"][data-unified] [data-balsa="calendar"] > header { margin-bottom: .2rem; font-size: .82rem; }
+[data-balsa="popup-panel"][data-unified] [data-balsa="calendar"] [role="gridcell"] { width: 100%; height: 2rem; min-height: 0; aspect-ratio: auto; border-radius: .5rem; font-size: .8rem; }
+[data-balsa="popup-panel"][data-unified] [data-balsa="calendar"] ~ div { margin-top: .4rem; padding-top: .5rem; }
+[data-balsa="popup-panel"][data-unified] [data-balsa="calendar"] ~ div [data-balsa="button"] { height: 1.9rem; padding: 0 .7rem; border-color: transparent; background: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); color: var(--balsa-role-foreground); font-size: .78rem; }

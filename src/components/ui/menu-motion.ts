@@ -1,99 +1,113 @@
 /** Shared motion and press-drag-release behaviour for every menu that opens from a button. */
 
+const OPEN_MS = 340;
+const CLOSE_MS = 230;
+const OPEN_EASE = "cubic-bezier(.3, .9, .2, 1)";
+const CLOSE_EASE = "cubic-bezier(.4, 0, .15, 1)";
+
 function canAnimate(element: HTMLElement): boolean {
   return typeof element.animate === "function"
     && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** The panel grows out of the button that opened it. Call once the panel has its final position. */
+function borderOf(surface: HTMLElement): number {
+  return parseFloat(getComputedStyle(surface).borderTopWidth) || 0;
+}
+
+// ── Panels that open next to their button ─────────────────────────────────────────────
+
+/** The panel grows slightly out of the side that faces its button. */
 export function morphIn(trigger: HTMLElement | null, panel: HTMLElement | null): void {
   if (!trigger || !panel || !canAnimate(panel)) return;
-  const from = trigger.getBoundingClientRect();
-  const to = panel.getBoundingClientRect();
-  if (!from.width || !to.width || !to.height) return;
-  // While it grows, options pass under a still pointer; they must not react to it.
-  panel.style.pointerEvents = "none";
-  window.setTimeout(() => { panel.style.pointerEvents = ""; }, 180);
-  panel.animate([
-    {
-      opacity: 0.35,
-      transformOrigin: "0 0",
-      transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${Math.min(1, from.width / to.width)}, ${Math.min(1, from.height / to.height)})`,
-    },
-    { opacity: 1, offset: 0.45 },
-    { opacity: 1, transformOrigin: "0 0", transform: "none" },
-  ], { duration: 300, easing: "cubic-bezier(.22, 1.12, .36, 1)" });
-  const content = panel.querySelectorAll<HTMLElement>(':scope > [data-balsa="menu-list"] > *, :scope > [role="option"], :scope > div');
-  content.forEach((item, index) => item.animate(
-    [{ opacity: 0 }, { opacity: 1 }],
-    { duration: 170, delay: 70 + Math.min(index, 8) * 14, easing: "ease-out", fill: "backwards" },
-  ));
+  const transformOrigin = originTowards(trigger, panel);
+  panel.animate(
+    [{ opacity: 0, transformOrigin, transform: "scale(.95)" }, { opacity: 1, transformOrigin, transform: "none" }],
+    { duration: 180, easing: "cubic-bezier(.2, .8, .2, 1)" },
+  );
 }
 
 /** The panel folds back towards its button. `done` always runs, even if the page is not painting. */
 export function morphOut(trigger: HTMLElement | null, panel: Element, done: () => void): void {
   if (!trigger || !(panel instanceof HTMLElement) || !canAnimate(panel)) { done(); return; }
+  const transformOrigin = originTowards(trigger, panel);
+  panel.style.pointerEvents = "none";
+  panel.animate(
+    [{ opacity: 1, transformOrigin, transform: "none" }, { opacity: 0, transformOrigin, transform: "scale(.97)" }],
+    { duration: 120, easing: "ease-in", fill: "forwards" },
+  );
+  window.setTimeout(done, 115);
+}
+
+function originTowards(trigger: HTMLElement, panel: HTMLElement): string {
   const from = trigger.getBoundingClientRect();
   const to = panel.getBoundingClientRect();
   const x = Math.max(0, Math.min(to.width, from.left + from.width / 2 - to.left));
-  const y = from.top < to.top ? 0 : to.height;
-  panel.style.pointerEvents = "none";
-  panel.animate([
-    { opacity: 1, transformOrigin: `${x}px ${y}px`, transform: "none" },
-    { opacity: 0, transformOrigin: `${x}px ${y}px`, transform: "scale(.86)" },
-  ], { duration: 150, easing: "cubic-bezier(.4, 0, 1, 1)", fill: "forwards" });
-  window.setTimeout(done, 140);
+  const y = Math.max(0, Math.min(to.height, from.top + from.height / 2 - to.top));
+  return `${x}px ${y}px`;
 }
 
 // ── The button becomes the menu ────────────────────────────────────────────────────────
 
-export interface OverlayPlacement { left: number; top: number; up: boolean }
+export interface OverlayPlacement { left: number; top: number; maxHeight: number; up: boolean }
 
-/** Places the menu exactly over its button, so one shape can grow out of the other. */
+/**
+ * Places the menu so its first row lies exactly on the button. The menu may slide sideways to stay
+ * on screen and unfold upwards when there is more room there, but it never lets go of the button.
+ */
 export function placeOverTrigger(trigger: HTMLElement, surface: HTMLElement, align: "start" | "center" | "end" = "start"): OverlayPlacement {
   const rect = trigger.getBoundingClientRect();
-  // Usually 8px from the edges, but never so much that the menu leaves a button that sits closer.
-  const margin = Math.max(0, Math.min(8, rect.top - 1, window.innerWidth - rect.right - 1));
-  const border = parseFloat(getComputedStyle(surface).borderTopWidth) || 0;
-  const width = surface.offsetWidth;
-  const height = surface.offsetHeight;
+  const margin = 8;
+  const border = borderOf(surface);
   const below = window.innerHeight - margin - rect.top;
-  const up = height > below && rect.bottom - margin > below;
-  const left = align === "end" ? rect.right - width + border
+  const above = rect.bottom - margin;
+  const width = surface.offsetWidth;
+  const wanted = surface.scrollHeight + border * 2;
+  const up = wanted > below && above > below;
+  const maxHeight = Math.max(rect.height + border * 2, up ? above : below);
+  surface.style.setProperty("--menu-max-height", `${maxHeight}px`);
+  const height = Math.min(surface.offsetHeight, maxHeight);
+  const wish = align === "end" ? rect.right - width + border
     : align === "center" ? rect.left + (rect.width - width) / 2
       : rect.left - border;
-  const top = up ? rect.bottom - height + border : rect.top - border;
-  return {
-    up,
-    left: Math.max(margin, Math.min(left, window.innerWidth - width - margin)),
-    top: Math.max(margin, Math.min(top, window.innerHeight - height - margin)),
-  };
+  const onScreen = Math.max(margin, Math.min(wish, window.innerWidth - width - margin));
+  const left = Math.max(rect.right + border - width, Math.min(onScreen, rect.left - border));
+  const content = surface.querySelector<HTMLElement>(":scope > .menu-origin > .menu-origin-content");
+  if (content) {
+    const offset = rect.left - border - left;
+    content.style.left = `${offset}px`;
+    const title = surface.querySelector<HTMLElement>(":scope > .menu-origin > .menu-origin-title");
+    // The name of the menu takes whichever side of the icon has more room.
+    const free = width - border * 2 - offset - rect.width;
+    if (title) title.style.cssText = offset > free ? `left:0;width:${offset}px` : `left:${offset + rect.width}px;right:0;padding-left:0`;
+  }
+  return { up, left, top: up ? rect.bottom - height + border : rect.top - border, maxHeight };
 }
 
 const COPIED_STYLES = [
-  "display", "align-items", "justify-content", "gap", "flex", "min-width", "padding", "margin", "color", "background-color",
-  "border-radius", "font", "letter-spacing", "white-space", "overflow", "text-overflow", "stroke-width", "opacity",
+  "display", "box-sizing", "flex-direction", "align-items", "justify-content", "gap", "flex", "min-width", "max-width", "padding", "margin",
+  "color", "background-color", "border", "border-radius", "box-shadow", "font", "letter-spacing", "text-align", "text-transform", "white-space",
+  "overflow", "text-overflow", "stroke-width", "opacity", "position", "inset", "translate",
 ] as const;
 
 function copyLook(source: Element, target: Element): void {
   const look = getComputedStyle(source);
   const style = (target as HTMLElement).style;
   COPIED_STYLES.forEach((name) => style.setProperty(name, look.getPropertyValue(name)));
-  if (source instanceof SVGElement) {
+  if (look.display !== "inline") {
     style.setProperty("width", look.width);
     style.setProperty("height", look.height);
-    style.setProperty("flex", "none");
-    return;
   }
+  style.setProperty("transition", "none");
   target.removeAttribute("id");
+  if (source instanceof SVGElement) { style.setProperty("flex", "none"); return; }
   Array.from(source.children).forEach((child, index) => {
     const copy = target.children[index];
     if (copy) copyLook(child, copy);
   });
 }
 
-/** Repeats the button's own content at the top of its menu, in the same spot and with the same look. */
-export function fillMenuOrigin(origin: HTMLElement | null, trigger: HTMLElement | null, surface: HTMLElement | null, label: string, align = "start"): void {
+/** Repeats the button, exactly as it looks, as the first row of its own menu. */
+export function fillMenuOrigin(origin: HTMLElement | null, trigger: HTMLElement | null, surface: HTMLElement | null, label: string): void {
   if (!origin || !trigger || !surface) return;
   const look = getComputedStyle(trigger);
   const panel = getComputedStyle(surface);
@@ -106,107 +120,125 @@ export function fillMenuOrigin(origin: HTMLElement | null, trigger: HTMLElement 
     if (node instanceof Element && copy instanceof Element) copyLook(node, copy);
     content.append(copy);
   });
-  ["gap", "font", "letter-spacing", "color"].forEach((name) => content.style.setProperty(name, look.getPropertyValue(name)));
-  const iconOnly = !content.textContent?.trim();
-  if (!iconOnly) {
-    content.style.flex = "1 1 auto";
-    content.style.justifyContent = look.justifyContent === "space-between" ? "space-between" : "flex-start";
-  }
+  ["align-items", "justify-content", "gap", "font", "letter-spacing", "color", "text-align"].forEach((name) => content.style.setProperty(name, look.getPropertyValue(name)));
+  content.style.width = `${rect.width}px`;
+  const edge = (side: string) => `${parseFloat(look.getPropertyValue(`padding-${side}`)) + parseFloat(look.getPropertyValue(`border-${side}-width`))}px`;
+  content.style.padding = `${edge("top")} ${edge("right")} ${edge("bottom")} ${edge("left")}`;
+  const kept = content.style.left;
   origin.replaceChildren(content);
-  if (iconOnly) {
+  content.style.left = kept;
+  if (!content.textContent?.trim()) {
     const title = document.createElement("span");
     title.className = "menu-origin-title";
     title.textContent = label;
-    if (align === "end") origin.prepend(title);
-    else origin.append(title);
+    origin.append(title);
   }
   // Fields draw their chevron next to the button, not inside it.
   const chevron = trigger.parentElement?.querySelector<SVGElement>(':scope > svg[data-balsa="icon"]');
   if (chevron && getComputedStyle(chevron).display !== "none") {
     const copy = chevron.cloneNode(true) as SVGElement;
     const box = chevron.getBoundingClientRect();
-    copy.removeAttribute("class");
     copy.setAttribute("class", "menu-origin-chevron");
     copy.style.cssText = `width:${box.width}px;height:${box.height}px;right:${rect.right - box.right}px;color:${getComputedStyle(chevron).color}`;
-    origin.append(copy);
+    content.append(copy);
   }
-  origin.dataset.iconOnly = String(iconOnly);
   origin.style.height = `${rect.height}px`;
-  origin.style.padding = iconOnly ? `0 ${(rect.width - (content.firstElementChild?.getBoundingClientRect().width || 16)) / 2}px` : `0 ${look.paddingRight} 0 ${look.paddingLeft}`;
-  // Keep the dots out of the flex row. At button width even the title gap
-  // would otherwise push the cloned SVG past the edge of the opening menu.
-  const dots = trigger.querySelector("svg.lucide-ellipsis");
-  if (iconOnly && dots && align === "end") {
-    const icon = dots.getBoundingClientRect();
-    content.style.position = "absolute";
-    content.style.right = `${rect.right - icon.right}px`;
-    origin.style.padding = "0";
-    const title = origin.querySelector<HTMLElement>(".menu-origin-title");
-    if (title) {
-      title.style.position = "absolute";
-      title.style.left = "12px";
-      title.style.right = `${rect.right - icon.left + 8}px`;
-    }
-    origin.dataset.pinnedDots = "";
-  }
   origin.style.setProperty("--menu-pad-top", panel.paddingTop);
   origin.style.setProperty("--menu-pad-bottom", panel.paddingBottom);
   origin.style.setProperty("--menu-pad-x", panel.paddingLeft);
 }
 
-const morphs = new WeakMap<HTMLElement, { animation: Animation; timer: number }>();
+// The look is animated through registered custom properties: the stylesheet pins the real ones.
+const SHAPE = ["width", "height", "transform", "--menu-radius"] as const;
+const PAINT = ["--menu-bg", "--menu-line", "--menu-shade"] as const;
+const morphs = new WeakMap<HTMLElement, number>();
+
+/** The first solid colour behind the button, so the growing menu never lets the page show through. */
+function solidColourBehind(element: HTMLElement): string {
+  for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+    const colour = getComputedStyle(node).backgroundColor;
+    if (colour && colour !== "transparent" && !/\/\s*0?\.\d+|\/\s*0\)|rgba\(.*,\s*(0|0?\.\d+)\)/.test(colour)) return colour;
+  }
+  return getComputedStyle(document.body).backgroundColor;
+}
+
+function stopMorph(surface: HTMLElement): void {
+  window.clearTimeout(morphs.get(surface));
+  morphs.delete(surface);
+  surface.getAnimations?.({ subtree: true }).forEach((item) => { if (!(item instanceof CSSTransition)) item.cancel(); });
+  surface.removeAttribute("data-morphing");
+  surface.style.pointerEvents = "";
+}
 
 function runMorph(trigger: HTMLElement, surface: HTMLElement, opening: boolean, done: () => void): void {
-  const previous = morphs.get(surface);
-  if (previous) { previous.animation.cancel(); window.clearTimeout(previous.timer); }
-  surface.removeAttribute("data-morphing");
-  const padding = getComputedStyle(surface);
+  // Changing your mind halfway continues from the shape on screen instead of jumping.
+  const midway: Keyframe | null = morphs.has(surface) ? {} : null;
+  if (midway) {
+    const now = getComputedStyle(surface);
+    [...SHAPE, ...PAINT].forEach((name) => { midway[name] = now.getPropertyValue(name); });
+  }
+  stopMorph(surface);
+
+  const look = getComputedStyle(surface);
   const button = trigger.getBoundingClientRect();
   const full = surface.getBoundingClientRect();
   if (!button.width || !full.width) { done(); return; }
-  surface.style.setProperty("--menu-content-width", `${surface.clientWidth - parseFloat(padding.paddingLeft) - parseFloat(padding.paddingRight)}px`);
-  surface.setAttribute("data-morphing", opening ? "open" : "close");
-  const seeThrough = { borderColor: "transparent", backgroundColor: getComputedStyle(trigger).backgroundColor };
-  const pinned = surface.querySelector("[data-pinned-dots]");
-  const dx = pinned ? parseFloat(padding.borderRightWidth) : 0;
-  const dy = pinned ? (surface.dataset.unified === "up" ? parseFloat(padding.borderBottomWidth) : -parseFloat(padding.borderTopWidth)) : 0;
-  const small: Keyframe = {
-    ...seeThrough,
-    width: `${button.width}px`, height: `${button.height}px`, borderRadius: getComputedStyle(trigger).borderRadius,
-    transform: `translate(${button.left - full.left + dx}px, ${button.top - full.top + dy}px)`, boxShadow: "0 0 0 transparent",
-  };
+  const buttonLook = getComputedStyle(trigger);
+  const border = borderOf(surface);
+  const bordered = parseFloat(buttonLook.borderTopWidth) > 0;
   const big: Keyframe = {
-    width: `${full.width}px`, height: `${full.height}px`, borderRadius: padding.borderRadius, transform: "translate(0px, 0px)",
+    width: `${full.width}px`, height: `${full.height}px`, transform: "translate(0px, 0px)", "--menu-radius": look.getPropertyValue("--menu-radius"),
+    "--menu-bg": look.getPropertyValue("--menu-bg"), "--menu-line": look.getPropertyValue("--menu-line"), "--menu-shade": look.getPropertyValue("--menu-shade"),
   };
-  // Quick to answer, long to settle, and never past its final size.
-  const duration = opening ? 460 : 300;
-  const easing = opening ? "cubic-bezier(.32, .72, 0, 1)" : "cubic-bezier(.4, 0, .1, 1)";
-  const animation = surface.animate(opening ? [small, big] : [big, small], { duration, easing, fill: opening ? "none" : "forwards" });
-  const rows = Array.from(surface.children).filter((child): child is HTMLElement => child instanceof HTMLElement && !child.classList.contains("menu-origin"));
-  rows.forEach((row, index) => {
+  // The menu's border wraps around the button, so the button's own content does not move a pixel.
+  const small: Keyframe = {
+    width: `${button.width + border * 2}px`, height: `${button.height + border * 2}px`,
+    transform: `translate(${button.left - border - full.left}px, ${button.top - border - full.top}px)`,
+    "--menu-radius": buttonLook.borderTopLeftRadius,
+    "--menu-bg": buttonLook.backgroundColor, "--menu-line": bordered ? buttonLook.borderTopColor : "rgb(0 0 0 / 0)", "--menu-shade": "0",
+  };
+  surface.style.setProperty("--menu-content-width", `${surface.clientWidth - parseFloat(look.paddingLeft) - parseFloat(look.paddingRight)}px`);
+  surface.style.setProperty("--menu-under", solidColourBehind(trigger));
+  surface.setAttribute("data-morphing", opening ? "open" : "close");
+
+  const duration = opening ? OPEN_MS : CLOSE_MS;
+  const timing: KeyframeAnimationOptions = { duration, easing: opening ? OPEN_EASE : CLOSE_EASE, fill: "both" };
+  const only = (frame: Keyframe, names: readonly string[]): Keyframe => Object.fromEntries(names.map((name) => [name, frame[name]]));
+  const from = midway ?? (opening ? small : big);
+  const to = opening ? big : small;
+  surface.animate([only(from, SHAPE), only(to, SHAPE)], timing);
+  // Colour settles early when opening and leaves late when closing: nothing shows through the menu.
+  surface.animate([only(from, PAINT), only(to, PAINT)], { duration: 130, delay: opening ? 0 : duration - 130, fill: "both" });
+
+  const content = surface.querySelector<HTMLElement>(":scope > .menu-origin > .menu-origin-content");
+  if (content && content.style.left && !midway) {
+    const ends = [{ left: "0px" }, { left: content.style.left }];
+    content.animate(opening ? ends : ends.reverse(), timing);
+  }
+  const shift = surface.dataset.unified === "up" ? 6 : -6;
+  Array.from(surface.children).filter((row) => !row.classList.contains("menu-origin")).forEach((row, index) => {
     // The highlight is already placed with its own transform, so it only fades.
-    const shift = row.classList.contains("menu-glide") ? {} : { transform: `translateY(${surface.dataset.unified === "up" ? 8 : -8}px)` };
+    const hidden = row.classList.contains("menu-glide") ? { opacity: 0 } : { opacity: 0, transform: `translateY(${shift}px)` };
     row.animate(
-      opening ? [{ opacity: 0, ...shift, offset: 0 }] : [{ opacity: 0, offset: 1 }],
-      { duration: opening ? 320 : 130, delay: opening ? 70 + Math.min(index, 8) * 22 : 0, easing: "cubic-bezier(.22, .8, .3, 1)", fill: opening ? "backwards" : "forwards" },
+      opening ? [{ ...hidden, offset: 0 }] : [{ opacity: 0, offset: 1 }],
+      opening
+        ? { duration: 200, delay: 40 + Math.min(index, 8) * 14, easing: "cubic-bezier(.2, .8, .3, 1)", fill: "backwards" }
+        : { duration: 110, easing: "ease-out", fill: "forwards" },
     );
   });
-  surface.querySelector(".menu-origin-title")?.animate(
+  surface.querySelectorAll(".menu-origin-title").forEach((item) => item.animate(
     opening ? [{ opacity: 0, offset: 0 }] : [{ opacity: 0, offset: 1 }],
-    { duration: opening ? 260 : 120, delay: opening ? 120 : 0, easing: "ease-out", fill: opening ? "backwards" : "forwards" },
-  );
+    { duration: opening ? 200 : 90, delay: opening ? 70 : 0, easing: "ease-out", fill: opening ? "backwards" : "forwards" },
+  ));
+
+  // Options pass under a still pointer while the menu grows; they must not react to it.
   surface.style.pointerEvents = "none";
-  if (opening) window.setTimeout(() => { if (surface.dataset.morphing !== "close") surface.style.pointerEvents = ""; }, 180);
   // A timer, not the animation's own promise: a page that is not painting would never settle it.
-  const timer = window.setTimeout(() => {
-    morphs.delete(surface);
-    if (opening) animation.cancel();
-    else { surface.getAnimations?.({ subtree: true }).forEach((item) => { if (!(item instanceof CSSTransition)) item.cancel(); }); surface.style.pointerEvents = ""; }
-    if (opening) surface.removeAttribute("data-morphing");
-    done();
-    surface.removeAttribute("data-morphing");
-  }, duration);
-  morphs.set(surface, { animation, timer });
+  morphs.set(surface, window.setTimeout(() => {
+    if (!opening) done();
+    stopMorph(surface);
+    if (opening) done();
+  }, duration));
 }
 
 export function expandFromTrigger(trigger: HTMLElement | null, surface: HTMLElement | null): void {
@@ -291,7 +323,9 @@ export function beginPressSelect(event: PointerEvent, options: PressSelectOption
   };
   const onUp = (up: PointerEvent) => {
     if (up.pointerId !== event.pointerId) return;
-    const item = opened && moved ? itemAt(up.clientX, up.clientY) : null;
+    // A quick click with a shaky hand only opens the menu; choosing takes a deliberate press and slide.
+    const held = options.alreadyOpen || performance.now() - startedAt > HOLD_TO_OPEN_MS;
+    const item = opened && moved && held ? itemAt(up.clientX, up.clientY) : null;
     const onTrigger = trigger.contains(document.elementFromPoint(up.clientX, up.clientY));
     const wasOpened = opened;
     cleanup();

@@ -611,14 +611,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-property-value:is([data-value="Hecho"], [data-value="Alta"]) { --property-color: var(--balsa-role-foreground); }
 .knote-property-value:is([data-value="En curso"], [data-value="Urgente"]) { --property-color: var(--knote-red); }
 .knote-property-value[data-value]:not([data-value="Por hacer"], [data-value="Sin prioridad"])::before { background: var(--property-color); }
-[data-balsa="select-popover"][data-detached] {
-  padding: .32rem !important; border-radius: .7rem !important;
-  box-shadow: 0 8px 26px color-mix(in oklab, var(--balsa-role-background) 42%, transparent) !important;
-}
-[data-balsa="select-popover"][data-detached] [role="option"] > svg { width: .95rem; height: .95rem; }
-@media (prefers-reduced-motion: no-preference) {
-  [data-balsa="select-popover"][data-detached]:popover-open { animation: knote-page-in 120ms ease-out; }
-}
 
 .knote-create-form .knote-import-option { margin-top: .75rem; }
 

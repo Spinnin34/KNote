@@ -142,6 +142,7 @@ onBeforeUnmount(() => {
         <template v-if="$slots.empty" #empty><slot name="empty" /></template>
         <template v-if="$slots.loading" #loading><slot name="loading" /></template>
       </CommandList>
+      <template v-if="$slots.footer" #footer><slot name="footer" /></template>
     </Modal>
     <div v-else :class="inlineClasses" :data-shadow="props.shadow" :style="attrs.style">
       <CommandList

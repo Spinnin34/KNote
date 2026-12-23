@@ -108,6 +108,7 @@ function updatePosition(): void {
   if (!trigger.value || !layer.value || !model.value) return;
   const surface = list.value?.element;
   if (unified.value && surface) {
+    surface.style.minWidth = `${Math.max(trigger.value.offsetWidth + 2, Math.min(192, window.innerWidth - 16))}px`;
     const place = placeOverTrigger(trigger.value, surface, props.align);
     growsUp.value = place.up;
     position.value = { left: place.left, top: place.top, maxHeight: window.innerHeight - 16 };
@@ -166,7 +167,7 @@ function handleTriggerKeydown(event: KeyboardEvent): void {
 }
 
 function fillOrigin(): void {
-  if (unified.value) fillMenuOrigin(origin.value, trigger.value, list.value?.element ?? null, props.label, props.align);
+  if (unified.value) fillMenuOrigin(origin.value, trigger.value, list.value?.element ?? null, props.label);
 }
 
 function leave(element: Element, done: () => void): void {

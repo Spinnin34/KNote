@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronDown, ChevronUp, LoaderCircle } from "@lucide/vue";
+import { Check, ChevronDown, LoaderCircle } from "@lucide/vue";
 import {
   computed,
   nextTick,
@@ -66,7 +66,6 @@ const rawProps = withDefaults(
     statusMessage?: string;
     required?: boolean;
     multiple?: boolean;
-    detached?: boolean;
     rounded?: Rounded;
     shadow?: Shadow;
     theme?: ThemeInput;
@@ -102,6 +101,7 @@ const glide = ref<Record<string, string> | null>(null);
 const isOpen = ref(false);
 /** Still on screen while it folds back into the field. */
 const isClosing = ref(false);
+const MIN_MENU_WIDTH = 168;
 const supportsPopover = ref(false);
 const activeOptionIndex = ref(-1);
 const menuLeft = ref(0);
@@ -158,7 +158,7 @@ const controlClasses = computed(() =>
     attrs.class,
   ),
 );
-const currentIcon = computed(() => props.loading ? LoaderCircle : isOpen.value ? ChevronUp : ChevronDown);
+const currentIcon = computed(() => props.loading ? LoaderCircle : ChevronDown);
 const iconClasses = computed(() => [
   "pointer-events-none absolute top-1/2 -translate-y-1/2",
   "right-3 text-lg",
@@ -241,16 +241,10 @@ function positionMenu(): void {
   if (!isOpen.value || !trigger.value || !menu.value) return;
 
   const { width } = getAnchoredPopupPosition(trigger.value, menu.value);
-  menuWidth.value = rawProps.detached ? Math.min(width, 280) : width;
+  // The menu's border goes around the button, so it needs those two extra pixels.
+  menuWidth.value = Math.max(width + 2, Math.min(MIN_MENU_WIDTH, window.innerWidth - 16));
   void nextTick(() => {
     if (!isOpen.value || !trigger.value || !menu.value) return;
-    if (rawProps.detached) {
-      const place = getAnchoredPopupPosition(trigger.value, menu.value);
-      menuLeft.value = place.left;
-      menuTop.value = place.top;
-      syncGlide();
-      return;
-    }
     const place = placeOverTrigger(trigger.value, menu.value);
     growsUp.value = place.up;
     menuLeft.value = place.left;
@@ -279,8 +273,16 @@ async function openMenu(): Promise<void> {
 
   activeOptionIndex.value =
     selectedIndex >= 0 ? selectedIndex : findFirstEnabledOptionIndex();
+  // Reopened while still folding back: it is already on screen, so just turn around.
+  const turningBack = isClosing.value;
   isOpen.value = true;
   isClosing.value = false;
+  if (turningBack) {
+    await nextTick();
+    expandFromTrigger(trigger.value, menu.value);
+    return;
+  }
+  glide.value = null;
   await nextTick();
 
   if (supportsPopover.value && !menu.value?.matches(":popover-open")) {
@@ -291,7 +293,9 @@ async function openMenu(): Promise<void> {
   await nextTick();
   await nextTick();
   syncGlide();
-  if (isOpen.value && !rawProps.detached) expandFromTrigger(trigger.value, menu.value);
+  if (!isOpen.value) return;
+  revealActiveOption();
+  expandFromTrigger(trigger.value, menu.value);
 }
 
 function handleTriggerPointerDown(event: PointerEvent): void {
@@ -302,10 +306,6 @@ function handleTriggerPointerDown(event: PointerEvent): void {
 function closeMenu(): void {
   if (!isOpen.value) return;
   isOpen.value = false;
-  if (rawProps.detached) {
-    if (supportsPopover.value && menu.value?.matches(":popover-open")) menu.value.hidePopover();
-    return;
-  }
   isClosing.value = true;
   // The field already shows the new value: carry it along while the list folds back.
   void nextTick(() => {
@@ -317,6 +317,17 @@ function closeMenu(): void {
       if (supportsPopover.value && menu.value?.matches(":popover-open")) menu.value.hidePopover();
     });
   });
+}
+
+/** Only the list scrolls; the page behind it must stay where it is. */
+function revealActiveOption(): void {
+  const list = menu.value;
+  const option = list?.querySelectorAll<HTMLElement>('[role="option"]')[activeOptionIndex.value];
+  if (!list || !option || list.scrollHeight <= list.clientHeight) return;
+  const header = growsUp.value ? 0 : origin.value?.offsetHeight ?? 0;
+  const footer = growsUp.value ? origin.value?.offsetHeight ?? 0 : 0;
+  if (option.offsetTop - header < list.scrollTop) list.scrollTop = option.offsetTop - header - 6;
+  else if (option.offsetTop + option.offsetHeight + footer > list.scrollTop + list.clientHeight) list.scrollTop = option.offsetTop + option.offsetHeight + footer - list.clientHeight + 6;
 }
 
 watch(activeOptionIndex, syncGlide, { flush: "post" });
@@ -403,6 +414,8 @@ function handleKeydown(event: KeyboardEvent): void {
     activeOptionIndex.value = findNextEnabledOptionIndex(0, -1);
   }
 
+  if (isOpen.value && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) void nextTick(revealActiveOption);
+
   if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
 
@@ -438,8 +451,10 @@ function handleNativeToggle(): void {
   if (!menu.value?.matches(":popover-open")) isOpen.value = false;
 }
 
-function handleViewportChange(): void {
-  if (isOpen.value) positionMenu();
+function handleViewportChange(event: Event): void {
+  // Scrolling the list itself must not measure and place it again.
+  if (!isOpen.value || (event.target instanceof Node && menu.value?.contains(event.target))) return;
+  positionMenu();
 }
 
 watch(isDisabled, (disabled) => {
@@ -520,12 +535,11 @@ onBeforeUnmount(() => {
         :style="[menuStyle, portalPresentation.style]"
         role="listbox"
         :aria-multiselectable="props.multiple || undefined"
-        :data-detached="rawProps.detached || undefined"
         :data-unified="growsUp ? 'up' : 'down'"
         @toggle="handleNativeToggle"
         @pointerdown="handleMenuPointerDown"
       >
-        <div v-if="!rawProps.detached" ref="origin" class="menu-origin" aria-hidden="true" @click="closeMenu"></div>
+        <div ref="origin" class="menu-origin" aria-hidden="true" @click="closeMenu"></div>
         <span v-if="glide" class="menu-glide" :style="glide" aria-hidden="true"></span>
         <button
           v-for="option in props.options"

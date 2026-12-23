@@ -121,12 +121,19 @@ function resolveContext(): void {
     : root.value?.closest<HTMLElement>("[data-palette]")?.dataset.palette;
 }
 
+function handleViewportChange(event: Event): void {
+  if (!(event.target instanceof Node && panel.value?.contains(event.target))) updatePosition();
+}
+
 function updatePosition(): void {
   if (!trigger.value || !panel.value || !model.value) return;
   if (props.unified) {
+    // Before its first placement the panel is still held at zero width; measure it at its real size.
+    panel.value.style.maxWidth = `${window.innerWidth - 16}px`;
+    panel.value.style.maxHeight = "none";
     const place = placeOverTrigger(trigger.value, panel.value, props.align);
     growsUp.value = place.up;
-    position.value = { left: place.left, top: place.top, maxWidth: window.innerWidth - 16, maxHeight: window.innerHeight - 16 };
+    position.value = { left: place.left, top: place.top, maxWidth: window.innerWidth - 16, maxHeight: place.maxHeight };
     return;
   }
   const next = getAnchoredLayerPosition(trigger.value, panel.value, {
@@ -154,7 +161,7 @@ function focusPanel(): void {
   const first = panel.value?.querySelector<HTMLElement>(
     'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
   );
-  (first ?? panel.value)?.focus();
+  (first ?? panel.value)?.focus({ preventScroll: true });
 }
 
 function close(restoreFocus = true): void {
@@ -181,7 +188,7 @@ watch(
     resolveContext();
     if (!open) return;
     await nextTick();
-    if (props.unified && !previous[0]) fillMenuOrigin(origin.value, trigger.value, panel.value, props.label, props.align);
+    if (props.unified && !previous[0]) fillMenuOrigin(origin.value, trigger.value, panel.value, props.label);
     updatePosition();
     if (props.initialFocus) focusPanel();
     if (previous[0]) return;
@@ -200,12 +207,12 @@ onMounted(() => {
     document.addEventListener("pointerdown", handleDocumentPointer, true);
     document.addEventListener("keydown", handleKeydown);
     window.addEventListener("resize", updatePosition, { passive: true });
-    window.addEventListener("scroll", updatePosition, true);
+    window.addEventListener("scroll", handleViewportChange, true);
     onCleanup(() => {
       document.removeEventListener("pointerdown", handleDocumentPointer, true);
       document.removeEventListener("keydown", handleKeydown);
       window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
+      window.removeEventListener("scroll", handleViewportChange, true);
     });
   }, { immediate: true });
 });

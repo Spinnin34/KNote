@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
-import { PhCheck, PhProhibit } from '@phosphor-icons/vue';
+import { Ban, Check } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import ColorPicker from '@/components/ui/ColorPicker.vue';
 import Popup from '@/components/ui/Popup.vue';
@@ -53,7 +53,7 @@ watch(open, (value) => { if (!value) emit('close'); });
     <div class="board-colors-grid" role="group" aria-label="Paleta">
       <button v-for="{ name, color } in BOARD_COLORS" :key="color" type="button" :style="{ '--ink': look(color) }"
         :aria-label="name" :title="name" :aria-pressed="current === color" @click="emit('pick', target, color, false)">
-        <PhCheck v-if="current === color" weight="bold" aria-hidden="true" />
+        <Check v-if="current === color" aria-hidden="true" />
       </button>
     </div>
     <template v-if="props.recent.length">
@@ -61,7 +61,7 @@ watch(open, (value) => { if (!value) emit('close'); });
       <div class="board-colors-grid" role="group" aria-label="Tus colores">
         <button v-for="color in props.recent" :key="color" type="button" :style="{ '--ink': look(color) }"
           :aria-label="'Color ' + look(color)" :title="look(color).toUpperCase()" :aria-pressed="current === color" @click="emit('pick', target, color, false)">
-          <PhCheck v-if="current === color" weight="bold" aria-hidden="true" />
+          <Check v-if="current === color" aria-hidden="true" />
         </button>
       </div>
     </template>
@@ -72,7 +72,7 @@ watch(open, (value) => { if (!value) emit('close'); });
     </div>
     <Button v-if="target === 'backgroundColor'" variant="soft" color="neutral" size="sm" class="board-colors-none"
       :aria-pressed="current === 'transparent'" @click="emit('pick', target, 'transparent', false)">
-      <PhProhibit weight="bold" aria-hidden="true" />Sin relleno
+      <Ban aria-hidden="true" />Sin relleno
     </Button>
   </Popup>
 </template>
@@ -104,7 +104,7 @@ watch(open, (value) => { if (!value) emit('close'); });
 
 .board-colors { display: grid; gap: .7rem; }
 .board-colors-target { display: grid; grid-template-columns: 1fr 1fr; gap: .2rem; padding: .2rem; border-radius: .7rem; background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent); }
-.board-colors-target button { justify-content: center; border-radius: .55rem; background: transparent; box-shadow: none; }
+.board-colors-target button { width: 100%; height: 2rem; justify-content: center; border-radius: .55rem; font-size: .82rem; background: transparent; box-shadow: none; }
 .board-colors-target button[aria-pressed="true"] { background: color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent); }
 .board-colors-dot { flex: none; width: .85rem; height: .85rem; margin-inline-end: .4rem; border-radius: 50%; background: var(--ink); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--balsa-role-foreground) 30%, transparent); }
 .board-colors-dot.is-empty { background: linear-gradient(135deg, transparent 44%, var(--balsa-role-destructive) 45% 55%, transparent 56%); }
@@ -115,7 +115,7 @@ watch(open, (value) => { if (!value) emit('close'); });
   aspect-ratio: 1;
   padding: 0;
   border: 0;
-  border-radius: .4rem;
+  border-radius: 50%;
   background: var(--ink);
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent);
   cursor: pointer;
@@ -124,7 +124,7 @@ watch(open, (value) => { if (!value) emit('close'); });
 .board-colors-grid button:hover { transform: scale(1.18); }
 .board-colors-grid button:focus-visible { outline: 2px solid var(--balsa-role-foreground); outline-offset: 2px; }
 .board-colors-grid button[aria-pressed="true"] { outline: 2px solid var(--balsa-role-foreground); outline-offset: 1.5px; }
-.board-colors-grid svg { width: .75rem; height: .75rem; color: #fff; filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000); }
+.board-colors-grid svg { display: none; }
 .board-colors-title { margin: 0 0 -.35rem; font-size: .72rem; font-weight: 600; color: var(--balsa-role-secondary); }
 .board-colors-own { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding-top: .7rem; border-top: 1px solid var(--balsa-role-border); }
 .board-colors-own strong { display: block; font-size: .85rem; font-weight: 600; }
