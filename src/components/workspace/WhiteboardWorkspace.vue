@@ -18,6 +18,8 @@ import { assetReference, BOARD_IMAGE_LIMIT, boardAssetId, boardFiles, optimizeBo
 import { changedStyleKeys, pickWhiteboardStyle, readWhiteboardSettings, writeWhiteboardSettings } from '@/lib/whiteboard-settings';
 
 import Button from '@/components/ui/Button.vue';
+import { addRecentColor } from '@/lib/whiteboard-colors';
+import BoardColors, { type ColorTarget } from './BoardColors.vue';
 import {
   PhCursor, PhHandPalm, PhSquare, PhDiamond, PhCircle, PhArrowUpRight,
   PhArrowsOutSimple, PhArrowsInSimple, PhSlidersHorizontal, PhCheck,
@@ -84,6 +86,8 @@ const textOnly = ref(false);
 const imageOnly = ref(false);
 const hasContent = ref(false);
 const ink = ref('#1e1e1e');
+const fill = ref('transparent');
+const dark = ref(false);
 const width = ref(2);
 const palette = [
   // Same order as Excalidraw's own picks, so the style bar and the panel agree.
@@ -97,25 +101,44 @@ function focusCanvas() {
   host.value?.querySelector<HTMLElement>('.excalidraw')?.focus({ preventScroll: true });
 }
 
-function updateStroke(patch: { strokeColor: string } | { strokeWidth: number }) {
+type Style = Partial<Pick<ExcalidrawElement, 'strokeColor' | 'backgroundColor' | 'strokeWidth'>>;
+let tried = false;
+function applyStyle(patch: Style, trying = false) {
   const editor = api.value;
   if (!editor) return;
-  const { selectedElementIds, currentItemStrokeColor, currentItemStrokeWidth } = editor.getAppState();
-  const color = 'strokeColor' in patch;
+  const { selectedElementIds, currentItemStrokeColor, currentItemBackgroundColor, currentItemStrokeWidth } = editor.getAppState();
   const elements = editor.getSceneElementsIncludingDeleted().map(element => {
     if (!selectedElementIds[element.id] || element.isDeleted || element.type === 'image') return element;
-    if (!color && element.type === 'text') return element;
+    if (!patch.strokeColor && element.type === 'text') return element;
     return newElementWith(element, patch);
   });
+  tried = trying && selected.value;
   editor.updateScene({
     elements,
     appState: {
-      currentItemStrokeColor: color ? patch.strokeColor : currentItemStrokeColor,
-      currentItemStrokeWidth: color ? currentItemStrokeWidth : patch.strokeWidth,
+      currentItemStrokeColor: patch.strokeColor ?? currentItemStrokeColor,
+      currentItemBackgroundColor: patch.backgroundColor ?? currentItemBackgroundColor,
+      currentItemStrokeWidth: patch.strokeWidth ?? currentItemStrokeWidth,
     },
-    captureUpdate: selected.value ? CaptureUpdateAction.IMMEDIATELY : CaptureUpdateAction.NEVER,
+    // Trying colors out ends up as a single step to undo.
+    captureUpdate: !selected.value ? CaptureUpdateAction.NEVER : trying ? CaptureUpdateAction.EVENTUALLY : CaptureUpdateAction.IMMEDIATELY,
   });
+}
+function updateStroke(patch: Style) {
+  applyStyle(patch);
   focusCanvas();
+}
+const ownColors = ref(settings.colors);
+let lastPicked = '';
+function pickColor(target: ColorTarget, color: string, trying: boolean) {
+  lastPicked = color;
+  applyStyle({ [target]: color }, trying);
+}
+function endColors() {
+  if (tried) api.value?.updateScene({ elements: api.value.getSceneElementsIncludingDeleted(), appState: {}, captureUpdate: CaptureUpdateAction.IMMEDIATELY });
+  tried = false;
+  ownColors.value = settings.colors = addRecentColor(ownColors.value, lastPicked);
+  writeWhiteboardSettings(settings);
 }
 
 function exitFocus(event: KeyboardEvent) {
@@ -230,6 +253,7 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
   imageOnly.value = sample?.type === 'image' && !elements.some(el =>
     state.selectedElementIds[el.id] && !el.isDeleted && el.type !== 'image');
   ink.value = sample?.strokeColor ?? state.currentItemStrokeColor;
+  fill.value = sample?.backgroundColor ?? state.currentItemBackgroundColor;
   width.value = sample?.strokeWidth ?? state.currentItemStrokeWidth;
   if (!state.newElement && !state.resizingElement && nameNewFrames(elements)) return;
   if (live && (state.selectedElementIds !== lastSelection)) {
@@ -728,6 +752,7 @@ onBeforeUnmount(() => { stopLasers?.(); live?.setPointer(null); });
 
 function render() {
   if (!host.value || !root) return;
+  dark.value = getComputedStyle(host.value).colorScheme === 'dark';
   const options: ExcalidrawProps = {
     excalidrawAPI: instance => {
       api.value = instance;
@@ -738,7 +763,7 @@ function render() {
       live?.setPointer({ x: pointer.x, y: pointer.y, ...(button === 'down' ? { down: true } : {}), ...(pointer.tool === 'laser' ? { laser: true } : {}) });
     },
     initialData, name: props.page.title, langCode: 'es-ES',
-    theme: getComputedStyle(host.value).colorScheme === 'dark' ? 'dark' : 'light',
+    theme: dark.value ? 'dark' : 'light',
     onChange: save, handleKeyboardGlobally: false,
     UIOptions: { tools: { image: true } },
   };
@@ -859,6 +884,8 @@ onBeforeUnmount(() => {
             </span>
           </Button>
         </div>
+        <BoardColors v-if="!imageOnly" :stroke="ink" :fill="fill" :fillable="!textOnly" :dark="dark" :recent="ownColors"
+          :common="palette.map(([, color]) => color)" @pick="pickColor" @close="endColors" />
         <template v-if="!textOnly && !imageOnly">
           <span class="board-divider" aria-hidden="true" />
           <div class="board-widths">

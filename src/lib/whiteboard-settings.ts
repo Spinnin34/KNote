@@ -1,4 +1,5 @@
 import type { AppState } from '@excalidraw/excalidraw/types';
+import { isHex, MAX_RECENT } from './whiteboard-colors';
 
 const STORAGE_KEY = 'knote.whiteboard-settings.v1';
 
@@ -14,7 +15,7 @@ const styleTypes = {
 
 type StyleKey = keyof typeof styleTypes;
 export type WhiteboardStyle = Partial<Pick<AppState, StyleKey>>;
-export interface WhiteboardSettings { style: WhiteboardStyle; dots: boolean; inspector: boolean; locked: boolean }
+export interface WhiteboardSettings { style: WhiteboardStyle; dots: boolean; inspector: boolean; locked: boolean; colors: string[] }
 
 /** Keep only the drawing options, dropping anything missing or malformed. */
 export function pickWhiteboardStyle(source: unknown): WhiteboardStyle {
@@ -39,6 +40,7 @@ export function readWhiteboardSettings(): WhiteboardSettings {
     dots: stored.dots !== false,
     inspector: stored.inspector === true,
     locked: stored.locked === true,
+    colors: Array.isArray(stored.colors) ? stored.colors.filter(isHex).slice(0, MAX_RECENT) : [],
   };
 }
 

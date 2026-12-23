@@ -10,7 +10,7 @@ describe('whiteboard settings', () => {
   it('restores what was saved, including arrows without a head', () => {
     const settings = {
       style: { currentItemStrokeColor: '#e03131', currentItemFontFamily: 6, currentItemEndArrowhead: null },
-      dots: false, inspector: true, locked: true,
+      dots: false, inspector: true, locked: true, colors: ['#12ab34'],
     };
     writeWhiteboardSettings(settings);
     expect(readWhiteboardSettings()).toEqual(settings);
@@ -19,7 +19,7 @@ describe('whiteboard settings', () => {
   it('falls back to the defaults when the stored value is damaged', () => {
     for (const value of ['{', 'null', '{"style":{"currentItemFontFamily":"x"}}']) {
       localStorage.setItem(KEY, value);
-      expect(readWhiteboardSettings()).toEqual({ style: {}, dots: true, inspector: false, locked: false });
+      expect(readWhiteboardSettings()).toEqual({ style: {}, dots: true, inspector: false, locked: false, colors: [] });
     }
   });
 
