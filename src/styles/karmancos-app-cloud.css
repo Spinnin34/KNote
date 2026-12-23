@@ -30,11 +30,6 @@
 .knote-cloud-dialog-note { margin: 1rem 0 0; }
 .knote-cloud-conflict-versions small { color: var(--balsa-role-secondary); font-size: .75rem; }
 .knote-cloud-inline-error { margin: .85rem 0 0; color: var(--balsa-role-destructive); font-size: .88rem; }
-.knote-share-state { display: flex; align-items: center; gap: .75rem; min-width: 0; }
-.knote-share-state strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.knote-share-link { display: grid; gap: .6rem; margin-top: 1rem; }
-.knote-share-link > span { color: var(--balsa-role-secondary); font-size: .85rem; }
-.knote-share-link > a { overflow-wrap: anywhere; color: var(--balsa-role-accent); font-size: .92rem; line-height: 1.5; }
 .knote-public-page {
   min-height: 100svh;
   padding: 0 1.5rem 4rem;

@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { LucideIcon } from '@lucide/vue';
 import {
   ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, CircleDot, Code2, Presentation, Copy, FileText, Flag, Folder, FolderInput, House, LayoutDashboard,
-  Link2, ListTodo, LogIn, LogOut, Menu, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings,
+  Link2, ListTodo, LogIn, LogOut, Menu, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings, UserPlus,
   Star, Table2, Tag, Trash2, Users, X,
 } from '@lucide/vue';
 import KnoteMark from '@/components/KnoteMark.vue';
@@ -499,6 +499,8 @@ const live = useLiveCollaboration({
 provide(liveContextKey, { visitors: live.visitors, setCursor: live.setCursor, pointers: live.pointers, onPointer: live.onPointer, setPointer: live.setPointer, sendDraft: live.sendDraft, onDraft: live.onDraft, playTime: live.playTime });
 const activeShared = computed(() => Boolean(activePage.value && isSharedPageId(activePage.value.id)));
 const activeMembers = computed(() => live.members.value[selectedId.value] ?? []);
+/** People from every shared page, so that inviting them again takes one tap. */
+const liveContacts = computed(() => [...new Map(Object.values(live.members.value).flat().filter((person) => person.id !== live.me.value?.id).map((person) => [person.id, person])).values()]);
 const presentIds = computed(() => new Set(live.visitors.value.map(({ person }) => person.id)));
 const openInvitation = computed(() => live.invitations.value.find((item) => !postponedInvitations.value.has(item.id)) ?? null);
 const entryPresence = (entryId: string) => liveEntryAttributes(live.visitors.value, entryId);
@@ -1480,7 +1482,7 @@ onBeforeUnmount(() => {
     >
       <template v-if="activePage && karmancosProfile && cloudWorkspace.active.value" #people>
         <PageAccess :page="activePage" :members="activeMembers" :me="live.me.value" :present="presentIds" :guest="activeShared" :can-invite="pageSaveState === 'saved'"
-          @changed="live.refresh()" @leave="leavePage(activePage)" @notify="notify" />
+          :contacts="liveContacts" @changed="live.refresh()" @leave="leavePage(activePage)" />
       </template>
     </PageShareDialog>
     <CloudConflictDialog
@@ -1515,8 +1517,8 @@ onBeforeUnmount(() => {
             <Badge v-else-if="cloudWorkspace.active.value" variant="outline" :color="saveState === 'error' || saveState === 'conflict' ? 'warning' : 'info'" size="sm" class="knote-cloud-save-status" :aria-label="cloudSaveLabel">{{ cloudSaveLabel }}</Badge>
             <Button v-if="cloudWorkspace.conflicts.value.length" variant="soft" color="destructive" size="sm" :disabled="cloudWorkspace.isResolving.value" @click="conflictDialogOpen = true">Revisar conflicto</Button>
           </template>
-          <LivePresence v-if="activePage && activeMembers.length" :members="activeMembers" :me="live.me.value" :present="presentIds" @select="goToPerson" />
-          <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="activeMembers.length ? Users : Link2" aria-label="Compartir página" title="Invita a otras personas a editar o publica la página con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
+          <LivePresence v-if="activePage && activeMembers.length" :members="activeMembers" :me="live.me.value" :present="presentIds" @select="goToPerson" @more="shareDialogOpen = true" />
+          <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="activeMembers.length ? Users : UserPlus" aria-label="Compartir página" title="Invita a otras personas a editar o publica la página con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
           <Button v-if="activePage && !activeShared" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" class="knote-topbar-favorite" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
           <DropdownMenu v-if="activePage" id="page-actions" label="Más acciones de página" align="end" variant="surface" :items="pageMenuItems" @select="onPageMenu">
             <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>

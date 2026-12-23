@@ -4,7 +4,9 @@ import Avatar from '@/components/ui/Avatar.vue';
 import type { LivePerson } from '@/domain/live/protocol';
 
 const props = withDefaults(defineProps<{ person: LivePerson; color: string; size?: 'sm' | 'md' | 'lg'; here?: boolean }>(), { size: 'sm' });
-const initials = computed(() => (props.person.username || props.person.name).slice(0, 2).toLocaleUpperCase('es'));
+/** One letter for each of the first two words: "Ana Torres" is AT and "bea" is B. */
+const initials = computed(() => (props.person.name || props.person.username || '?').trim().split(/[\s._-]+/).filter(Boolean).slice(0, 2)
+  .map((word) => [...word][0]).join('').toLocaleUpperCase('es'));
 </script>
 
 <template>

@@ -18,7 +18,7 @@ const documentPage: WorkspacePage = {
 function openShareDialog() {
   return mount(PageShareDialog, {
     props: { modelValue: true, page: documentPage, signedIn: true, cloudActive: true, saveState: 'saved' },
-    global: { stubs: { Modal: { template: '<div><slot /><slot name="footer" /></div>' } } },
+    global: { stubs: { Modal: { props: ['description'], template: '<div>{{ description }}<slot /><slot name="footer" /></div>' } } },
   });
 }
 
@@ -74,13 +74,13 @@ it('lets whiteboards be published and exported as an image', async () => {
       modelValue: true, signedIn: true, cloudActive: true, saveState: 'saved',
       page: { ...documentPage, id: 'board-a', title: 'Flujo', type: 'whiteboard', content: '{"elements":[]}' },
     },
-    global: { stubs: { Modal: { template: '<div><slot /><slot name="footer" /></div>' } } },
+    global: { stubs: { Modal: { props: ['description'], template: '<div>{{ description }}<slot /><slot name="footer" /></div>' } } },
   });
   try {
     await flushPromises();
     const buttons = dialog.findAll('button');
     expect(dialog.text()).toContain('Privada');
-    expect(buttons[0].text()).toBe('Publicar y copiar enlace');
+    expect(buttons[0].text()).toBe('Publicar');
     expect(buttons[0].attributes('disabled')).toBeUndefined();
     expect(buttons[1].text()).toBe('Descargar PNG');
   } finally { dialog.unmount(); }

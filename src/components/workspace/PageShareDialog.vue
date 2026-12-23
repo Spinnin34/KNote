@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { Copy, Download, Image as ImageIcon, Link2, LockKeyhole, Globe2, RotateCw } from '@lucide/vue';
-import Badge from '@/components/ui/Badge.vue';
+import { Check, CloudOff, Copy, Download, ExternalLink, Image as ImageIcon, LogIn, LockKeyhole, Globe, RotateCw, UsersRound } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Modal from '@/components/ui/Modal.vue';
@@ -48,31 +47,44 @@ async function exportPdf() {
 const error = ref('');
 const isWhiteboard = computed(() => props.page?.type === 'whiteboard');
 const isDocument = computed(() => props.page?.type === 'doc');
-const noun = computed(() => isDocument.value ? 'documento' : isWhiteboard.value ? 'pizarra' : 'página');
-const Noun = computed(() => isDocument.value ? 'Documento' : isWhiteboard.value ? 'Pizarra' : 'Página');
+const noun = computed(() => isDocument.value ? 'documento' : isWhiteboard.value ? 'pizarra' : props.page?.type === 'folder' ? 'carpeta' : 'página');
 const canReadShare = computed(() => props.modelValue && !props.guest && props.signedIn && props.cloudActive && Boolean(props.page));
+/** What people with the link get to see. It matters most before publishing. */
 const contentNote = computed(() => {
   switch (props.page?.type) {
-    case 'folder': return 'El enlace muestra los nombres de todas las páginas de la carpeta. Solo se pueden abrir las que también publiques.';
-    case 'board': case 'database': return 'El enlace muestra todas las tareas, con su contenido y todas sus propiedades, aunque uses filtros u ocultes columnas.';
-    case 'calendar': return 'El enlace muestra todos los eventos con su contenido.';
-    case 'tasks': return 'El enlace muestra todos los pasos con su contenido.';
+    case 'whiteboard': return 'Quien abra el enlace verá siempre la última versión, sin poder editarla.';
+    case 'folder': return 'Se verán los nombres de todas sus páginas, pero solo se podrán abrir las que también publiques.';
+    case 'board': case 'database': return 'Se verán todas las tareas con su contenido y sus propiedades, también lo que ocultes con filtros.';
+    case 'calendar': return 'Se verán todos los eventos con su contenido.';
+    case 'tasks': return 'Se verán todos los pasos con su contenido.';
     default: return '';
   }
 });
 const canPublish = computed(() => canReadShare.value && share.value?.published === false && props.saveState === 'saved' && !busy.value);
 const status = computed(() => {
-  if (!props.cloudActive) return 'Nube no disponible';
   if (share.value) return published.value ? (isDocument.value ? 'Publicado' : 'Publicada') : (isDocument.value ? 'Privado' : 'Privada');
   return busy.value ? 'Consultando…' : 'Sin comprobar';
 });
-const publishedTitle = computed(() => `${Noun.value} ${isDocument.value ? 'publicado' : 'publicada'}`);
+const linkNote = computed(() => {
+  if (!share.value) return busy.value ? 'Un momento…' : 'No sabemos si hay un enlace público activo.';
+  if (published.value) return url.value ? 'Cualquiera con el enlace puede leer, sin cuenta.' : 'El enlace sigue activo, pero ya no se puede copiar desde aquí.';
+  if (props.saveState !== 'saved') return 'Podrás publicar en cuanto se guarden los cambios.';
+  return 'Nadie puede entrar con un enlace.';
+});
+const copied = ref(false);
+let copiedTimer: number | undefined;
+function showCopied(): void {
+  copied.value = true;
+  window.clearTimeout(copiedTimer);
+  copiedTimer = window.setTimeout(() => { copied.value = false; }, 2_000);
+}
 let requestVersion = 0;
 
 async function refresh(): Promise<void> {
   const version = ++requestVersion;
   const pageId = props.page?.id;
   share.value = null;
+  copied.value = false;
   error.value = '';
   busy.value = Boolean(pageId && canReadShare.value);
   if (!pageId || !canReadShare.value) return;
@@ -87,7 +99,7 @@ async function refresh(): Promise<void> {
 }
 
 watch(() => [props.modelValue, props.page?.id, props.signedIn, props.cloudActive] as const, () => { void refresh(); }, { immediate: true });
-onBeforeUnmount(() => { requestVersion += 1; });
+onBeforeUnmount(() => { requestVersion += 1; window.clearTimeout(copiedTimer); });
 
 async function publish(): Promise<void> {
   const page = props.page;
@@ -99,12 +111,8 @@ async function publish(): Promise<void> {
     const result = await publishCloudPage(page.id);
     if (version !== requestVersion) return;
     share.value = result;
-    try {
-      await navigator.clipboard.writeText(result.url);
-      if (version === requestVersion) emit('notify', publishedTitle.value, `El enlace se copió. Puedes volver a ${isDocument.value ? 'ponerlo' : 'ponerla'} en privado cuando quieras.`);
-    } catch {
-      if (version === requestVersion) emit('notify', publishedTitle.value, 'El enlace ya está activo. Cópialo desde el campo que aparece aquí.', 'info');
-    }
+    // Without permission to copy, the link that has just appeared still can be.
+    await navigator.clipboard.writeText(result.url).then(() => { if (version === requestVersion) showCopied(); }, () => undefined);
   } catch (cause) {
     if (version === requestVersion) {
       share.value = null;
@@ -120,7 +128,7 @@ async function copy(): Promise<void> {
   const version = requestVersion;
   try {
     await navigator.clipboard.writeText(url.value);
-    if (version === requestVersion) emit('notify', 'Enlace copiado', `Cualquiera que tenga este enlace podrá ${isDocument.value ? 'leer el' : 'ver la'} ${noun.value}.`);
+    if (version === requestVersion) showCopied();
   } catch {
     if (version === requestVersion) error.value = 'No se pudo acceder al portapapeles. Selecciona y copia el enlace manualmente.';
   }
@@ -135,7 +143,6 @@ async function unpublish(): Promise<void> {
     await unpublishCloudPage(props.page.id);
     if (version !== requestVersion) return;
     share.value = { published: false, url: null };
-    emit('notify', `${Noun.value} ${isDocument.value ? 'privado' : 'privada'}`, `El enlace anterior ya no permite ${isDocument.value ? 'abrirlo' : 'abrirla'}.`);
   } catch (cause) {
     if (version === requestVersion) {
       share.value = null;
@@ -151,46 +158,52 @@ async function unpublish(): Promise<void> {
   <Modal
     id="page-share-dialog"
     :model-value="modelValue"
-    :title="'Compartir ' + noun"
-    :description="guest ? 'Consulta quién edita contigo o descarga una copia.' : 'Invita a otras personas a editar, publica un enlace de solo lectura o descarga una copia.'"
+    :title="guest ? 'Personas en ' + (isDocument ? 'este documento' : 'esta ' + noun) : 'Compartir ' + noun"
+    :description="page?.title || 'Sin título'"
     variant="glass"
     size="md"
     close-label="Cerrar opciones de publicación"
     @update:model-value="emit('update:modelValue', $event)"
   >
-    <div class="knote-share-state">
-      <Badge v-if="signedIn && page && !guest" :color="!cloudActive || !share ? 'warning' : published ? 'success' : 'info'" variant="outline" size="sm">
-        <Icon v-if="share" :icon="published ? Globe2 : LockKeyhole" size="xs" />
-        {{ status }}
-      </Badge>
-      <strong>{{ page?.title || 'Sin título' }}</strong>
+    <div v-if="!signedIn" class="knote-share-empty">
+      <Icon :icon="UsersRound" size="lg" />
+      <strong>Inicia sesión para compartir</strong>
+      <p>Con tu cuenta puedes invitar a otras personas a editar y publicar enlaces. Lo que tienes en este dispositivo se conserva.</p>
+      <Button variant="solid" color="primary" size="sm" :prefix-icon="LogIn" @click="emit('signIn')">Iniciar sesión</Button>
+    </div>
+    <div v-else-if="!cloudActive" class="knote-share-empty">
+      <Icon :icon="CloudOff" size="lg" />
+      <strong>Sin conexión con la nube</strong>
+      <p>No se puede invitar ni publicar hasta recuperarla. Tus cambios se conservan en este dispositivo.</p>
     </div>
 
-    <slot name="people" />
-    <hr v-if="$slots.people && !guest" class="knote-share-divider">
+    <template v-else>
+      <slot name="people" />
 
-    <p v-if="page?.type === 'database' || page?.type === 'board'" class="knote-cloud-dialog-note">El PDF incluye la tabla completa y el documento de cada tarea.</p>
-    <p v-if="isWhiteboard && published" class="knote-cloud-dialog-note">Quien abra el enlace verá siempre la última versión sincronizada y podrá moverse y hacer zoom, pero no editar.</p>
-    <p v-if="!signedIn" class="knote-cloud-dialog-note">Inicia sesión para sincronizar y publicar páginas. Tus cambios locales se conservan.</p>
-    <p v-else-if="!cloudActive" class="knote-cloud-dialog-note">No se puede comprobar la publicación ni crear enlaces hasta recuperar la conexión con la nube. Tus cambios locales se conservan.</p>
-    <p v-else-if="!guest && saveState !== 'saved' && share && !published" class="knote-cloud-dialog-note">Espera a que los cambios estén sincronizados antes de publicar.</p>
-
-    <p v-if="signedIn && cloudActive && contentNote && !guest" class="knote-cloud-dialog-note">{{ contentNote }}</p>
-
-    <div v-if="published && url" class="knote-share-link">
-      <span>Enlace público</span>
-      <a :href="url" target="_blank" rel="noopener noreferrer">{{ url }}</a>
-      <Button variant="soft" color="neutral" size="sm" :prefix-icon="Copy" :disabled="busy" @click="copy">Copiar enlace</Button>
-    </div>
-    <p v-else-if="published" class="knote-cloud-dialog-note">{{ isDocument ? 'El' : 'La' }} {{ noun }} sigue {{ isDocument ? 'publicado' : 'publicada' }}. El enlace actual no se puede copiar desde KNote, pero puedes revocarlo.</p>
-    <p v-if="error" class="knote-cloud-inline-error" role="alert">{{ error }}</p>
+      <section v-if="!guest" class="knote-share-public" :data-published="published || undefined" aria-label="Enlace público">
+        <div class="knote-share-row">
+          <span class="knote-share-glyph" aria-hidden="true"><Icon :icon="published ? Globe : LockKeyhole" size="sm" /></span>
+          <div>
+            <strong>Enlace público<span class="knote-share-status">{{ status }}</span></strong>
+            <p>{{ linkNote }}</p>
+          </div>
+          <Button v-if="!share && error" variant="soft" color="neutral" size="sm" :prefix-icon="RotateCw" @click="refresh">Volver a comprobar</Button>
+          <Button v-else-if="published" variant="soft" color="neutral" size="sm" :loading="busy" :disabled="busy" @click="unpublish">Poner en privado</Button>
+          <Button v-else variant="soft" color="neutral" size="sm" :loading="busy" :disabled="!canPublish" title="Crea el enlace y lo copia" @click="publish">Publicar</Button>
+        </div>
+        <div v-if="published && url" class="knote-share-link">
+          <a :href="url" target="_blank" rel="noopener noreferrer" title="Abrir en otra pestaña"><span>{{ url.replace(/^https?:\/\//, '') }}</span><Icon :icon="ExternalLink" size="sm" /></a>
+          <Button variant="solid" color="neutral" size="sm" :prefix-icon="copied ? Check : Copy" :disabled="busy" aria-label="Copiar enlace público" @click="copy">{{ copied ? 'Copiado' : 'Copiar' }}</Button>
+        </div>
+        <p v-if="error" class="knote-share-error" role="alert">{{ error }}</p>
+        <p v-if="contentNote && share" class="knote-share-note">{{ contentNote }}</p>
+      </section>
+    </template>
 
     <template #footer>
-      <Button v-if="!signedIn" variant="solid" color="primary" :prefix-icon="Link2" @click="emit('signIn')">Iniciar sesión</Button>
-      <Button v-else-if="canReadShare && !share && error" variant="soft" color="neutral" :prefix-icon="RotateCw" @click="refresh">Volver a comprobar</Button>
-      <Button v-else-if="published" variant="soft" color="destructive" :loading="busy" :disabled="busy" @click="unpublish">Poner en privado</Button>
-      <Button v-else-if="!guest" variant="solid" color="primary" :prefix-icon="Globe2" :loading="busy" :disabled="!canPublish" @click="publish">Publicar y copiar enlace</Button>
-      <Button v-if="page" variant="outline" color="neutral" :prefix-icon="isWhiteboard ? ImageIcon : Download" :loading="exporting" :disabled="exporting" @click="exportPdf">{{ isWhiteboard ? 'Descargar PNG' : 'Exportar PDF' }}</Button>
+      <Button v-if="page" variant="soft" color="neutral" size="sm" :prefix-icon="isWhiteboard ? ImageIcon : Download" :loading="exporting" :disabled="exporting"
+        :title="page.type === 'database' || page.type === 'board' ? 'Incluye la tabla completa y el documento de cada tarea' : undefined" @click="exportPdf">{{ isWhiteboard ? 'Descargar PNG' : 'Exportar PDF' }}</Button>
+      <Button variant="solid" color="neutral" size="sm" @click="emit('update:modelValue', false)">Listo</Button>
     </template>
   </Modal>
 </template>
