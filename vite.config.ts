@@ -46,6 +46,7 @@ function localKarmancosAuth(): Plugin {
         const requestUrl = new URL(request.url ?? '/', `${protocol}://${host}`);
         const authRoute = ['/auth/login', '/auth/callback', '/auth/session', '/auth/logout', '/auth/backchannel-logout'].includes(requestUrl.pathname);
         const cloudRoute = requestUrl.pathname.startsWith('/api/workspace')
+          || requestUrl.pathname === '/api/live' || requestUrl.pathname.startsWith('/api/live/')
           || requestUrl.pathname.startsWith('/api/mcp')
           || requestUrl.pathname.startsWith('/api/conflicts/')
           || requestUrl.pathname.startsWith('/api/shares/')
@@ -89,6 +90,13 @@ function localKarmancosAuth(): Plugin {
           const cookies = authResponse.headers.getSetCookie?.() ?? [];
           if (cookies.length) response.setHeader('Set-Cookie', cookies);
           else if (authResponse.headers.has('set-cookie')) response.setHeader('Set-Cookie', authResponse.headers.get('set-cookie') ?? '');
+          if (authResponse.headers.get('content-type')?.startsWith('text/event-stream') && authResponse.body) {
+            const reader = authResponse.body.getReader();
+            response.on('close', () => { void reader.cancel().catch(() => undefined); });
+            for (let part = await reader.read(); !part.done; part = await reader.read()) response.write(part.value);
+            response.end();
+            return;
+          }
           response.end(Buffer.from(await authResponse.arrayBuffer()));
         } catch {
           response.statusCode = 500;

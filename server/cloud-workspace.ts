@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Collection } from 'mongodb';
+import { forgetPageSharing, pageReplaced, sharingChanged } from './live.js';
 import { getDatabase } from './mongodb.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId, safePage, sameJson } from './cloud-http.js';
 
@@ -149,6 +150,9 @@ export async function savePage(request: Request, pageId: string): Promise<Respon
         return pageConflictResponse(conflicts, profile.subject, pageId, body.page, latest);
       }
     }
+    if (current) void pageReplaced(profile.subject, pageId, expectedRevision + 1);
+    // Pages that arrive in a shared folder, or move in or out of one, change what others can open.
+    if ((current?.page.parentId ?? null) !== body.page.parentId) void sharingChanged(profile.subject);
     return cloudResponse({ revision: current ? expectedRevision + 1 : 1 });
   } catch (error) {
     if ((error as { code?: number }).code !== 11000) throw error;
@@ -172,6 +176,7 @@ export async function deletePage(request: Request, pageId: string): Promise<Resp
   const current = await pages.findOne({ owner: profile.subject, pageId });
   if (!current) {
     await db.collection('shares').updateOne({ owner: profile.subject, pageId, revokedAt: { $exists: false } }, { $set: { revokedAt: Date.now() } });
+    await forgetPageSharing(profile.subject, pageId);
     return cloudResponse({ deleted: true });
   }
   if (current.revision !== Number(body.revision)) {
@@ -186,11 +191,13 @@ export async function deletePage(request: Request, pageId: string): Promise<Resp
     const latest = await pages.findOne({ owner: profile.subject, pageId });
     if (!latest) {
       await db.collection('shares').updateOne({ owner: profile.subject, pageId, revokedAt: { $exists: false } }, { $set: { revokedAt: Date.now() } });
+      await forgetPageSharing(profile.subject, pageId);
       return cloudResponse({ deleted: true });
     }
     return pageConflictResponse(db.collection<ConflictDocument>('conflicts'), profile.subject, pageId, null, latest);
   }
   await db.collection('shares').updateOne({ owner: profile.subject, pageId, revokedAt: { $exists: false } }, { $set: { revokedAt: Date.now() } });
+  await forgetPageSharing(profile.subject, pageId);
   return cloudResponse({ deleted: true });
 }
 
@@ -366,6 +373,7 @@ export async function resolveConflict(request: Request, conflictId: string): Pro
           }
         }
         await db.collection('shares').updateOne({ owner: profile.subject, pageId: conflict.pageId, revokedAt: { $exists: false } }, { $set: { revokedAt: Date.now() } });
+        await forgetPageSharing(profile.subject, conflict.pageId);
       } else if (safePage(localPage)) {
         const selectedPage = choice === 'both' ? { ...localPage, id: `c-${conflict._id}` } : localPage;
         const pageId = String(selectedPage.id);
@@ -379,7 +387,7 @@ export async function resolveConflict(request: Request, conflictId: string): Pro
               const latest = await pages.findOne({ owner: profile.subject, pageId });
               if (latest && sameJson(latest.page, selectedPage)) { /* A retried resolution already applied. */ }
               else return pageConflictResponse(conflicts, profile.subject, pageId, selectedPage, latest);
-            }
+            } else void pageReplaced(profile.subject, pageId, target.revision + 1);
           } else {
             try {
               await pages.insertOne({ owner: profile.subject, pageId, page: selectedPage, revision: 1, updatedAt: Date.now() });

@@ -1,5 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
 import { exists, imageLimit, loadImage, storeImage } from './asset-store.js';
+import type { KarmancosProfile } from './karmancos-auth.js';
+import { editablePage, ownersSharingWith, pagesSharedWith } from './live.js';
 import { getDatabase } from './mongodb.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId } from './cloud-http.js';
 
@@ -135,7 +137,10 @@ async function publicChildren(db: Awaited<ReturnType<typeof getDatabase>>, share
 
 function referencesAsset(value: unknown, assetId: string): boolean {
   if (!isRecord(value)) return false;
-  if (typeof value.content === 'string' && value.content.includes(`data-asset-id="${assetId}"`)) return true;
+  if (value.banner === `knote-asset:${assetId}`) return true;
+  // Documents point to their images with an attribute; whiteboards, with the source of a file.
+  if (typeof value.content === 'string' && (value.content.includes(`data-asset-id="${assetId}"`)
+    || value.content.includes(`"knote-asset:${assetId}"`))) return true;
   return [value.entries, value.subtasks].some((items) => Array.isArray(items) && items.some((item) => referencesAsset(item, assetId)));
 }
 
@@ -179,13 +184,34 @@ async function streamPrivateAsset(request: Request, asset: AssetDocument, header
   }
 }
 
+/** An image of someone else's page can be seen by whoever that page is shared with. */
+async function sharedAsset(db: Awaited<ReturnType<typeof getDatabase>>, subject: string, assetId: string): Promise<AssetDocument | null> {
+  const owners = await ownersSharingWith(db, subject);
+  if (!owners.length) return null;
+  for (const asset of await db.collection<AssetDocument>('assets').find({ assetId, owner: { $in: owners } }).toArray()) {
+    const pageIds = await pagesSharedWith(db, subject, asset.owner);
+    const pages = await db.collection<PageDocument>('pages').find({ owner: asset.owner, pageId: { $in: pageIds } }).toArray();
+    if (pages.some(({ page }) => referencesAsset(page, assetId))) return asset;
+  }
+  return null;
+}
+
+/** Images added to a shared page are stored with the page, in its owner's space. */
+async function assetOwner(request: Request, profile: KarmancosProfile): Promise<string | null> {
+  const query = new URL(request.url).searchParams;
+  if (!query.has('owner')) return profile.subject;
+  return (await editablePage(await getDatabase(), profile, query.get('owner'), query.get('page')))?.owner ?? null;
+}
+
 export async function getPrivateAsset(request: Request, assetId: string): Promise<Response> {
   if (!['GET', 'HEAD'].includes(request.method)) return cloudError('Método no permitido.', 405);
   const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   if (!assetIdIsValid(assetId)) return cloudError('Imagen no disponible.', 404);
   try {
-    const asset = await (await getDatabase()).collection<AssetDocument>('assets').findOne({ owner: profile.subject, assetId });
+    const db = await getDatabase();
+    const asset = await db.collection<AssetDocument>('assets').findOne({ owner: profile.subject, assetId })
+      ?? await sharedAsset(db, profile.subject, assetId);
     if (!asset) return cloudError('Imagen no disponible.', 404);
     return streamPrivateAsset(request, asset);
   } catch (error) {
@@ -205,7 +231,7 @@ export async function getPublicAsset(_request: Request, token: string, assetId: 
       db.collection<PageDocument>('pages').findOne({ owner: share.owner, pageId: share.pageId }),
     ]);
     if (!asset || !page) return cloudError('Imagen no disponible.', 404);
-    if (page.page.banner !== `knote-asset:${assetId}` && !referencesAsset(page.page, assetId)) return cloudError('Imagen no disponible.', 404);
+    if (!referencesAsset(page.page, assetId)) return cloudError('Imagen no disponible.', 404);
     return streamPrivateAsset(_request, asset, { 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow, noarchive' });
   } catch (error) {
     console.error('[KNote cloud] Public asset read failed', { errorType: error instanceof Error ? error.name : 'UnknownError' });
@@ -222,8 +248,10 @@ export async function checkAssets(request: Request): Promise<Response> {
   const body = await readJson(request);
   if (isResponse(body)) return body;
   if (!isRecord(body) || !Array.isArray(body.ids) || body.ids.length > 500 || !body.ids.every(assetIdIsValid)) return cloudError('La lista de imágenes no es válida.', 400);
+  const owner = await assetOwner(request, profile);
+  if (!owner) return cloudError('Ya no tienes acceso a esta página.', 403);
   const assets = await (await getDatabase()).collection<AssetDocument>('assets')
-    .find({ owner: profile.subject, assetId: { $in: body.ids as string[] } }).toArray();
+    .find({ owner, assetId: { $in: body.ids as string[] } }).toArray();
   const existing = await Promise.all(assets.map(async asset => await exists(asset) ? asset.assetId : null));
   return cloudResponse({ existing: existing.filter(Boolean) });
 }
@@ -236,6 +264,8 @@ export async function handleAssetUpload(request: Request): Promise<Response> {
   if (isResponse(profile)) return profile;
   const assetId = new URL(request.url).searchParams.get('id');
   if (!assetIdIsValid(assetId) || !request.body) return cloudError('Imagen no válida.', 400);
+  const owner = await assetOwner(request, profile);
+  if (!owner) return cloudError('Ya no tienes acceso a esta página.', 403);
   const chunks: Buffer[] = [];
   let size = 0;
   const reader = request.body.getReader();
@@ -249,8 +279,9 @@ export async function handleAssetUpload(request: Request): Promise<Response> {
     }
     chunks.push(Buffer.from(value));
   }
-  const owner = profile.subject;
   const assets = (await getDatabase()).collection<AssetDocument>('assets');
+  // A guest can add images to the owner's space, never replace one.
+  if (owner !== profile.subject && await assets.findOne({ owner, assetId })) return cloudResponse({ registered: true });
   const metadata = await storeImage(owner, Buffer.concat(chunks), request.headers.get('content-type') ?? '');
   if (!metadata) return cloudError('Se requiere una imagen PNG, JPEG, GIF o WebP.', 400);
   await assets.updateOne({ owner, assetId }, {

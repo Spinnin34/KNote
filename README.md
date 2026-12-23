@@ -74,7 +74,7 @@ Dentro de `mongosh`:
 
 ```javascript
 const knote = db.getSiblingDB('knote');
-for (const name of ['pages', 'user_state', 'conflicts', 'shares', 'assets']) {
+for (const name of ['pages', 'user_state', 'conflicts', 'shares', 'assets', 'people', 'collaborators']) {
   if (!knote.getCollectionNames().includes(name)) knote.createCollection(name);
 }
 ```
@@ -101,6 +101,20 @@ Las comprobaciones locales y de CI se ejecutan con `bun run check`; también est
 Sin iniciar sesión, la versión web guarda los datos en el almacenamiento local del navegador (`localStorage` e `IndexedDB`), en el dispositivo y origen desde el que se abre. Al iniciar sesión, el espacio de la cuenta se mantiene separado del espacio local. Al entrar por primera vez aparecen notas de ejemplo que puedes editar o eliminar.
 
 Las páginas permanecen privadas por defecto. Desde **Compartir** puedes publicar cualquier tipo de página con un enlace aleatorio no listado y de solo lectura; el enlace muestra los cambios ya sincronizados y se puede revocar en cualquier momento. Una carpeta publicada muestra los nombres de sus páginas, pero solo se abren las que también estén publicadas. Los enlaces revocados dejan de mostrar la página y sus imágenes.
+
+### Editar juntos
+
+En la web, desde **Compartir → Editar juntos** puedes invitar a otra persona por su nombre de usuario para editar a la vez cualquier página: documentos, tablas, tableros, calendarios, tareas, código o pizarras. La otra persona tiene que haber abierto KNote con su cuenta al menos una vez. Recibe la invitación al momento y, al aceptarla, la página aparece en **Compartido conmigo**. Compartir una carpeta da acceso a las páginas que contiene.
+
+- Se ven los avatares de quienes están en la página, sus cursores y la fila o el elemento que están tocando.
+- Los cambios simultáneos se combinan, y deshacer solo quita los tuyos.
+- Solo quien creó la página puede invitar, quitar el acceso, publicarla o eliminarla. Las personas invitadas pueden editarla y salir de ella.
+
+Los cambios llegan por `GET /api/live/stream` (Server-Sent Events). Si un proxy retiene ese canal, KNote consulta los cambios cada pocos segundos. La presencia se guarda en memoria, así que el servidor debe ejecutarse como un solo proceso.
+
+### Imágenes en la pizarra
+
+Se añaden con el botón de imagen, arrastrándolas o pegándolas. Se reducen a un máximo de 2400 px y se guardan como el resto de imágenes de la cuenta; también se ven en el enlace público.
 
 La aplicación de Windows guarda páginas, ajustes e imágenes en un único archivo cifrado, `Documentos/KNote/KNote.knt`. La clave se conserva en el Administrador de credenciales de Windows y queda ligada a la cuenta y al equipo. Para mover notas desde la versión web, abre **Personalizar tu espacio → Copias cifradas**, crea una transferencia protegida con contraseña y después impórtala desde la aplicación. Esa contraseña solo protege la transferencia; la app usa la clave de Windows para el archivo local. Si se pierde el perfil de Windows o su clave, el archivo no se podrá abrir; conserva una transferencia cifrada como copia de seguridad. Para recuperar una transferencia después de perder la clave, mueve el `KNote.knt` anterior fuera de `Documentos/KNote`, abre KNote para crear un archivo nuevo e importa el `.kntx`.
 

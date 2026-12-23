@@ -32,15 +32,24 @@ function openDatabase(): Promise<IDBDatabase> {
   return database;
 }
 
-export async function saveBlockImage(file: Blob, requestedId?: string): Promise<string> {
+// An image can be asked for (to show it, or to upload it) before it has finished being prepared and stored.
+const savingImages = new Map<string, Promise<Blob>>();
+
+export async function saveBlockImage(image: Blob | Promise<Blob>, requestedId?: string): Promise<string> {
+  const id = requestedId ?? crypto.randomUUID();
+  const preparing = Promise.resolve(image);
+  savingImages.set(id, preparing);
+  try { return await storeBlockImage(await preparing, id); }
+  finally { savingImages.delete(id); }
+}
+
+async function storeBlockImage(file: Blob, id: string): Promise<string> {
   if (isTauri()) {
-    const id = requestedId ?? crypto.randomUUID();
     const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
     await invoke('save_asset', { id, mimeType: file.type, bytes });
     return id;
   }
   const db = await openDatabase();
-  const id = requestedId ?? crypto.randomUUID();
   await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
     transaction.objectStore(STORE_NAME).put(file, id);
@@ -77,6 +86,8 @@ export async function listBlockImageIds(): Promise<string[]> {
 }
 
 export async function getBlockImage(id: string): Promise<Blob | null> {
+  const saving = savingImages.get(id);
+  if (saving) return saving.catch(() => null);
   if (isTauri()) {
     const asset = await invoke<{ bytes: number[]; mimeType: string } | null>('get_asset', { id });
     if (!asset) return null;
@@ -92,7 +103,7 @@ export async function getBlockImage(id: string): Promise<Blob | null> {
         const response = await fetch(`/api/assets/${encodeURIComponent(id)}`, { credentials: 'same-origin', cache: 'no-store' });
         if (!response.ok) { resolve(null); return; }
         const remote = await response.blob();
-        await saveBlockImage(remote, id);
+        await storeBlockImage(remote, id).catch(() => undefined);
         resolve(remote);
       } catch { resolve(null); }
     };

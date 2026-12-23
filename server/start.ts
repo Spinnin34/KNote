@@ -43,7 +43,9 @@ const server = serve({
   hostname: process.env.HOST || '0.0.0.0',
   port: Number(process.env.SERVER_PORT || process.env.PORT || 3000),
   maxRequestBodySize: 12 * 1024 * 1024,
-  async fetch(request) {
+  async fetch(request, server) {
+    // The live connection stays open for as long as the page does.
+    if (new URL(request.url).pathname === '/api/live/stream') server.timeout(request, 0);
     const response = await respond(request);
     const document = response.headers.get('content-type')?.startsWith('text/html') ?? false;
     for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers.get('user-agent'), { document }))) {

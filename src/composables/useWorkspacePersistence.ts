@@ -1,4 +1,3 @@
-import { walkTasks } from '@/domain/workspace/task-tree';
 import { ref, type ComputedRef, type Ref } from 'vue';
 import type { ToastItem } from '@/components/ui/ToastViewport.vue';
 import type { DatabaseViewState, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
@@ -9,6 +8,7 @@ import { deleteBlockImage, getBlockImage, isBlockImageRetained, listBlockImageId
 import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
 import { isDesktopRuntime, isDesktopVaultReady, saveDesktopWorkspace } from '@/lib/desktop-vault';
 import { listCloudLocalStates } from '@/lib/cloud-cache';
+import { pageAssetIds } from '@/lib/page-assets';
 import type { CloudSaveResult } from '@/composables/useCloudWorkspace';
 
 interface WorkspacePersistenceOptions {
@@ -21,6 +21,8 @@ interface WorkspacePersistenceOptions {
   enabled?: Ref<boolean>;
   cloudActive?: Ref<boolean>;
   persistCloud?: (serializedSnapshot: string) => Promise<CloudSaveResult>;
+  /** Reports an edit. Returning true means it is saved elsewhere, as pages of other people are. */
+  onTouch?: (page: WorkspacePage) => boolean;
 }
 
 const cloudRetryDelays = [2_000, 5_000, 15_000, 30_000, 60_000];
@@ -45,18 +47,11 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
     try {
       const stored = await listBlockImageIds();
       const referenced = new Set<string>();
-      const collect = (value: string | undefined) => {
-        if (!value) return;
-        for (const match of value.matchAll(/(?:knote-asset:|data-asset-id=["'])([\da-f-]{20,})/gi)) referenced.add(match[1]);
-      };
       const collectPages = (items: unknown) => {
         if (!Array.isArray(items)) return;
         items.forEach((value) => {
           if (!value || typeof value !== 'object') return;
-          const page = value as Partial<WorkspacePage>;
-          collect(page.banner);
-          collect(page.content);
-          for (const entry of walkTasks(page.entries)) collect(entry.content);
+          pageAssetIds(value as Partial<WorkspacePage>).forEach((id) => referenced.add(id));
         });
       };
       collectPages(pages.value);
@@ -236,7 +231,7 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
 
   function touchPage(page: WorkspacePage): void {
     page.updatedAt = Date.now();
-    queueSave();
+    if (!options.onTouch?.(page)) queueSave();
   }
 
   async function migrateLegacyBanners(): Promise<void> {

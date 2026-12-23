@@ -1,12 +1,17 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { CaptureUpdateAction, Excalidraw, MainMenu, FONT_FAMILY, newElementWith, hashElementsVersion, getNonDeletedElements } from '@excalidraw/excalidraw';
-import type { ExcalidrawImperativeAPI, ExcalidrawProps, ExcalidrawInitialDataState } from '@excalidraw/excalidraw/types';
+import { CaptureUpdateAction, convertToExcalidrawElements, Excalidraw, MainMenu, FONT_FAMILY, getCommonBounds, newElementWith, hashElementsVersion, getNonDeletedElements } from '@excalidraw/excalidraw';
+import type { BinaryFileData, Collaborator, ExcalidrawImperativeAPI, ExcalidrawProps, ExcalidrawInitialDataState, SocketId } from '@excalidraw/excalidraw/types';
 import type { ExcalidrawElement, ExcalidrawFrameElement } from '@excalidraw/excalidraw/element/types';
 import '@excalidraw/excalidraw/index.css';
+import BoardPeople, { type BoardBounds } from '@/components/live/BoardPeople.vue';
+import { liveContextKey } from '@/domain/live/context';
+import { mergeElements } from '@/domain/live/page-patch';
 import type { WorkspacePage } from '@/domain/workspace/types';
+import { retainBlockImage, saveBlockImage } from '@/lib/block-images';
+import { assetReference, BOARD_IMAGE_LIMIT, boardAssetId, boardFiles, optimizeBoardImage, readAsDataUrl, resolveBoardFiles, storeEmbeddedFile, type BoardFile } from '@/lib/whiteboard-files';
 import { changedStyleKeys, pickWhiteboardStyle, readWhiteboardSettings, writeWhiteboardSettings } from '@/lib/whiteboard-settings';
 
 import Button from '@/components/ui/Button.vue';
@@ -14,7 +19,7 @@ import {
   PhCursor, PhHandPalm, PhSquare, PhDiamond, PhCircle, PhArrowUpRight,
   PhArrowsOutSimple, PhArrowsInSimple, PhSlidersHorizontal, PhCheck,
   PhMinus, PhPencilSimple, PhTextT, PhEraser, PhCornersOut, PhDotsNine,
-  PhFrameCorners, PhCursorClick, PhLockSimple, PhLockSimpleOpen, PhScribble,
+  PhFrameCorners, PhCursorClick, PhImage, PhLockSimple, PhLockSimpleOpen, PhScribble,
 } from '@phosphor-icons/vue';
 
 type ToolType = 'selection' | 'hand' | 'rectangle' | 'diamond' | 'ellipse' | 'arrow' | 'line'
@@ -73,6 +78,7 @@ watch([dots, inspector, locked], () => {
 });
 const selected = ref(false);
 const textOnly = ref(false);
+const imageOnly = ref(false);
 const hasContent = ref(false);
 const ink = ref('#1e1e1e');
 const width = ref(2);
@@ -81,7 +87,7 @@ const palette = [
   ['Grafito', '#1e1e1e'], ['Rojo', '#e03131'], ['Verde', '#2f9e44'],
   ['Azul', '#1971c2'], ['Naranja', '#f08c00'], ['Violeta', '#6741d9'],
 ] as const;
-const canStyle = computed(() => selected.value || !['selection', 'hand', 'eraser', 'laser', 'frame'].includes(active.value));
+const canStyle = computed(() => selected.value || !['selection', 'hand', 'eraser', 'laser', 'frame', 'image'].includes(active.value));
 const activeLabel = computed(() => toolGroups.flat().find(([type]) => type === active.value)?.[1] ?? 'Herramienta');
 
 function focusCanvas() {
@@ -163,12 +169,13 @@ let lastZoom = 0;
 let lastX = 0;
 let lastY = 0;
 let initialData: ExcalidrawInitialDataState;
+let initialFiles: Record<string, unknown> | undefined;
 
 // Excalidraw labels unnamed frames with a hard-coded English "Frame". Give each new frame
 // a Spanish name once; the change rides along with its creation and is not a separate undo.
 function nameNewFrames(elements: readonly ExcalidrawElement[]): boolean {
   const editor = api.value;
-  const unnamed = elements.filter(element => element.type === 'frame' && !element.isDeleted && element.name === null);
+  const unnamed = elements.filter(element => element.type === 'frame' && !element.isDeleted && element.name === null && !received.has(element.id));
   if (!editor || !unnamed.length) return false;
   let count = elements.filter(element => element.type === 'frame' && !element.isDeleted && element.name !== null).length;
   const renamed = new Map(unnamed.map(frame => [frame.id, newElementWith(frame as ExcalidrawFrameElement, { name: `Marco ${++count}` })]));
@@ -204,6 +211,7 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
     lastZoom = scale;
     lastX = state.scrollX;
     lastY = state.scrollY;
+    view.value = { x: state.scrollX, y: state.scrollY, zoom: scale };
     const spacing = 24 * scale * 2 ** -Math.floor(Math.log2(scale));
     host.value.style.setProperty('--dot-gap', spacing + 'px');
     host.value.style.setProperty('--dot-origin', (state.scrollX * scale) + 'px ' + (state.scrollY * scale) + 'px');
@@ -216,38 +224,290 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
   const sample = selected.value ? elements.find(el => state.selectedElementIds[el.id] && !el.isDeleted) : undefined;
   textOnly.value = sample ? sample.type === 'text' && !elements.some(el =>
     state.selectedElementIds[el.id] && !el.isDeleted && el.type !== 'text') : active.value === 'text';
+  imageOnly.value = sample?.type === 'image' && !elements.some(el =>
+    state.selectedElementIds[el.id] && !el.isDeleted && el.type !== 'image');
   ink.value = sample?.strokeColor ?? state.currentItemStrokeColor;
   width.value = sample?.strokeWidth ?? state.currentItemStrokeWidth;
   if (!state.newElement && !state.resizingElement && nameNewFrames(elements)) return;
+  if (live && (state.selectedElementIds !== lastSelection)) {
+    lastSelection = state.selectedElementIds;
+    reportPointer();
+  }
   const next = hashElementsVersion(elements) + ':' + state.viewBackgroundColor + ':' + Object.keys(files).length;
   if (version === next) return;
+  drawing.value += 1;
   const first = !version;
   version = next;
   const visible = getNonDeletedElements(elements);
   hasContent.value = visible.length > 0;
   if (first && !elements.length) return;
   if (first && initialData.elements?.length) {
+    elements.forEach(element => agreed.set(element.id, { ...element }));
+    background = state.viewBackgroundColor;
     fitFrame = requestAnimationFrame(() => api.value?.scrollToContent(undefined, { fitToContent: true }));
     return;
   }
+  // Showing someone else's edit, or an image that has just loaded, is not an edit made here.
+  if (state.viewBackgroundColor === background && visible.length === agreed.size && visible.every(element => {
+    const known = agreed.get(element.id);
+    return known && known.version === element.version && known.versionNonce === element.versionNonce;
+  })) return;
   const used = new Set<string>(visible.flatMap(element => element.type === 'image' && element.fileId ? [element.fileId] : []));
   const content = JSON.stringify({
     elements: visible,
     appState: { viewBackgroundColor: state.viewBackgroundColor },
-    files: Object.fromEntries(Object.entries(files).filter(([id]) => used.has(id))),
+    files: storedFiles(used, files as unknown as Record<string, BoardFile>),
   });
+  agree(visible, state.viewBackgroundColor, content);
   error.value = content.length > 2_000_000 ? 'La pizarra supera el límite de sincronización. Reduce su tamaño o expórtala desde el menú.' : '';
   emit('change', props.page, content);
 };
 
+// ---- Images. The board keeps a reference to each one; the picture itself is stored apart.
+const references = new Map<string, BoardFile>();
+const releases: (() => void)[] = [];
+const imageInput = ref<HTMLInputElement>();
+const addingImages = ref(false);
+const draggingImages = ref(false);
+function showFiles(files: readonly BoardFile[]) {
+  if (files.length) api.value?.addFiles(files as unknown as BinaryFileData[]);
+}
+function storedFiles(used: ReadonlySet<string>, files: Record<string, BoardFile>): Record<string, BoardFile> {
+  return Object.fromEntries([...used].flatMap(id => {
+    const file = files[id];
+    if (!references.has(id) && file) {
+      const { reference, saved } = storeEmbeddedFile(file);
+      references.set(id, reference);
+      releases.push(retainBlockImage(boardAssetId(reference)!));
+      saved.catch(() => { error.value = 'No se pudo guardar una imagen de la pizarra. Bórrala y vuelve a añadirla.'; });
+    }
+    const reference = references.get(id);
+    return reference ? [[id, reference]] : [];
+  }));
+}
+/** Loads the images the board points to and has not shown yet. */
+function loadFiles(files: Record<string, unknown> | undefined) {
+  const missing = boardFiles(files).filter(file => boardAssetId(file) && !references.has(file.id));
+  if (!missing.length) return;
+  for (const file of missing) {
+    references.set(file.id, file);
+    releases.push(retainBlockImage(boardAssetId(file)!));
+  }
+  const load = async (pending: BoardFile[], attempt: number): Promise<void> => {
+    const loaded = await resolveBoardFiles(Object.fromEntries(pending.map(file => [file.id, file])));
+    if (!root) return;
+    showFiles(loaded);
+    const left = pending.filter(file => !loaded.some(item => item.id === file.id));
+    // Someone else's image can still be on its way when the drawing that uses it arrives.
+    if (left.length && attempt < 4) window.setTimeout(() => { void load(left, attempt + 1); }, 1_500 * 2 ** attempt);
+  };
+  void load(missing, 0);
+}
+async function addImages(files: readonly File[], at?: { x: number; y: number }) {
+  const editor = api.value;
+  if (!editor || !files.length || addingImages.value) return;
+  addingImages.value = true;
+  const problems: string[] = [];
+  const pictures: { id: string; width: number; height: number }[] = [];
+  try {
+    for (const file of files) {
+      try {
+        if (file.type && !file.type.startsWith('image/')) throw new Error('no es una imagen');
+        if (file.size > BOARD_IMAGE_LIMIT) throw new Error('supera los 25 MB');
+        const { blob, width: imageWidth, height: imageHeight } = await optimizeBoardImage(file);
+        const id = crypto.randomUUID().replaceAll('-', '');
+        const assetId = await saveBlockImage(blob);
+        references.set(id, assetReference(id, blob.type, assetId));
+        releases.push(retainBlockImage(assetId));
+        showFiles([{ id, mimeType: blob.type, created: Date.now(), dataURL: await readAsDataUrl(blob) }]);
+        pictures.push({ id, width: imageWidth, height: imageHeight });
+      } catch (cause) { problems.push(`${file.name || 'Imagen'}: ${cause instanceof Error ? cause.message : 'no se pudo abrir'}`); }
+    }
+    if (api.value === editor && pictures.length) placeImages(pictures, at);
+  } finally { addingImages.value = false; }
+  notice.value = problems.length ? 'No se añadió ' + problems.join(' · ') : '';
+  window.clearTimeout(noticeTimer);
+  if (notice.value) noticeTimer = window.setTimeout(() => { notice.value = ''; }, 6_000);
+}
+const notice = ref('');
+let noticeTimer: number | undefined;
+/** Puts the images side by side in rows, centred where they were dropped or on what is on screen. */
+function placeImages(pictures: readonly { id: string; width: number; height: number }[], at?: { x: number; y: number }) {
+  const editor = api.value!;
+  const state = editor.getAppState();
+  const view = { width: state.width / state.zoom.value, height: state.height / state.zoom.value };
+  const center = at ?? { x: view.width / 2 - state.scrollX, y: view.height / 2 - state.scrollY };
+  const perRow = Math.ceil(Math.sqrt(pictures.length));
+  const limit = { width: view.width * .6 / perRow, height: view.height * .6 / Math.ceil(pictures.length / perRow) };
+  const gap = 24;
+  const rows: { items: { id: string; width: number; height: number }[]; width: number; height: number }[] = [];
+  pictures.forEach((picture, index) => {
+    const scale = Math.min(1, limit.width / picture.width, limit.height / picture.height);
+    const item = { id: picture.id, width: picture.width * scale, height: picture.height * scale };
+    const row = index % perRow ? rows.at(-1)! : (rows.push({ items: [], width: -gap, height: 0 }), rows.at(-1)!);
+    row.items.push(item);
+    row.width += item.width + gap;
+    row.height = Math.max(row.height, item.height);
+  });
+  let y = center.y - (rows.reduce((total, row) => total + row.height, 0) + gap * (rows.length - 1)) / 2;
+  const placed = rows.flatMap(row => {
+    let x = center.x - row.width / 2;
+    const items = row.items.map(item => {
+      const element = { type: 'image' as const, fileId: item.id as BinaryFileData['id'], status: 'saved' as const, x, y: y + (row.height - item.height) / 2, width: item.width, height: item.height };
+      x += item.width + gap;
+      return element;
+    });
+    y += row.height + gap;
+    return items;
+  });
+  const elements = convertToExcalidrawElements(placed);
+  editor.setActiveTool({ type: 'selection' });
+  editor.updateScene({
+    elements: [...editor.getSceneElementsIncludingDeleted(), ...elements],
+    appState: { selectedElementIds: Object.fromEntries(elements.map(element => [element.id, true as const])) },
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  });
+  focusCanvas();
+}
+function chooseImages(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []);
+  input.value = '';
+  void addImages(files);
+}
+const imagesIn = (data: DataTransfer | null) => Array.from(data?.files ?? []).filter(file => file.type.startsWith('image/'));
+function dragImages(event: DragEvent) {
+  draggingImages.value = Array.from(event.dataTransfer?.items ?? []).some(item => item.kind === 'file' && item.type.startsWith('image/'));
+}
+function endImageDrag(event: DragEvent) {
+  if (!(event.relatedTarget instanceof Node) || !host.value?.contains(event.relatedTarget)) draggingImages.value = false;
+}
+// A dropped or pasted picture takes the same path as the button. Excalidraw's own files (a PNG with its drawing inside) stay with it.
+function dropImages(event: DragEvent) {
+  draggingImages.value = false;
+  const files = imagesIn(event.dataTransfer);
+  const editor = api.value;
+  if (!editor || !files.length || files.some(file => /\.excalidraw\./i.test(file.name))) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const state = editor.getAppState();
+  void addImages(files, { x: (event.clientX - state.offsetLeft) / state.zoom.value - state.scrollX, y: (event.clientY - state.offsetTop) / state.zoom.value - state.scrollY });
+}
+function pasteImages(event: ClipboardEvent) {
+  const files = imagesIn(event.clipboardData);
+  const target = event.target;
+  if (!files.length || !(target instanceof Node) || event.clipboardData?.getData('text/plain')) return;
+  if (target !== document.body && !host.value?.contains(target)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  void addImages(files);
+}
+
+// ---- Working together. What was last agreed on with everyone else, to tell their edits from the ones made here.
+const live = inject(liveContextKey, null);
+const agreed = new Map<string, ExcalidrawElement>();
+const received = new Set<string>();
+let agreedContent = props.page.content;
+let background: string | undefined;
+let lastSelection: unknown;
+let lastPointer: { x: number; y: number; laser: boolean; down: boolean } | null = null;
+function agree(elements: readonly ExcalidrawElement[], color: string | undefined, content: string) {
+  agreed.clear();
+  // Excalidraw changes its elements in place, so a copy is what can be compared later.
+  elements.forEach(element => agreed.set(element.id, { ...element }));
+  background = color;
+  agreedContent = content;
+}
+function receive(content: string) {
+  const editor = api.value;
+  if (!editor || content === agreedContent) return;
+  let scene: { elements: ExcalidrawElement[]; appState?: { viewBackgroundColor?: string }; files?: Record<string, unknown> };
+  try {
+    scene = content ? JSON.parse(content) : { elements: [] };
+    if (!Array.isArray(scene.elements)) return;
+  } catch { return; }
+  const state = editor.getAppState();
+  const present = editor.getSceneElementsIncludingDeleted();
+  const mine = new Map(present.map(element => [element.id, element]));
+  const busy = new Set([state.newElement?.id, state.editingTextElement?.id, state.resizingElement?.id, state.selectedLinearElement?.isDragging ? state.selectedLinearElement.elementId : undefined]);
+  if (state.selectedElementsAreBeingDragged) Object.keys(state.selectedElementIds).forEach(id => busy.add(id));
+  const merged = mergeElements([...agreed.values()] as never[], getNonDeletedElements(present) as never[], scene.elements as never[]) as unknown as ExcalidrawElement[];
+  const next = merged.map(element => {
+    const own = mine.get(element.id);
+    if (!own) received.add(element.id);
+    // What the hand is on right now is not taken away from it.
+    return own && !own.isDeleted && (busy.has(element.id) || (own.version === element.version && own.versionNonce === element.versionNonce)) ? own : element;
+  });
+  const kept = new Set(next.map(element => element.id));
+  for (const element of present) {
+    if (kept.has(element.id)) continue;
+    if (element.isDeleted) next.push(element);
+    else if (busy.has(element.id)) next.push(element);
+    else next.push(newElementWith(element, { isDeleted: true }));
+  }
+  const color = scene.appState?.viewBackgroundColor ?? state.viewBackgroundColor;
+  agree(scene.elements, color, content);
+  loadFiles(scene.files);
+  showFiles(boardFiles(scene.files).filter(file => !boardAssetId(file)));
+  editor.updateScene({
+    elements: next, captureUpdate: CaptureUpdateAction.NEVER,
+    ...(color === state.viewBackgroundColor ? {} : { appState: { viewBackgroundColor: color } }),
+  });
+}
+watch(() => props.page.content, receive);
+
+function reportPointer() {
+  const editor = api.value;
+  if (!live || !editor) return;
+  const selection = Object.keys(editor.getAppState().selectedElementIds).slice(0, 50);
+  live.setCursor(lastPointer || selection.length ? {
+    ...(lastPointer ? { x: Math.round(lastPointer.x), y: Math.round(lastPointer.y) } : {}),
+    ...(lastPointer?.down ? { down: true } : {}), ...(lastPointer?.laser ? { laser: true } : {}),
+    ...(selection.length ? { selected: selection } : {}),
+  } : null);
+}
+function forgetPointer() { lastPointer = null; reportPointer(); }
+const view = ref({ x: 0, y: 0, zoom: 1 });
+// Moving the drawing moves the frames other people have around what they selected.
+const drawing = ref(0);
+function boundsOf(ids: readonly string[]): BoardBounds[] {
+  void drawing.value;
+  const elements = (api.value?.getSceneElements() ?? []).filter(element => ids.includes(element.id));
+  if (!elements.length) return [];
+  const [left, top, right, bottom] = getCommonBounds(elements);
+  return [{ x: left, y: top, width: right - left, height: bottom - top }];
+}
+/** Pointers and selections are drawn over the board in each person's colour; only the laser trail is Excalidraw's. */
+function showVisitors() {
+  const lasers = (live?.visitors.value ?? []).filter(({ cursor }) => cursor?.laser && cursor.x !== undefined && cursor.y !== undefined);
+  if (!lasers.length && !api.value?.getAppState().collaborators.size) return;
+  api.value?.updateScene({
+    collaborators: new Map(lasers.map(({ client, person, color, cursor }) => [client as SocketId, {
+      id: person.id, socketId: client as SocketId, username: person.username || person.name,
+      color: { background: color, stroke: color }, button: cursor!.down ? 'down' : 'up',
+      pointer: { x: cursor!.x!, y: cursor!.y!, tool: 'laser' },
+    } satisfies Collaborator])),
+    captureUpdate: CaptureUpdateAction.NEVER,
+  });
+}
+watch(() => live?.visitors.value, showVisitors);
+
 function render() {
   if (!host.value || !root) return;
   const options: ExcalidrawProps = {
-    excalidrawAPI: instance => { api.value = instance; },
+    excalidrawAPI: instance => {
+      api.value = instance;
+      loadFiles(initialFiles);
+      showVisitors();
+    },
+    onPointerUpdate: ({ pointer, button }) => {
+      lastPointer = { x: pointer.x, y: pointer.y, laser: pointer.tool === 'laser', down: button === 'down' };
+      reportPointer();
+    },
     initialData, name: props.page.title, langCode: 'es-ES',
     theme: getComputedStyle(host.value).colorScheme === 'dark' ? 'dark' : 'light',
     onChange: save, handleKeyboardGlobally: false,
-    UIOptions: { tools: { image: false } },
+    UIOptions: { tools: { image: true } },
   };
   // Only the actions that make sense inside KNote: no social links or theme switch.
   const { DefaultItems } = MainMenu;
@@ -272,8 +532,9 @@ onMounted(() => {
   try {
     const scene = props.page.content ? JSON.parse(props.page.content) : { elements: [] };
     if (!Array.isArray(scene.elements)) throw new Error();
+    initialFiles = scene.files;
     initialData = {
-      ...scene, scrollToContent: true,
+      ...scene, scrollToContent: true, files: Object.fromEntries(boardFiles(scene.files).filter(file => !boardAssetId(file)).map(file => [file.id, file])),
       appState: {
         currentItemRoughness: 0, currentItemFontFamily: FONT_FAMILY.Excalifont, ...scene.appState, ...settings.style,
         activeTool: { type: 'selection', customType: null, lastActiveTool: null, fromSelection: false, locked: settings.locked },
@@ -284,6 +545,7 @@ onMounted(() => {
     return;
   }
   window.addEventListener('keydown', exitFocus);
+  window.addEventListener('paste', pasteImages, { capture: true });
   dialogObserver = new MutationObserver(focusOpenedDialog);
   dialogObserver.observe(document.body, { childList: true });
   if (dock.value) {
@@ -299,11 +561,15 @@ onMounted(() => {
 onBeforeUnmount(() => {
   if (fitFrame !== undefined) cancelAnimationFrame(fitFrame);
   window.removeEventListener('keydown', exitFocus);
+  window.removeEventListener('paste', pasteImages, { capture: true });
+  window.clearTimeout(noticeTimer);
+  releases.forEach(release => release());
   viewportObserver?.disconnect();
   dockObserver?.disconnect();
   dialogObserver?.disconnect();
   observer?.disconnect();
   root?.unmount();
+  root = undefined;
 });
 </script>
 
@@ -336,6 +602,11 @@ onBeforeUnmount(() => {
           </Button>
         </div>
       </template>
+      <Button variant="soft" color="neutral" size="sm" class="board-image" :disabled="!api" :loading="addingImages"
+        aria-label="Añadir imagen" title="Añadir imagen · también puedes arrastrarla o pegarla" @click="imageInput?.click()">
+        <PhImage weight="fill" aria-hidden="true" />
+      </Button>
+      <input ref="imageInput" type="file" accept="image/*" multiple hidden aria-label="Imágenes para la pizarra" @change="chooseImages">
       <span class="board-divider" aria-hidden="true" />
       <Button variant="soft" color="neutral" size="sm" class="board-lock" :disabled="!api" :aria-pressed="locked"
         :aria-label="locked ? 'Desbloquear herramienta' : 'Mantener herramienta activa'"
@@ -347,7 +618,7 @@ onBeforeUnmount(() => {
     <Transition name="board-pop">
       <div v-if="canStyle && api" class="board-style" role="group" aria-label="Color y grosor del trazo">
         <span class="board-style-label">{{ selected ? 'Selección' : activeLabel }}</span>
-        <div class="board-swatches">
+        <div v-if="!imageOnly" class="board-swatches">
           <Button v-for="[name, color] in palette" :key="color" variant="soft" color="neutral" size="sm"
             :aria-label="name" :title="name" :aria-pressed="ink === color" @click="updateStroke({ strokeColor: color })">
             <span class="ink-sample" :style="{ '--ink': color }">
@@ -355,7 +626,7 @@ onBeforeUnmount(() => {
             </span>
           </Button>
         </div>
-        <template v-if="!textOnly">
+        <template v-if="!textOnly && !imageOnly">
           <span class="board-divider" aria-hidden="true" />
           <div class="board-widths">
             <Button v-for="(label, index) in ['Fino', 'Medio', 'Grueso']" :key="label" variant="soft" color="neutral" size="sm"
@@ -365,7 +636,7 @@ onBeforeUnmount(() => {
             </Button>
           </div>
         </template>
-        <span class="board-divider" aria-hidden="true" />
+        <span v-if="!imageOnly" class="board-divider" aria-hidden="true" />
         <Button variant="soft" color="neutral" size="sm" title="Relleno, trazo, opacidad y capas"
           aria-label="Más opciones de estilo" :aria-pressed="inspector" @click="inspector = !inspector">
           <PhSlidersHorizontal weight="bold" />
@@ -396,12 +667,15 @@ onBeforeUnmount(() => {
           <li><kbd>P</kbd> Dibujar</li>
           <li><kbd>T</kbd> Texto</li>
         </ul>
-        <small>Doble clic en el lienzo para escribir</small>
+        <small>Doble clic para escribir · arrastra o pega imágenes</small>
       </div>
     </Transition>
 
-    <p v-if="error" class="board-error" role="alert">{{ error }}</p>
-    <section ref="host" class="knote-whiteboard" :class="{ 'with-dots': dots, 'show-styles': inspector }" aria-label="Pizarra de dibujo y diagramas" />
+    <BoardPeople v-if="live && live.visitors.value.length" :visitors="live.visitors.value" :view="view" :bounds-of="boundsOf" />
+    <p v-if="error || notice" class="board-error" role="alert">{{ error || notice }}</p>
+    <Transition name="board-fade"><div v-if="draggingImages" class="board-drop" aria-hidden="true"><PhImage weight="duotone" /><span>Suelta para añadir a la pizarra</span></div></Transition>
+    <section ref="host" class="knote-whiteboard" :class="{ 'with-dots': dots, 'show-styles': inspector }" aria-label="Pizarra de dibujo y diagramas"
+      @dragover.capture="dragImages" @dragleave="endImageDrag" @drop.capture="dropImages" @pointerleave="forgetPointer" />
   </div>
 </template>
 
@@ -651,6 +925,23 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   font-size: .85rem;
 }
 
+.board-drop {
+  position: absolute;
+  inset: var(--board-gap);
+  z-index: 5;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: .6rem;
+  border: 2px dashed color-mix(in oklab, var(--balsa-role-foreground) 45%, transparent);
+  border-radius: 1.1rem;
+  background: color-mix(in oklab, var(--balsa-role-background) 72%, transparent);
+  color: var(--balsa-role-foreground);
+  font-size: .95rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+.board-drop svg { width: 2.4rem; height: 2.4rem; }
 .board-fade-enter-from, .board-fade-leave-to { opacity: 0; }
 
 /* Dot grid follows the camera; spacing comes from the scene zoom. */

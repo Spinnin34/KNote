@@ -5,7 +5,15 @@ function supportedMethods(path: string): readonly string[] | null {
   switch (path) {
     case '/api/mcp':
     case '/api/mcp/access': return ['POST'];
-    case '/api/workspace': return ['GET'];
+    case '/api/workspace':
+    case '/api/live':
+    case '/api/live/stream':
+    case '/api/live/page': return ['GET'];
+    case '/api/live/change':
+    case '/api/live/presence':
+    case '/api/live/invite':
+    case '/api/live/answer':
+    case '/api/live/remove': return ['POST'];
     case '/api/workspace/state': return ['PUT'];
     case '/api/workspace/import': return ['POST'];
     case '/api/assets/check':

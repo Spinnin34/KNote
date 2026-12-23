@@ -4,13 +4,13 @@ import { indentLess, indentMore, moveLineDown, moveLineUp } from '@codemirror/co
 import { globalCompletion as pythonGlobalCompletion, localCompletionSource as pythonLocalCompletion, python, pythonLanguage } from '@codemirror/lang-python';
 import { linter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { findNext, findPrevious, replaceAll as replaceAllMatches, replaceNext as replaceNextMatch, search, SearchQuery, setSearchQuery } from '@codemirror/search';
-import { EditorState } from '@codemirror/state';
+import { EditorState, Transaction } from '@codemirror/state';
 import { basicSetup } from 'codemirror';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags } from '@lezer/highlight';
 import { EditorView, hoverTooltip, keymap, type Tooltip } from '@codemirror/view';
 import { AlertCircle, ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, ChevronUp, Code2, Download, FileCode2, LayoutPanelTop, LoaderCircle, PanelBottom, PanelRight, Play, Replace, Search, Square, Terminal, Trash2, Upload, X } from '@lucide/vue';
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import Attachment, { type AttachmentRejection } from '@/components/ui/Attachment.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
@@ -21,6 +21,9 @@ import Modal from '@/components/ui/Modal.vue';
 import Resizable from '@/components/ui/Resizable.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import { getPythonRuntimeConnection, nextPythonMessageId, type PythonRuntimeConnection, type PythonRuntimeMessage } from '@/lib/python-runtime-client';
+import { liveCarets, setLiveCarets } from '@/components/live/code-carets';
+import { liveContextKey } from '@/domain/live/context';
+import { mergeText, textHunks } from '@/domain/live/text-merge';
 import { countSearchMatches } from '@/components/workspace/code-search';
 
 type AnalysisMode = 'complete' | 'signature' | 'hover' | 'syntax' | 'lint' | 'types';
@@ -933,6 +936,7 @@ function createEditor(): void {
         search({ top: true }),
         syntaxHighlighting(codeHighlight),
         editorTheme,
+        liveCarets,
         EditorView.contentAttributes.of({ 'aria-label': 'Código Python' }),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) {
@@ -945,6 +949,10 @@ function createEditor(): void {
             typeAnalysisComplete.value = false;
             scheduleDiagnostics();
           }
+          if (live && (update.selectionSet || update.docChanged || update.focusChanged)) {
+            const { head, anchor } = update.state.selection.main;
+            live.setCursor(update.view.hasFocus ? { at: head, ...(anchor === head ? {} : { from: anchor }) } : null);
+          }
           if (update.selectionSet || update.docChanged) {
             scheduleEditorStatus(update.view);
             scheduleSignature();
@@ -955,14 +963,22 @@ function createEditor(): void {
   });
   editor.value = editorView;
   updateCursor(editorView);
+  showVisitors();
 }
+const live = inject(liveContextKey, null);
+function showVisitors(): void {
+  editor.value?.dispatch({ effects: setLiveCarets.of(live?.visitors.value ?? []) });
+}
+watch(() => live?.visitors.value, showVisitors);
 
-watch(() => props.code, (nextValue) => {
+watch(() => props.code, (nextValue, previous) => {
   const view = editor.value;
   if (!view || view.state.doc.toString() === nextValue) return;
-  window.clearTimeout(modelSyncTimer);
-  modelSyncTimer = undefined;
-  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: nextValue } });
+  // Whatever is being typed here and has not been reported yet is kept, along with the caret and the undo history.
+  const current = view.state.doc.toString();
+  const next = mergeText(previous, current, nextValue, false);
+  const changes = textHunks(current, next, false).map(({ start, end, text }) => ({ from: start, to: end, insert: text }));
+  if (changes.length) view.dispatch({ changes, annotations: [Transaction.addToHistory.of(false), Transaction.remote.of(true)] });
 });
 
 watch([waitingForInput, consoleLines, consoleVisible, inputSessionStarted, panelSize, consoleDockedRight], ([waiting], [wasWaiting]) => {

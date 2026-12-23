@@ -1,5 +1,6 @@
 import { cloudError } from './cloud-http.js';
 import { handleSharingRoute } from './cloud-sharing.js';
+import { handleLiveRoute } from './live.js';
 import { handleWorkspaceRoute } from './cloud-workspace.js';
 
 export async function handleCloudRequest(request: Request, path = new URL(request.url).pathname): Promise<Response> {
@@ -7,6 +8,8 @@ export async function handleCloudRequest(request: Request, path = new URL(reques
     if (path === '/api/mcp' || path === '/api/mcp/access') {
       return await (await import('./mcp.js')).handleMcp(request, path);
     }
+    const liveResponse = await handleLiveRoute(request, path);
+    if (liveResponse) return liveResponse;
     const workspaceResponse = await handleWorkspaceRoute(request, path);
     if (workspaceResponse) return workspaceResponse;
     const sharingResponse = await handleSharingRoute(request, path);

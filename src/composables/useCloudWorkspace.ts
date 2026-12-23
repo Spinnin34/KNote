@@ -1,4 +1,4 @@
-import { walkTasks } from '@/domain/workspace/task-tree';
+import { ownPages } from '@/domain/live/shared-pages';
 import { onBeforeUnmount, ref, type Ref } from 'vue';
 import type { ToastItem } from '@/components/ui/ToastViewport.vue';
 import type { DatabaseViewState, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
@@ -10,6 +10,7 @@ import {
   type CloudConflict, type CloudWorkspaceResponse,
 } from '@/lib/cloud-workspace-api';
 import { isDesktopRuntime } from '@/lib/desktop-vault';
+import { pageAssetIds } from '@/lib/page-assets';
 
 type ImportChoice = 'merge' | 'cloud';
 type CloudStatus = 'local' | 'loading' | 'synced' | 'syncing' | 'pending' | 'conflict' | 'error';
@@ -22,6 +23,8 @@ interface CloudWorkspaceOptions {
   databaseViewStates: Ref<Record<string, DatabaseViewState>>;
   applySnapshot: (snapshot: CloudSnapshot) => void;
   notify: (title: string, description: string, color?: ToastItem['color']) => void;
+  /** Pages edited together are saved by the live connection, change by change. */
+  isLivePage?: (pageId: string) => boolean;
 }
 
 interface ImportPreview {
@@ -104,24 +107,12 @@ function cloudHasData(snapshot: CloudSnapshot): boolean {
 }
 
 function assetIds(snapshot: CloudSnapshot): string[] {
-  const ids = new Set<string>();
-  const collectContent = (value: unknown) => {
-    if (typeof value !== 'string') return;
-    for (const match of value.matchAll(/data-asset-id=["']([\da-f-]{20,64})["']/gi)) ids.add(match[1]);
-  };
-  for (const item of snapshot.pages) {
-    if (!item || typeof item !== 'object') continue;
-    const page = item as WorkspacePage;
-    const banner = page.banner?.match(/^knote-asset:([\da-f-]{20,64})$/i);
-    if (banner) ids.add(banner[1]);
-    collectContent(page.content);
-    for (const entry of walkTasks(page.entries)) collectContent(entry.content);
-  }
-  return [...ids];
+  return [...new Set((snapshot.pages as WorkspacePage[]).flatMap((page) => page && typeof page === 'object' ? pageAssetIds(page) : []))];
 }
 
 export function useCloudWorkspace(options: CloudWorkspaceOptions) {
   const { pages, todayTasks, preferences, databaseViewStates, applySnapshot, notify } = options;
+  const isLivePage = options.isLivePage ?? (() => false);
   const status = ref<CloudStatus>(isDesktopRuntime() ? 'local' : 'loading');
   const active = ref(false);
   const ready = ref(isDesktopRuntime());
@@ -135,6 +126,7 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
   let workspaceGeneration = 0;
   let blockedPages = new Set<string>();
   let stateBlocked = false;
+  let syncingPages: Map<string, WorkspacePage> | null = null;
 
   function updateConflicts(items: CloudConflict[]): void {
     conflicts.value = items;
@@ -144,7 +136,7 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
 
   function currentSnapshot(): CloudSnapshot {
     return {
-      pages: pages.value,
+      pages: ownPages(pages.value),
       todayTasks: todayTasks.value,
       preferences: preferences.value,
       databaseViewStates: databaseViewStates.value,
@@ -207,12 +199,12 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
 
         const base = state.baseSnapshot;
         if (!base) throw new Error('No hay una revisión base para sincronizar.');
-        const previousPages = pageMap(base);
+        const previousPages = syncingPages = pageMap(base);
         const nextPages = pageMap(snapshot);
         for (const [pageId, page] of nextPages) {
           if (generation !== workspaceGeneration) return 'pending';
           const previous = previousPages.get(pageId);
-          if (JSON.stringify(previous) === JSON.stringify(page) || blockedPages.has(pageId)) continue;
+          if (JSON.stringify(previous) === JSON.stringify(page) || blockedPages.has(pageId) || isLivePage(pageId)) continue;
           try {
             const result = await putCloudPage(page, state.revisions[pageId] ?? 0);
             if (generation !== workspaceGeneration) return 'pending';
@@ -278,7 +270,9 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
           await saveStateLocally(true);
           return stillBlocked ? 'conflict' : 'retry';
         }
-        const pending = JSON.stringify(currentSnapshot()) !== serializedSnapshot;
+        // What others write in the meantime is already saved: it does not leave anything pending here.
+        const settled = (value: CloudSnapshot) => JSON.stringify({ ...value, pages: (value.pages as WorkspacePage[]).filter((page) => !isLivePage(page.id)) });
+        const pending = settled(currentSnapshot()) !== settled(snapshot);
         status.value = pending ? 'syncing' : 'synced';
         await saveStateLocally(pending);
         return pending ? 'pending' : 'synced';
@@ -505,11 +499,30 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
     } finally { isResolving.value = false; }
   }
 
-  onBeforeUnmount(() => { workspaceGeneration += 1; });
+  /** The version of a page the server and this device last agreed on. */
+  function pageVersion(pageId: string): { page: WorkspacePage; revision: number } | null {
+    const page = state?.baseSnapshot && pageMap(state.baseSnapshot).get(pageId);
+    return page && state ? { page, revision: state.revisions[pageId] ?? 0 } : null;
+  }
+  /** The live connection saved a page: from here on, this is the agreed version. */
+  function acceptPageVersion(page: WorkspacePage, revision: number): void {
+    if (!state?.baseSnapshot) return;
+    const agreed = pageMap(state.baseSnapshot);
+    agreed.set(page.id, page);
+    syncingPages?.set(page.id, page);
+    state.revisions[page.id] = revision;
+    state.baseSnapshot = { ...state.baseSnapshot, pages: [...agreed.values()] };
+    window.clearTimeout(versionTimer);
+    versionTimer = window.setTimeout(() => { if (state) void saveStateLocally(state.pending).catch(() => undefined); }, 1_000);
+  }
+  let versionTimer: number | undefined;
+
+  onBeforeUnmount(() => { workspaceGeneration += 1; window.clearTimeout(versionTimer); });
 
   return {
     status, active, ready, owner, conflicts, importPreview, isResolving,
-    connect, chooseImport, activateGuest, resolveConflict,
+    connect, chooseImport, activateGuest, resolveConflict, pageVersion, acceptPageVersion,
+    settled: () => syncQueue.catch(() => undefined),
     flush: (serializedSnapshot = JSON.stringify(currentSnapshot())) => queueSync(serializedSnapshot),
   };
 }

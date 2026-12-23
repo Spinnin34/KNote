@@ -92,7 +92,7 @@ onBeforeUnmount(() => {
       <Button v-if="failure === 'unavailable'" variant="solid" color="primary" size="sm" :prefix-icon="RotateCw" @click="load">Reintentar</Button>
       <Button v-else variant="soft" color="neutral" size="sm" :prefix-icon="ArrowLeft" @click="openWorkspace">Abrir KNote</Button>
     </section>
-    <PublicWhiteboard v-else-if="page && isWhiteboard" :content="page.content" :title="pageTitle" @invalid="failure = 'unavailable'" />
+    <PublicWhiteboard v-else-if="page && isWhiteboard" :content="page.content" :title="pageTitle" :token="token" @invalid="failure = 'unavailable'" />
     <article v-else-if="page" class="knote-public-document" :class="{ 'knote-public-document--wide': page.type === 'board' || page.type === 'database' }">
       <img v-if="page.banner?.startsWith('knote-asset:')" class="knote-public-banner" :src="`/api/public/${encodeURIComponent(token)}/assets/${encodeURIComponent(page.banner.slice('knote-asset:'.length))}`" alt="" />
       <h1>{{ pageTitle }}</h1>

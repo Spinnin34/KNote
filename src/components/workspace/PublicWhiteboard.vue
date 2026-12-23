@@ -8,8 +8,9 @@ import '@excalidraw/excalidraw/index.css';
 import { PhCornersOut, PhDotsNine } from '@phosphor-icons/vue';
 import Button from '@/components/ui/Button.vue';
 import { parseWhiteboardScene } from '@/lib/whiteboard-export';
+import { boardAssetId, boardFiles, resolveBoardFiles, type BoardFile } from '@/lib/whiteboard-files';
 
-const props = defineProps<{ content: string; title: string }>();
+const props = defineProps<{ content: string; title: string; token: string }>();
 const emit = defineEmits<{ invalid: [] }>();
 const host = ref<HTMLElement>();
 const api = shallowRef<ExcalidrawImperativeAPI>();
@@ -18,6 +19,10 @@ const empty = ref(false);
 let root: Root | undefined;
 let observer: MutationObserver | undefined;
 let initialData: ExcalidrawInitialDataState;
+let images: BoardFile[] = [];
+function showImages() {
+  if (api.value && images.length) api.value.addFiles(images as unknown as Parameters<ExcalidrawImperativeAPI['addFiles']>[0]);
+}
 let lastZoom = 0;
 let lastX = 0;
 let lastY = 0;
@@ -41,6 +46,7 @@ function render() {
   root.render(createElement(Excalidraw, {
     excalidrawAPI: instance => {
       api.value = instance;
+      showImages();
       requestAnimationFrame(() => fit(false));
     },
     initialData, name: props.title, langCode: 'es-ES',
@@ -56,7 +62,14 @@ onMounted(() => {
   if (!host.value || !scene) { emit('invalid'); return; }
   empty.value = !scene.elements.length;
   Object.assign(window, { EXCALIDRAW_ASSET_PATH: '/whiteboard/' });
-  initialData = { ...scene, scrollToContent: true } as ExcalidrawInitialDataState;
+  // Images arrive after the drawing, each in the place it already has.
+  const embedded = Object.fromEntries(boardFiles(scene.files).filter((file) => !boardAssetId(file)).map((file) => [file.id, file]));
+  initialData = { ...scene, files: embedded, scrollToContent: true } as unknown as ExcalidrawInitialDataState;
+  const stored = Object.fromEntries(boardFiles(scene.files).filter(boardAssetId).map((file) => [file.id, file]));
+  void resolveBoardFiles(stored, async (id) => {
+    const response = await fetch(`/api/public/${encodeURIComponent(props.token)}/assets/${encodeURIComponent(id)}`);
+    return response.ok ? response.blob() : null;
+  }).then((files) => { images = files; showImages(); });
   root = createRoot(host.value);
   render();
   observer = new MutationObserver(render);

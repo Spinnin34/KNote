@@ -7,6 +7,7 @@ import Drawer from "./Drawer.vue";
 import { roundedClasses, type Rounded } from "./form";
 import type { Shadow, ThemeInput } from "./theme";
 import { useResolvedThemeProps } from "./theme-context";
+import type { LivePerson } from "@/domain/live/protocol";
 import type { IconComponent } from "./Icon.vue";
 import SidebarTree, { type SidebarDropPosition } from "../SidebarTree.vue";
 
@@ -17,6 +18,9 @@ export interface SidebarItem {
   icon?: IconComponent;
   iconColor?: string;
   badge?: string;
+  /** The page is edited by several people; those listed are on it right now. */
+  shared?: boolean;
+  people?: readonly { person: LivePerson; color: string }[];
   disabled?: boolean;
   /** Folders accept dropped pages and offer a quick "add page inside" action. */
   kind?: "folder" | "page";

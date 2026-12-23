@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { LucideIcon } from '@lucide/vue';
 import {
   ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, CircleDot, Code2, Presentation, Copy, FileText, Flag, Folder, FolderInput, House, LayoutDashboard,
   Link2, ListTodo, LogIn, LogOut, Menu, MessageCircle, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings2,
-  Star, Table2, Tag, Trash2, X,
+  Star, Table2, Tag, Trash2, Users, X,
 } from '@lucide/vue';
 import Avatar from '@/components/ui/Avatar.vue';
 import Badge from '@/components/ui/Badge.vue';
@@ -45,6 +45,12 @@ import CloudImportDialog from '@/components/workspace/CloudImportDialog.vue';
 import CloudConflictDialog from '@/components/workspace/CloudConflictDialog.vue';
 import PageShareDialog from '@/components/workspace/PageShareDialog.vue';
 import PublicPage from '@/components/workspace/PublicPage.vue';
+import InvitationCard from '@/components/live/InvitationCard.vue';
+import LivePresence from '@/components/live/LivePresence.vue';
+import PageAccess from '@/components/live/PageAccess.vue';
+import { liveContextKey, liveEntryAttributes } from '@/domain/live/context';
+import type { LiveInvitation, LivePerson } from '@/domain/live/protocol';
+import { isSharedPageId, ownPages, personColor, sharedPageRef } from '@/domain/live/shared-pages';
 import type { CalendarModelValue } from '@/components/ui/Calendar.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import type { NavigationLink } from '@/components/ui/navigation';
@@ -65,6 +71,7 @@ import { pageIconOptions } from '@/domain/workspace/page-icons';
 import { entryTags, normalizeDatabaseViewStates, normalizePages, normalizePreferences, normalizeTodayTasks, readPages, readPreferences, readTodayTasks, readDatabaseViewStates } from '@/domain/workspace/normalizers';
 import { useWorkspacePersistence } from '@/composables/useWorkspacePersistence';
 import { useCloudWorkspace } from '@/composables/useCloudWorkspace';
+import { useLiveCollaboration } from '@/composables/useLiveCollaboration';
 import { useDatabaseWorkspace } from '@/composables/useDatabaseWorkspace';
 import { useKarmancosAuth } from '@/composables/useKarmancosAuth';
 import { makeId } from '@/domain/workspace/ids';
@@ -81,7 +88,7 @@ const todayTasks = ref<TodayTask[]>(readTodayTasks());
 const preferences = ref<WorkspacePreferences>(readPreferences());
 const databaseViewStates = ref<Record<string, DatabaseViewState>>(readDatabaseViewStates());
 const workspaceSnapshot = computed<WorkspaceSnapshot>(() => ({
-  pages: pages.value,
+  pages: ownPages(pages.value),
   todayTasks: todayTasks.value,
   preferences: preferences.value,
   databaseViewStates: databaseViewStates.value,
@@ -91,7 +98,10 @@ function pageIdFromHash(): string {
   let requestedId = '';
   try { requestedId = decodeURIComponent(window.location.hash.slice(1)); }
   catch { requestedId = window.location.hash.slice(1); }
-  return pages.value.some((page) => page.id === requestedId) ? requestedId : 'home';
+  if (pages.value.some((page) => page.id === requestedId)) return requestedId;
+  // A link copied by its owner opens the shared page for a guest, and the other way round.
+  const shared = sharedPageRef(requestedId);
+  return pages.value.find((page) => page.id === shared?.page || sharedPageRef(page.id)?.page === requestedId)?.id ?? 'home';
 }
 const selectedId = ref(pageIdFromHash());
 const SIDEBAR_STORAGE_KEY = 'knote.sidebar-mode.v1';
@@ -202,8 +212,10 @@ const appPreferencesStyle = computed(() => ({
   '--knote-glass-blur': preferences.value.glass === 'soft' ? '12px' : preferences.value.glass === 'deep' ? '30px' : '20px',
 }));
 async function signOutAndCloseAccount(close: () => void): Promise<void> {
+  await live.drain();
   await signOutFromKarmancos();
   if (!karmancosAuthError.value) {
+    live.stop();
     cloudWorkspace.activateGuest(readGuestSnapshot());
     persistenceEnabled.value = true;
     persist();
@@ -213,8 +225,8 @@ async function signOutAndCloseAccount(close: () => void): Promise<void> {
 const sortedPages = computed(() => [...pages.value].sort((left, right) => right.updatedAt - left.updatedAt));
 // Navigation keeps creation order (or the order chosen by dragging) instead of jumping on every edit.
 const orderedPages = computed(() => [...pages.value].sort(compareByPageOrder));
-const agendaPage = computed(() => sortedPages.value.find((page) => page.type === 'calendar') ?? null);
-const meetingsFolder = computed(() => pages.value.find((page) => page.type === 'folder'
+const agendaPage = computed(() => ownPages(sortedPages.value).find((page) => page.type === 'calendar') ?? null);
+const meetingsFolder = computed(() => ownPages(pages.value).find((page) => page.type === 'folder'
   && page.title.trim().toLocaleLowerCase('es') === 'reuniones') ?? null);
 const todayDoneCount = computed(() => todayTasks.value.filter((task) => task.done).length);
 const greeting = computed(() => {
@@ -279,13 +291,22 @@ function formatRelative(timestamp: number): string {
 function pageChildren(parentId: string): WorkspacePage[] {
   return orderedPages.value.filter((page) => page.parentId === parentId);
 }
+/** The people on a page right now, or a mark that it is shared. */
+function livePeopleFor(page: WorkspacePage): Pick<SidebarItem, 'shared' | 'people'> {
+  const members = live.members.value[page.id];
+  if (!members?.length) return {};
+  const everyone = members.map((person) => person.id);
+  const people = live.presentPeople.value.get(page.id)?.map((person) => ({ person, color: personColor(person.id, everyone) }));
+  return { shared: members.some((person) => person.role !== 'owner' && !person.inherited), ...(people ? { people } : {}) };
+}
 function sidebarItemsFor(parentId: string | null): SidebarGroup['items'] {
   // Pages whose folder no longer exists stay reachable from the root.
-  return orderedPages.value.filter((page) => effectiveParentId(pages.value, page) === parentId).map((page) => {
+  return orderedPages.value.filter((page) => effectiveParentId(pages.value, page) === parentId && (parentId || !isSharedPageId(page.id))).map((page) => {
     const children = sidebarItemsFor(page.id);
     return {
+      ...livePeopleFor(page),
       id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: pageAppearance(pages.value, page).iconColor,
-      kind: page.type === 'folder' ? 'folder' as const : 'page' as const, menu: true, draggable: true,
+      kind: page.type === 'folder' && !isSharedPageId(page.id) ? 'folder' as const : 'page' as const, menu: true, draggable: !isSharedPageId(page.id),
       ...(page.favorite ? { badge: '★' } : {}),
       ...(children.length ? { children } : {}),
     };
@@ -297,11 +318,24 @@ const sidebarGroups = computed<readonly SidebarGroup[]>(() => {
     iconColor: pageAppearance(pages.value, page).iconColor, menu: true,
   }));
   const favorites = shortcuts(orderedPages.value.filter(page => page.favorite));
+  const sharedItems: SidebarItem[] = [
+    ...live.invitations.value.filter((item) => postponedInvitations.value.has(item.id)).map((item) => ({
+      id: 'invitation:' + item.id, label: item.title || 'Sin título', icon: pageTypeIcon(item.type), badge: 'Invitación',
+    })),
+    ...orderedPages.value.filter((page) => isSharedPageId(page.id) && effectiveParentId(pages.value, page) === null).map((page) => {
+      const children = sidebarItemsFor(page.id);
+      return {
+        ...livePeopleFor(page), shared: false, id: page.id, label: page.title || 'Sin título', icon: pageIcon(page),
+        iconColor: pageAppearance(pages.value, page).iconColor, menu: true, ...(children.length ? { children } : {}),
+      };
+    }),
+  ];
   const recent = shortcuts(sortedPages.value.filter(page => page.type !== 'folder' && !page.favorite).slice(0, 5));
   return [
     ...(favorites.length ? [{ id: 'favorites', label: 'Favoritos', items: favorites }] : []),
     ...(recent.length ? [{ id: 'recents', label: 'Recientes', items: recent }] : []),
     { id: 'private', label: 'Privado', items: sidebarItemsFor(null), reorderable: true },
+    ...(sharedItems.length ? [{ id: 'shared', label: 'Compartido conmigo', items: sharedItems }] : []),
   ];
 });
 const breadcrumbItems = computed(() => {
@@ -315,7 +349,7 @@ const breadcrumbItems = computed(() => {
   }
   const openTask = entryInspectorOpen.value && expandedTask.value ? detailEntry.value : null;
   return [
-    { label: 'Mi espacio', href: '#home' },
+    { label: isSharedPageId(activePage.value.id) ? 'Compartido conmigo' : 'Mi espacio', href: '#home' },
     ...ancestors.map((page, index) => index === ancestors.length - 1 && !openTask
       ? { label: page.title || 'Sin título', current: true }
       : { label: page.title || 'Sin título', href: '#' + page.id }),
@@ -323,21 +357,28 @@ const breadcrumbItems = computed(() => {
   ];
 });
 const pageMenuItems = computed<readonly MenuItem[]>(() => [
-  { id: 'favorite', label: activePage.value?.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star, disabled: !activePage.value },
-  { id: 'share-page', label: 'Compartir o publicar página', icon: Link2, disabled: !activePage.value },
+  ...(activeShared.value ? [] : [{ id: 'favorite', label: activePage.value?.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star, disabled: !activePage.value }]),
+  { id: 'share-page', label: activeShared.value ? 'Ver quién edita' : 'Compartir o publicar página', icon: Users, disabled: !activePage.value },
   { id: 'copy-local-link', label: 'Copiar enlace local', icon: Link2, disabled: !activePage.value },
   ...(saveState.value === 'pending' || saveState.value === 'error'
     ? [{ id: 'retry-save', label: 'Reintentar guardado', icon: CircleAlert }] : []),
-  { id: 'duplicate-page', label: 'Duplicar', icon: Copy, disabled: !activePage.value },
+  { id: 'duplicate-page', label: activeShared.value ? 'Duplicar en mi espacio' : 'Duplicar', icon: Copy, disabled: !activePage.value },
+  ...(activeShared.value ? leaveItems(activePage.value!) : [
   { id: 'move-page', label: 'Mover a', icon: FolderInput, type: 'submenu', disabled: !activePage.value, children: activePage.value ? moveTargetItems(activePage.value) : [] },
   { id: 'menu-separator', type: 'separator' },
   { id: 'delete', label: activePage.value?.type === 'folder' ? 'Eliminar carpeta' : 'Eliminar página', icon: Trash2, destructive: true, disabled: !activePage.value },
+  ] satisfies MenuItem[]),
 ]);
+/** Only the page that was shared can be left, not each of those inside it. */
+function leaveItems(page: WorkspacePage): MenuItem[] {
+  return isSharedPageId(page.id) && !live.members.value[page.id]?.some((person) => person.id === live.me.value?.id && person.inherited)
+    ? [{ id: 'menu-separator', type: 'separator' }, { id: 'leave', label: 'Dejar de colaborar', icon: LogOut, destructive: true }] : [];
+}
 const pageMenuTarget = computed(() => pages.value.find((page) => page.id === pageMenuTargetId.value) ?? null);
 function moveTargetItems(page: WorkspacePage): MenuItem[] {
   const blocked = descendantPageIds(pages.value, page.id);
   const currentParent = effectiveParentId(pages.value, page);
-  const folders = orderedPages.value.filter((candidate) => candidate.type === 'folder' && !blocked.has(candidate.id));
+  const folders = ownPages(orderedPages.value).filter((candidate) => candidate.type === 'folder' && !blocked.has(candidate.id));
   return [
     { id: 'move:root', label: 'Privado (sin carpeta)', icon: House, disabled: currentParent === null },
     ...folders.map((folder) => ({ id: 'move:' + folder.id, label: folder.title || 'Sin título', icon: pageIcon(folder), iconColor: pageAppearance(pages.value, folder).iconColor, disabled: currentParent === folder.id })),
@@ -346,6 +387,13 @@ function moveTargetItems(page: WorkspacePage): MenuItem[] {
 const sidebarPageMenuItems = computed<readonly MenuItem[]>(() => {
   const page = pageMenuTarget.value;
   if (!page) return [];
+  if (isSharedPageId(page.id)) return [
+    { id: 'open', label: 'Abrir', icon: ArrowUpRight },
+    { id: 'rename', label: 'Cambiar nombre', icon: PenLine },
+    { id: 'duplicate-page', label: 'Duplicar en mi espacio', icon: Copy },
+    { id: 'copy-local-link', label: 'Copiar enlace', icon: Link2 },
+    ...leaveItems(page),
+  ];
   return [
     { id: 'open', label: 'Abrir', icon: ArrowUpRight },
     ...(page.type === 'folder' ? [{ id: 'add-inside', label: 'Nueva página dentro', icon: Plus }] : []),
@@ -427,13 +475,65 @@ function readGuestSnapshot(): CloudSnapshot {
   return { pages: readPages(), todayTasks: readTodayTasks(), preferences: readPreferences(), databaseViewStates: readDatabaseViewStates() };
 }
 function applyCloudSnapshot(snapshot: CloudSnapshot): void {
-  pages.value = normalizePages(snapshot.pages);
+  pages.value = [...normalizePages(snapshot.pages), ...pages.value.filter((page) => isSharedPageId(page.id))];
   todayTasks.value = normalizeTodayTasks(snapshot.todayTasks);
   preferences.value = normalizePreferences(snapshot.preferences);
   databaseViewStates.value = normalizeDatabaseViewStates(snapshot.databaseViewStates);
   if (selectedId.value !== 'home' && !pages.value.some((page) => page.id === selectedId.value)) selectedId.value = 'home';
 }
-const cloudWorkspace = useCloudWorkspace({ pages, todayTasks, preferences, databaseViewStates, applySnapshot: applyCloudSnapshot, notify });
+const cloudWorkspace = useCloudWorkspace({ pages, todayTasks, preferences, databaseViewStates, applySnapshot: applyCloudSnapshot, notify, isLivePage: (id) => live.isLive(id) });
+const postponedInvitations = ref(new Set<string>());
+const live = useLiveCollaboration({
+  pages, selectedId,
+  ownVersion: cloudWorkspace.pageVersion, acceptOwnVersion: cloudWorkspace.acceptPageVersion, settled: async () => { await cloudWorkspace.settled(); },
+  released: () => { persist(); },
+  onInvitation: () => undefined,
+  onLost: (page) => {
+    if (detailPageId.value === page.id) entryInspectorOpen.value = false;
+    if (selectedId.value === page.id) { shareDialogOpen.value = false; setActive('home'); }
+    if (!page.parentId) notify('Ya no tienes acceso', `«${page.title || 'Sin título'}» ha dejado de compartirse contigo.`, 'info');
+  },
+  onError: (page, message) => notify('No se guardó un cambio', `${page.title || 'Sin título'}: ${message}`, 'destructive'),
+});
+provide(liveContextKey, { visitors: live.visitors, setCursor: live.setCursor });
+const activeShared = computed(() => Boolean(activePage.value && isSharedPageId(activePage.value.id)));
+const activeMembers = computed(() => live.members.value[selectedId.value] ?? []);
+const presentIds = computed(() => new Set(live.visitors.value.map(({ person }) => person.id)));
+const openInvitation = computed(() => live.invitations.value.find((item) => !postponedInvitations.value.has(item.id)) ?? null);
+const entryPresence = (entryId: string) => liveEntryAttributes(live.visitors.value, entryId);
+function postponeInvitation(id: string): void { postponedInvitations.value = new Set([...postponedInvitations.value, id]); }
+async function answerInvitation(invitation: LiveInvitation, accept: boolean): Promise<void> {
+  try {
+    const id = await live.answer(invitation, accept);
+    if (id && pages.value.some((page) => page.id === id)) {
+      setActive(id);
+      notify('Ya podéis editar juntos', `Tienes «${invitation.title || 'Sin título'}» en Compartido conmigo.`);
+    }
+  } catch (cause) {
+    notify('No se pudo responder', cause instanceof Error ? cause.message : 'Vuelve a intentarlo.', 'warning');
+    void live.refresh();
+  }
+}
+async function leavePage(page: WorkspacePage): Promise<void> {
+  try {
+    if (selectedId.value === page.id) setActive('home');
+    shareDialogOpen.value = false;
+    await live.leave(page.id);
+    notify('Has dejado de colaborar', page.title || 'Sin título', 'info');
+  } catch (cause) { notify('No se pudo salir de la página', cause instanceof Error ? cause.message : 'Vuelve a intentarlo.', 'warning'); }
+}
+/** Goes to where someone is working on this page. */
+function goToPerson(person: LivePerson): void {
+  const client = live.visitors.value.find((visitor) => visitor.person.id === person.id)?.client;
+  const place = client ? document.querySelector(`[data-live-client="${CSS.escape(client)}"]`) : null;
+  if (place) place.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  else shareDialogOpen.value = true;
+}
+async function startLive(): Promise<void> {
+  if (!cloudWorkspace.active.value || !cloudWorkspace.ready.value) return;
+  await live.start();
+  syncPageFromHistory();
+}
 const appReady = cloudWorkspace.ready;
 const cloudImportPreview = cloudWorkspace.importPreview;
 if (!isPublicRoute) {
@@ -445,6 +545,7 @@ async function chooseCloudImport(choice: 'merge' | 'cloud'): Promise<void> {
   if (cloudWorkspace.ready.value) {
     persistenceEnabled.value = true;
     if (cloudWorkspace.active.value) persist();
+    void startLive();
   }
 }
 function closeCloudImport(): void {
@@ -460,16 +561,24 @@ const {
   waitForPendingSaves, saveSnapshot, dispose,
 } = useWorkspacePersistence({
   pages, todayTasks, preferences, databaseViewStates, snapshot: workspaceSnapshot, notify,
-  enabled: persistenceEnabled, cloudActive: cloudWorkspace.active, persistCloud: cloudWorkspace.flush,
+  enabled: persistenceEnabled, cloudActive: cloudWorkspace.active, persistCloud: (serialized) => { live.touchOwnPages(); return cloudWorkspace.flush(serialized); },
+  onTouch: (page) => live.touched(page.id),
 });
 async function resolveCloudChoice(choice: 'cloud' | 'local' | 'both'): Promise<void> {
   if (cloudConflict.value && await cloudWorkspace.resolveConflict(cloudConflict.value.id, choice)) persist();
 }
+/** The page on screen may be saved by the live connection instead of the regular sync. */
+const pageSaveState = computed(() => {
+  const state = live.pageStates.value[selectedId.value];
+  if (!state || state === 'error') return state ?? saveState.value;
+  return activeShared.value || state !== 'saved' ? state : saveState.value;
+});
 const cloudSaveLabel = computed(() => {
+  if (activeShared.value) return { saved: 'Sincronizado', saving: 'Sincronizando', pending: 'Pendiente de sincronizar', error: 'Error al guardar', conflict: '' }[pageSaveState.value];
   if (saveState.value === 'conflict' || cloudWorkspace.status.value === 'conflict') return 'Conflicto por resolver';
-  if (saveState.value === 'error') return 'Error al guardar';
-  if (saveState.value === 'saving' || cloudWorkspace.status.value === 'syncing') return cloudWorkspace.active.value ? 'Sincronizando' : 'Guardando';
-  if (saveState.value === 'pending' || cloudWorkspace.status.value === 'pending') return 'Pendiente de sincronizar';
+  if (pageSaveState.value === 'error') return 'Error al guardar';
+  if (pageSaveState.value === 'saving' || cloudWorkspace.status.value === 'syncing') return cloudWorkspace.active.value ? 'Sincronizando' : 'Guardando';
+  if (pageSaveState.value === 'pending' || cloudWorkspace.status.value === 'pending') return 'Pendiente de sincronizar';
   return cloudWorkspace.active.value ? 'Sincronizado' : 'Guardado en este dispositivo';
 });
 const {
@@ -505,6 +614,7 @@ function updateDetailTagsText(value: string | number) {
 const detailTagsText = ref('');
 watch([detailEntryId, entryInspectorOpen], () => { detailTagsText.value = detailEntry.value ? entryTags(detailEntry.value).join(', ') : ''; });
 watch(detailEntryId, () => { subtasksOpen.value = false; });
+watch([entryInspectorOpen, detailEntryId], ([open, entry]) => { live.setCursor(open && entry ? { entry } : null); });
 function setActive(id: string, updateHistory = true): void {
   if (id !== 'home' && !pages.value.some((page) => page.id === id)) id = 'home';
   entryInspectorOpen.value = false;
@@ -571,6 +681,10 @@ function handleSidebarPointerLeave(): void {
 }
 function handleSidebarFocusOut(): void { scheduleSidebarClose(true); }
 function onSidebarSelect(item: { id: string }): void {
+  if (item.id.startsWith('invitation:')) {
+    postponedInvitations.value = new Set([...postponedInvitations.value].filter((id) => id !== item.id.slice(11)));
+    return;
+  }
   setActive(item.id);
 }
 function openMeetings(): void {
@@ -584,7 +698,7 @@ function goBreadcrumb(item: NavigationLink, event: MouseEvent): void {
   if (entryInspectorOpen.value && expandedTask.value) closeEntryDetails();
   setActive(item.link.slice(1) || 'home');
 }
-function openCreatePage(type: PageType = 'doc', parentId: string | null = activePage.value?.type === 'folder' ? activePage.value.id : null): void {
+function openCreatePage(type: PageType = 'doc', parentId: string | null = activePage.value?.type === 'folder' && !activeShared.value ? activePage.value.id : null): void {
   createType.value = type;
   createParentId.value = parentId;
   createTitle.value = '';
@@ -680,7 +794,7 @@ function captureQuickNote(): void {
   const content = quickCapture.value.trim();
   if (!content) return;
   const timestamp = Date.now();
-  const personalFolder = pages.value.find((page) => page.type === 'folder'
+  const personalFolder = ownPages(pages.value).find((page) => page.type === 'folder'
     && page.title.trim().toLocaleLowerCase('es') === 'personal');
   const page: WorkspacePage = {
     id: makeId(), title: content.length > 48 ? content.slice(0, 47).trimEnd() + '…' : content,
@@ -694,6 +808,7 @@ function captureQuickNote(): void {
     'success', { label: 'Abrir', run: () => setActive(page.id) });
 }
 function toggleFavorite(page: WorkspacePage): void {
+  if (isSharedPageId(page.id)) return;
   page.favorite = !page.favorite;
   // Starring a page should not move the row under the pointer or change its edit time.
   queueSave();
@@ -701,6 +816,7 @@ function toggleFavorite(page: WorkspacePage): void {
 }
 /** Every page type can be deleted. Nothing is lost for good until the undo toast disappears. */
 function deletePage(page: WorkspacePage): void {
+  if (isSharedPageId(page.id)) return;
   const removedIds = descendantPageIds(pages.value, page.id);
   const removed = pages.value.filter((item) => removedIds.has(item.id));
   pages.value = pages.value.filter((item) => !removedIds.has(item.id));
@@ -731,7 +847,8 @@ function duplicatePage(page: WorkspacePage): void {
   };
   delete copy.sortOrder;
   pages.value = [...pages.value, copy];
-  movePage(pages.value, copy.id, page.id, 'after');
+  if (isSharedPageId(page.id)) copy.parentId = null;
+  else movePage(pages.value, copy.id, page.id, 'after');
   persist();
   notify('Página duplicada', copy.title, 'success', { label: 'Abrir', run: () => setActive(copy.id) });
 }
@@ -765,7 +882,7 @@ async function copyPageLink(page: WorkspacePage | null = activePage.value): Prom
   if (!page) return;
   try {
     await navigator.clipboard.writeText(window.location.origin + window.location.pathname + window.location.search + '#' + encodeURIComponent(page.id));
-    notify('Enlace copiado', 'Abre esta página en esta instalación. Los datos siguen guardados en este dispositivo.');
+    notify('Enlace copiado', live.members.value[page.id]?.length ? 'Abre esta página para las personas que tienen acceso.' : 'Abre esta página en esta instalación. Los datos siguen guardados en este dispositivo.');
   } catch { notify('No se pudo copiar', 'El navegador no ha dado acceso al portapapeles.', 'warning'); }
 }
 function handlePageAction(page: WorkspacePage, id: string): void {
@@ -776,6 +893,7 @@ function handlePageAction(page: WorkspacePage, id: string): void {
   if (id === 'duplicate-page') duplicatePage(page);
   if (id === 'copy-local-link') void copyPageLink(page);
   if (id === 'delete') deletePage(page);
+  if (id === 'leave') void leavePage(page);
   if (id.startsWith('move:')) moveToFolder(page, id === 'move:root' ? null : id.slice(5));
 }
 function onPageMenu(selection: MenuSelection): void {
@@ -801,6 +919,7 @@ function openSidebarPageMenu(item: SidebarItem, point: { x: number; y: number })
   void nextTick(() => pageContextMenu.value?.openAt(point.x, point.y));
 }
 function canDropSidebarPage(draggedId: string, targetId: string, position: SidebarDropPosition): boolean {
+  if (isSharedPageId(draggedId) || isSharedPageId(targetId)) return false;
   if (position === 'root') {
     const page = pages.value.find((item) => item.id === draggedId);
     return Boolean(page && effectiveParentId(pages.value, page) !== null);
@@ -961,7 +1080,7 @@ async function importWorkspaceTransfer(transfer: PreparedWorkspaceTransfer): Pro
   }
   try {
     for (const asset of transfer.assets) await saveBlockImage(asset.blob, asset.id);
-    pages.value = normalizePages(rawPages);
+    pages.value = [...normalizePages(rawPages), ...pages.value.filter((page) => isSharedPageId(page.id))];
     todayTasks.value = normalizeTodayTasks(rawTasks);
     preferences.value = normalizePreferences(rawPreferences);
     databaseViewStates.value = normalizeDatabaseViewStates(transfer.snapshot.databaseViewStates);
@@ -974,7 +1093,7 @@ async function importWorkspaceTransfer(transfer: PreparedWorkspaceTransfer): Pro
     }
     void hydratePageBanners();
     void pruneUnusedBlockImages();
-    notify('Transferencia importada', `${pages.value.length} páginas y ${transfer.assets.length} imágenes quedaron en este dispositivo.`);
+    notify('Transferencia importada', `${ownPages(pages.value).length} páginas y ${transfer.assets.length} imágenes quedaron en este dispositivo.`);
   } catch (error) {
     notify('No se importó la transferencia', error instanceof Error ? error.message : 'No se pudieron guardar los datos.', 'destructive');
   }
@@ -1105,6 +1224,8 @@ onMounted(() => {
     }
     await initializeKarmancosAuth();
     if (karmancosProfile.value) {
+      // Without this answer in a reasonable time the space opens anyway, and the shared pages arrive later.
+      await Promise.race([live.prepare(), new Promise((resolve) => { window.setTimeout(resolve, 3_000); })]);
       await cloudWorkspace.connect(karmancosProfile.value.subject, {
         pages: pages.value, todayTasks: todayTasks.value, preferences: preferences.value, databaseViewStates: databaseViewStates.value,
       }, browserHadStoredWorkspace);
@@ -1115,6 +1236,7 @@ onMounted(() => {
       syncPageFromHistory();
       persistenceEnabled.value = true;
       persist();
+      void startLive();
     }
   })();
 });
@@ -1161,7 +1283,7 @@ onBeforeUnmount(() => {
     <Sidebar
       id="knote-navigation"
       ref="sidebarRef"
-      v-model="selectedId"
+      :model-value="selectedId"
       v-model:collapsed="sidebarCollapsed"
       v-model:mobile-open="mobileSidebarOpen"
       class="knote-sidebar"
@@ -1329,10 +1451,16 @@ onBeforeUnmount(() => {
       :page="activePage"
       :signed-in="Boolean(karmancosProfile)"
       :cloud-active="cloudWorkspace.active.value"
-      :save-state="saveState"
+      :save-state="pageSaveState"
+      :guest="activeShared"
       @sign-in="signInWithKarmancos"
       @notify="notify"
-    />
+    >
+      <template v-if="activePage && karmancosProfile && cloudWorkspace.active.value" #people>
+        <PageAccess :page="activePage" :members="activeMembers" :me="live.me.value" :present="presentIds" :guest="activeShared" :can-invite="pageSaveState === 'saved'"
+          @changed="live.refresh()" @leave="leavePage(activePage)" @notify="notify" />
+      </template>
+    </PageShareDialog>
     <CloudConflictDialog
       v-model="conflictDialogOpen"
       :conflict="cloudConflict"
@@ -1361,12 +1489,13 @@ onBeforeUnmount(() => {
           </Button>
           <div v-if="activePage?.type === 'code'" id="knote-code-actions-target" class="knote-code-actions-target" />
           <template v-else>
-            <span v-if="activePage?.type === 'doc'" class="knote-document-save-status" :data-state="saveState" role="status">{{ cloudSaveLabel }}</span>
+            <span v-if="activePage?.type === 'doc'" class="knote-document-save-status" :data-state="pageSaveState" role="status">{{ cloudSaveLabel }}</span>
             <Badge v-else-if="cloudWorkspace.active.value" variant="outline" :color="saveState === 'error' || saveState === 'conflict' ? 'warning' : 'info'" size="sm" class="knote-cloud-save-status" :aria-label="cloudSaveLabel">{{ cloudSaveLabel }}</Badge>
             <Button v-if="cloudWorkspace.conflicts.value.length" variant="soft" color="destructive" size="sm" :disabled="cloudWorkspace.isResolving.value" @click="conflictDialogOpen = true">Revisar conflicto</Button>
           </template>
-          <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Link2" aria-label="Compartir página" title="Controla si esta página sigue privada o se publica con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
-          <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" class="knote-topbar-favorite" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
+          <LivePresence v-if="activePage && activeMembers.length" :members="activeMembers" :me="live.me.value" :present="presentIds" @select="goToPerson" />
+          <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="activeMembers.length ? Users : Link2" aria-label="Compartir página" title="Invita a otras personas a editar o publica la página con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
+          <Button v-if="activePage && !activeShared" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" class="knote-topbar-favorite" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
           <DropdownMenu v-if="activePage" id="page-actions" label="Más acciones de página" align="end" variant="surface" :items="pageMenuItems" @select="onPageMenu">
             <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>
           </DropdownMenu>
@@ -1417,7 +1546,7 @@ onBeforeUnmount(() => {
             <p>{{ pageChildren(activePage.id).length === 1 ? '1 página' : pageChildren(activePage.id).length + ' páginas' }} dentro de esta carpeta</p>
           </header>
           <section class="knote-section knote-folder-contents">
-            <div class="knote-section-heading knote-section-heading--compact"><h2>Páginas</h2><Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="openCreatePage('doc', activePage.id)">Añadir</Button></div>
+            <div class="knote-section-heading knote-section-heading--compact"><h2>Páginas</h2><Button v-if="!activeShared" variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="openCreatePage('doc', activePage.id)">Añadir</Button></div>
             <ul class="knote-folder-list">
               <li v-for="child in pageChildren(activePage.id)" :key="child.id">
                 <span class="knote-list-icon" :style="pageIconStyle(child)"><Icon :icon="pageIcon(child)" size="sm" /></span>
@@ -1473,7 +1602,7 @@ onBeforeUnmount(() => {
                 <div class="knote-section-heading knote-section-heading--compact"><h2>Pasos de la lista</h2><div class="knote-section-actions"><Badge variant="outline" color="secondary" size="sm">{{ activePage.entries.filter((entry) => entry.done).length }} / {{ activePage.entries.length }}</Badge><Button variant="glass" color="neutral" size="sm" :prefix-icon="Plus" @click="openEntryModal()">Añadir paso</Button></div></div>
                 <Progress label="Progreso de la lista" :value="activePage.entries.length ? Math.round(activePage.entries.filter((entry) => entry.done).length / activePage.entries.length * 100) : 0" :show-value="false" color="info" size="sm" />
                 <ul class="knote-today-list knote-page-task-list">
-                  <li v-for="entry in activePage.entries" :key="entry.id" :data-done="Boolean(entry.done)">
+                  <li v-for="entry in activePage.entries" :key="entry.id" v-bind="entryPresence(entry.id)" :data-done="Boolean(entry.done)">
                     <Icon v-if="entry.icon" :icon="entryIcon(entry)" size="sm" class="knote-task-list-icon" :style="entryIconStyle(entry)" aria-hidden="true" />
                     <Checkbox :id="'entry-' + entry.id" :model-value="Boolean(entry.done)" :label="entry.title" size="sm" variant="surface" @update:model-value="(done) => entryDoneChanged(activePage!, entry, done)" />
                     <Badge v-if="entry.tag" variant="outline" color="secondary" size="sm">{{ entry.tag }}</Badge>
@@ -1490,7 +1619,7 @@ onBeforeUnmount(() => {
                 <section class="knote-calendar-agenda">
                   <div class="knote-agenda-heading"><h2>{{ selectedDateLabel }}</h2><div class="knote-section-actions"><Button v-if="!selectedDateIsToday" variant="glass" color="neutral" size="sm" @click="selectedDate = new Date()">Hoy</Button><Button variant="glass" color="neutral" size="sm" :prefix-icon="Plus" @click="openEntryModal()">Añadir evento</Button></div></div>
                   <ul class="knote-agenda-list">
-                    <li v-for="entry in entriesForSelectedDate(activePage)" :key="entry.id" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ entryTagsLabel(entry) }}</span></small></div></li>
+                    <li v-for="entry in entriesForSelectedDate(activePage)" :key="entry.id" v-bind="entryPresence(entry.id)" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ entryTagsLabel(entry) }}</span></small></div></li>
                     <li v-if="!entriesForSelectedDate(activePage).length" class="knote-empty-row">No hay eventos este día.</li>
                   </ul>
                   <template v-if="upcomingEntries(activePage).length">
@@ -1640,8 +1769,8 @@ onBeforeUnmount(() => {
             </Collapsible>
 
             <section class="knote-inspector-section knote-entry-detail-content">
-              <div class="knote-inspector-section-heading"><h2>Documento</h2><span class="knote-document-save-status" :data-state="saveState">{{ cloudSaveLabel }}</span></div>
-              <BlockEditor :key="'detail-' + detailEntry.id" :model-value="detailEntry.content || ''" :page-id="'detail-' + detailEntry.id" placeholder="Escribe o usa / para insertar un bloque…" class="knote-task-detail-editor" @update:model-value="updateDetailContent" />
+              <div class="knote-inspector-section-heading"><h2>Documento</h2><span class="knote-document-save-status" :data-state="pageSaveState">{{ cloudSaveLabel }}</span></div>
+              <BlockEditor :key="'detail-' + detailEntry.id" :model-value="detailEntry.content || ''" :page-id="'detail-' + detailEntry.id" :live-entry="detailEntry.id" placeholder="Escribe o usa / para insertar un bloque…" class="knote-task-detail-editor" @update:model-value="updateDetailContent" />
             </section>
           </div>
         </Card>
@@ -1654,7 +1783,7 @@ onBeforeUnmount(() => {
         v-model:title="createTitle"
         v-model:page-type="createType"
         v-model:parent-id="createParentId"
-        :pages="pages"
+        :pages="ownPages(pages)"
         :page-type-label="pageTypeLabel"
         @submit="submitNewPage"
         @import-pdf="(pdf) => submitNewPage(undefined, pdf)"
@@ -1701,6 +1830,10 @@ onBeforeUnmount(() => {
         :items="sidebarPageMenuItems"
         @select="onSidebarPageMenu"
       />
+      <Transition name="knote-invitation" mode="out-in">
+        <InvitationCard v-if="openInvitation" :key="openInvitation.id" :invitation="openInvitation" :icon="pageTypeIcon(openInvitation.type)" :type-label="pageTypeLabel(openInvitation.type)"
+          :waiting="live.invitations.value.length" :answer="answerInvitation" @later="postponeInvitation(openInvitation.id)" />
+      </Transition>
       <ToastViewport v-model="toasts" position="bottom-end" :limit="3" label="Avisos de KNote" @dismiss="removeToast" @action="runToastAction" />
     </div>
     </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isSharedPageId } from '@/domain/live/shared-pages';
 import { computed, ref } from 'vue';
 import type { LucideIcon } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
@@ -109,6 +110,7 @@ function todayTaskChanged(id: string, done: boolean): void { emit('today-task-ch
                 </Link>
                 <div class="knote-home-location">
                   {{ pageTypeLabel(page.type) }}
+                  <template v-if="isSharedPageId(page.id)"><span aria-hidden="true">·</span> Compartida contigo</template>
                   <template v-if="page.parentId && folders.has(page.parentId)">
                     <span aria-hidden="true">·</span>
                     <Link :href="'#' + encodeURIComponent(page.parentId)" variant="text" size="sm" @click.exact.prevent="setActive(page.parentId)">
@@ -118,7 +120,7 @@ function todayTaskChanged(id: string, done: boolean): void { emit('today-task-ch
                 </div>
               </div>
               <span class="knote-recent-time">{{ formatRelative(page.updatedAt) }}</span>
-              <Button variant="soft" color="neutral" size="sm" :prefix-icon="Star" class="knote-home-star"
+              <Button v-if="!isSharedPageId(page.id)" variant="soft" color="neutral" size="sm" :prefix-icon="Star" class="knote-home-star"
                 :aria-pressed="page.favorite" :aria-label="'Favorito, ' + (page.title || 'Sin título')"
                 :title="page.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" @click="emit('toggle-favorite', page)" />
             </li>

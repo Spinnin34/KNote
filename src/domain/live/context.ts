@@ -1,0 +1,25 @@
+import { inject, type ComputedRef, type InjectionKey } from 'vue';
+import type { LiveVisitor } from '@/composables/useLiveCollaboration';
+import type { LiveCursor } from './protocol';
+
+/** What the editors of a page need to show other people and to be seen by them. */
+export interface LiveContext {
+  visitors: ComputedRef<LiveVisitor[]>;
+  setCursor: (cursor: LiveCursor | null) => void;
+}
+export const liveContextKey: InjectionKey<LiveContext> = Symbol('knote-live');
+
+/** Attributes that mark a row or a card as being used by someone else. */
+export function liveEntryAttributes(visitors: readonly LiveVisitor[], entryId: string): Record<string, unknown> {
+  const here = visitors.filter(({ cursor }) => cursor?.entry === entryId);
+  if (!here.length) return {};
+  const names = [...new Set(here.map(({ person }) => person.username || person.name))];
+  return { 'data-live-client': here[0].client, 'data-live-name': names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0], style: { '--knote-person': here[0].color, '--knote-live-name': JSON.stringify(names[0]) } };
+}
+export function useLiveEntries() {
+  const live = inject(liveContextKey, null);
+  return {
+    entryAttributes: (entryId: string) => liveEntryAttributes(live?.visitors.value ?? [], entryId),
+    useEntry: (entryId: string | null) => live?.setCursor(entryId ? { entry: entryId } : null),
+  };
+}

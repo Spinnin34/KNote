@@ -5,6 +5,8 @@ import Table from '@/components/ui/Table.vue';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
+import { sequenceEdits } from '@/domain/live/text-merge';
+import { patchCell } from '@/components/block-editor/live-patch';
 import { normalizeTableData, readTableCell, tableCellHtml, TABLE_LIMITS, type EditorTableData } from '@/components/block-editor/content';
 
 const props = defineProps<{ id: string; model: EditorTableData }>();
@@ -14,6 +16,7 @@ let nextId = 0;
 function makeCell(value = '', html = '') {
   return { id: nextId++, initial: tableCellHtml(value, html), value, html };
 }
+const model = ref(props.model);
 const headers = ref(props.model.headers.map((text, column) => makeCell(text, props.model.headerHtml?.[column])));
 const rows = ref(props.model.rows.map((row, index) => ({
   id: nextId++, cells: row.map((text, column) => makeCell(text, props.model.rowHtml?.[index]?.[column])),
@@ -35,17 +38,53 @@ const menuItems = computed<readonly MenuItem[]>(() => [
 
 function save(group?: string): void {
   emit('change', normalizeTableData({
-    caption: props.model.caption,
+    caption: model.value.caption,
     headers: headers.value.map((cell) => cell.value),
     rows: rows.value.map((row) => row.cells.map((cell) => cell.value)),
     headerless: headerless.value,
     columnWidths: widths.value,
-    widthPercent: props.model.widthPercent,
-    offsetPercent: props.model.offsetPercent,
+    widthPercent: model.value.widthPercent,
+    offsetPercent: model.value.offsetPercent,
     headerHtml: headers.value.map((cell) => cell.html),
     rowHtml: rows.value.map((row) => row.cells.map((cell) => cell.html)),
   }), group);
 }
+
+type Cell = ReturnType<typeof makeCell>;
+/** Shows an edit made elsewhere. Cells keep their element, and with it the caret of whoever is writing. */
+function update(next: EditorTableData): void {
+  const cellsOf = (texts: readonly string[], html?: readonly string[]) => texts.map((text, column) => makeCell(text, html?.[column]));
+  const nextRows = next.rows.map((row, index) => cellsOf(row, next.rowHtml?.[index]));
+  const signature = (cells: readonly Cell[]) => JSON.stringify(cells.map((cell) => [cell.value, cell.html]));
+  const changed: [Cell, Cell][] = [];
+  const keep = (current: Cell[], incoming: Cell[]) => {
+    if (current.length !== incoming.length) return incoming;
+    current.forEach((cell, column) => { if (cell.value !== incoming[column].value || cell.html !== incoming[column].html) changed.push([cell, incoming[column]]); });
+    return current;
+  };
+  const nextHeaders = keep(headers.value, cellsOf(next.headers, next.headerHtml));
+  const merged = [...rows.value];
+  for (const edit of sequenceEdits(rows.value.map((row) => signature(row.cells)), nextRows.map(signature)).reverse()) {
+    const shared = Math.min(edit.end - edit.start, edit.to - edit.from);
+    for (let index = 0; index < shared; index += 1) {
+      const row = merged[edit.start + index];
+      merged[edit.start + index] = { id: row.id, cells: keep(row.cells, nextRows[edit.from + index]) };
+    }
+    merged.splice(edit.start + shared, edit.end - edit.start - shared, ...nextRows.slice(edit.from + shared, edit.to).map((cells) => ({ id: nextId++, cells })));
+  }
+  for (const [cell, incoming] of changed) {
+    const element = tableRoot.value?.querySelector<HTMLElement>(`[data-cell="${cell.id}"]`);
+    if (element) patchCell(element, tableCellHtml(incoming.value, incoming.html));
+    cell.value = incoming.value;
+    cell.html = incoming.html;
+  }
+  headers.value = nextHeaders;
+  rows.value = merged;
+  headerless.value = Boolean(next.headerless);
+  widths.value = next.columnWidths && [...next.columnWidths];
+  model.value = next;
+}
+defineExpose({ update });
 
 function cellWidth(column: number): string | undefined {
   return widths.value && `${widths.value[column] / widthTotal.value * 100}%`;
@@ -176,7 +215,7 @@ function handleCellKey(event: KeyboardEvent, row: number, column: number): void 
           <tr>
             <th
               v-for="(cell, column) in headers" :key="cell.id" scope="col"
-              contenteditable="true" tabindex="0" spellcheck="false" data-table-row="-1" :data-table-column="column"
+              contenteditable="true" tabindex="0" spellcheck="false" :data-cell="cell.id" data-table-row="-1" :data-table-column="column"
               :aria-label="`Encabezado ${column + 1}`" :style="{ width: cellWidth(column) }" v-html="cell.initial"
               @focus="selectCell(-1, column)" @input="updateCell($event, -1, column)" @keydown="handleCellKey($event, -1, column)"
               @compositionend="updateCell($event, -1, column)" @paste="pasteCell" @drop.prevent
@@ -187,7 +226,7 @@ function handleCellKey(event: KeyboardEvent, row: number, column: number): void 
       <tr v-for="(row, rowIndex) in rows" :key="row.id">
         <td
           v-for="(cell, column) in row.cells" :key="cell.id"
-          contenteditable="true" tabindex="0" :data-table-row="rowIndex" :data-table-column="column"
+          contenteditable="true" tabindex="0" :data-cell="cell.id" :data-table-row="rowIndex" :data-table-column="column"
           :aria-label="`Fila ${rowIndex + 1}, columna ${column + 1}`" :style="{ width: cellWidth(column) }" v-html="cell.initial"
           @focus="selectCell(rowIndex, column)" @input="updateCell($event, rowIndex, column)" @keydown="handleCellKey($event, rowIndex, column)"
           @compositionend="updateCell($event, rowIndex, column)" @paste="pasteCell" @drop.prevent

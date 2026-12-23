@@ -1,3 +1,5 @@
+import { mergeText } from '@/domain/live/text-merge';
+
 interface CaretPoint { path: number[]; offset: number }
 export interface DocumentSelection { anchor: CaretPoint; focus: CaretPoint }
 interface DocumentVersion { value: string; selection: DocumentSelection | null }
@@ -52,10 +54,16 @@ const historyLimit = 60;
 const historyCharacterBudget = 8 * 1024 * 1024;
 const typingInterval = 700;
 
+interface DocumentEdit { before: DocumentVersion; after: DocumentVersion }
+
+/**
+ * Each step remembers one of this person's edits, not the whole page: undoing it later
+ * leaves in place whatever other people have written in the meantime.
+ */
 export function createDocumentHistory(initial: string) {
   let current: DocumentVersion = { value: initial, selection: null };
-  const undo: DocumentVersion[] = [];
-  const redo: DocumentVersion[] = [];
+  const undo: DocumentEdit[] = [];
+  const redo: DocumentEdit[] = [];
   let undoCharacters = 0;
   let lastEdit: { group: string; time: number } | null = null;
 
@@ -68,29 +76,35 @@ export function createDocumentHistory(initial: string) {
   function record(value: string, selection: DocumentSelection | null, group = ''): void {
     if (value === current.value) return;
     const time = Date.now();
+    const after = { value, selection };
     if (!group || lastEdit?.group !== group || time - lastEdit.time > typingInterval) {
-      undo.push(current);
+      undo.push({ before: current, after });
       undoCharacters += current.value.length;
       while (undo.length > 1 && (undo.length > historyLimit || undoCharacters > historyCharacterBudget)) {
-        undoCharacters -= undo.shift()!.value.length;
+        undoCharacters -= undo.shift()!.before.value.length;
       }
-    }
-    current = { value, selection };
+    } else undo[undo.length - 1].after = after;
+    current = after;
     lastEdit = group ? { group, time } : null;
     redo.length = 0;
   }
 
-  function step(direction: 'undo' | 'redo'): DocumentVersion | undefined {
-    const from = direction === 'undo' ? undo : redo;
-    const to = direction === 'undo' ? redo : undo;
-    const version = from.pop();
-    if (!version) return;
-    undoCharacters += direction === 'undo' ? -version.value.length : current.value.length;
-    to.push(current);
-    current = version;
+  /** Someone else changed the page. It is not a step of this history. */
+  function follow(value: string, selection: DocumentSelection | null): void {
+    current = { value, selection };
     lastEdit = null;
-    return version;
   }
 
-  return { remember, record, step, canUndo: () => undo.length > 0, canRedo: () => redo.length > 0 };
+  function step(direction: 'undo' | 'redo'): DocumentVersion | undefined {
+    const edit = (direction === 'undo' ? undo : redo).pop();
+    if (!edit) return;
+    undoCharacters += direction === 'undo' ? -edit.before.value.length : edit.before.value.length;
+    (direction === 'undo' ? redo : undo).push(edit);
+    const [from, to] = direction === 'undo' ? [edit.after, edit.before] : [edit.before, edit.after];
+    current = current.value === from.value ? { ...to } : { value: mergeText(from.value, to.value, current.value), selection: to.selection };
+    lastEdit = null;
+    return current;
+  }
+
+  return { remember, record, follow, step, canUndo: () => undo.length > 0, canRedo: () => redo.length > 0 };
 }

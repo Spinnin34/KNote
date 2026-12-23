@@ -59,7 +59,7 @@ it.each([
   try {
     caretIn(editor.get(selector).element.firstChild as Node, offset);
     await editor.trigger('keydown', { key });
-    expect(wrapper.emitted<[string]>('update:modelValue')?.at(-1)?.[0]).toBe('knote-rich-v1:' + expected);
+    expect((wrapper.emitted('update:modelValue')?.at(-1) as [string] | undefined)?.[0]).toBe('knote-rich-v1:' + expected);
   } finally {
     wrapper.unmount();
   }
@@ -81,4 +81,39 @@ it('edits a toggle title without folding it, and folds it from its arrow', async
   } finally {
     wrapper.unmount();
   }
+});
+
+it('shows edits made elsewhere without moving the caret or losing what is being written', async () => {
+  const { wrapper, editor } = mountEditor('<p>uno dos</p><p>tres</p>');
+  try {
+    const text = editor.get('p').element.firstChild as Text;
+    caretIn(text, 7);
+    await wrapper.setProps({ modelValue: 'knote-rich-v1:<h2>Nuevo</h2><p>¡uno dos</p><p>tres!</p>' });
+    expect(editor.get('p').element.firstChild === text).toBe(true);
+    expect(window.getSelection()?.focusNode).toBe(text);
+    expect(editor.element.textContent).toContain('Nuevo¡uno dostres!');
+
+    text.data += ' yo';
+    await editor.trigger('input');
+    expect((wrapper.emitted('update:modelValue')?.at(-1) as [string] | undefined)?.[0]).toBe('knote-rich-v1:<h2>Nuevo</h2><p>¡uno dos yo</p><p>tres!</p>');
+    await wrapper.setProps({ modelValue: 'knote-rich-v1:<h2>Nuevo</h2><p>¡uno dos yo</p><p>tres! más</p>' });
+    await editor.trigger('keydown', { key: 'z', ctrlKey: true });
+    expect((wrapper.emitted('update:modelValue')?.at(-1) as [string] | undefined)?.[0]).toBe('knote-rich-v1:<h2>Nuevo</h2><p>¡uno dos</p><p>tres! más</p>');
+  } finally { wrapper.unmount(); }
+});
+
+it('updates the cells of a table in place, also when rows are added elsewhere', async () => {
+  const table = (rows: string[][]) => 'knote-rich-v1:<div class="knote-table-block" data-knote-table="'
+    + JSON.stringify({ headers: ['A', 'B'], rows }).replaceAll('"', '&quot;') + '"></div>';
+  const wrapper = mount(BlockEditor, { attachTo: document.body, props: { pageId: 'tabla', modelValue: table([['uno', 'dos'], ['tres', 'cuatro']]) } });
+  try {
+    await vi.waitFor(() => expect(wrapper.element.querySelector('[data-table-row="1"][data-table-column="0"]')).toBeTruthy());
+    const cell = (row: number, column: number) => wrapper.element.querySelector(`[data-table-row="${row}"][data-table-column="${column}"]`) as HTMLElement;
+    const kept = cell(1, 0);
+    await wrapper.setProps({ modelValue: table([['uno', 'DOS'], ['nueva', 'fila'], ['tres', 'cuatro']]) });
+    await wrapper.vm.$nextTick();
+    expect(cell(0, 1).textContent).toBe('DOS');
+    expect(cell(1, 0).textContent).toBe('nueva');
+    expect(cell(2, 0)).toBe(kept);
+  } finally { wrapper.unmount(); }
 });

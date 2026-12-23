@@ -1,4 +1,5 @@
 import type { WorkspacePage } from '@/domain/workspace/types';
+import { resolveBoardFiles } from '@/lib/whiteboard-files';
 
 export interface WhiteboardScene {
   elements: readonly Record<string, unknown>[];
@@ -35,7 +36,7 @@ export async function downloadWhiteboardPng(page: WorkspacePage): Promise<void> 
   type ExportOptions = Parameters<typeof exportToBlob>[0];
   const blob = await exportToBlob({
     elements: scene.elements as unknown as ExportOptions['elements'],
-    files: (scene.files ?? null) as ExportOptions['files'],
+    files: Object.fromEntries((await resolveBoardFiles(scene.files)).map((file) => [file.id, file])) as unknown as ExportOptions['files'],
     appState: {
       exportBackground: true,
       exportWithDarkMode: false,

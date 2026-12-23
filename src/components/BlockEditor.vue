@@ -24,9 +24,12 @@ import {
 } from '@/components/block-editor/editing';
 import { clipboardBlocks, insertBlocks, plainTextBlocks } from '@/components/block-editor/paste';
 import { captureDocumentSelection, createDocumentHistory, restoreDocumentSelection } from '@/components/block-editor/history';
+import { patchDocument } from '@/components/block-editor/live-patch';
+import LiveCarets from '@/components/live/LiveCarets.vue';
+import { mergeText } from '@/domain/live/text-merge';
 import { getBlockImage, retainBlockImage, saveBlockImage } from '@/lib/block-images';
 
-const props = defineProps<{ modelValue: string; pageId: string; placeholder?: string }>();
+const props = defineProps<{ modelValue: string; pageId: string; placeholder?: string; liveEntry?: string }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 
 const editor = ref<HTMLElement | null>(null);
@@ -129,10 +132,14 @@ const imageResizeLabels: Record<(typeof imageResizeDirections)[number], string> 
   sw: 'Cambiar tamaño desde abajo a la izquierda', w: 'Cambiar tamaño desde la izquierda',
 };
 const tableApps = new Map<HTMLElement, ReturnType<typeof createApp>>();
+const tableEditors = new WeakMap<HTMLElement, { update: (data: EditorTableData) => void }>();
 let nextTableId = 0;
 let savedRange: Range | null = null;
 let savedSelectedBlocks: HTMLElement[] = [];
 let lastModelValue = props.modelValue;
+// What the page on screen reads as, without edits still to be reported (a half-written command, a composition).
+let drawnValue = props.modelValue;
+let waitingValue: string | null = null;
 let history = createDocumentHistory(props.modelValue);
 let composing = false;
 let renderingVersion = false;
@@ -216,7 +223,7 @@ function mountTableBlocks(root: HTMLElement): void {
         emitDocument(false, group ? `${id}-${group}` : '');
       },
     });
-    app.mount(block);
+    tableEditors.set(block, app.mount(block) as unknown as { update: (data: EditorTableData) => void });
     tableApps.set(block, app);
   });
 }
@@ -576,6 +583,14 @@ function updateSelectionToolbar(): void {
   if (!placeFormatPanel(range)) { selectionOpen.value = false; return; }
   selectionOpen.value = true;
 }
+function contentNodes(root: HTMLElement) {
+  return Array.from(root.childNodes).filter((node) =>
+    node instanceof HTMLElement || (node.nodeType === Node.TEXT_NODE && hasVisibleEditorText(node.textContent)));
+}
+function readDocument(root: HTMLElement): string {
+  const nodes = contentNodes(root);
+  return RICH_PREFIX + (nodes.length > 1 || hasMeaningfulContent(root) ? sanitizeNodes(nodes) : '');
+}
 function emitDocument(normalize = true, group = ''): void {
   const root = rootElement();
   if (!root || composing || renderingVersion) return;
@@ -585,12 +600,9 @@ function emitDocument(normalize = true, group = ''): void {
     || (activeImage.value && !root.contains(activeImage.value))) clearActiveComponentSettings();
   refreshDocumentOutline(root, props.pageId);
   mountTableBlocks(root);
-  const contentNodes = Array.from(root.childNodes).filter((node) =>
-    node instanceof HTMLElement || (node.nodeType === Node.TEXT_NODE && hasVisibleEditorText(node.textContent)),
-  );
-  const html = contentNodes.length > 1 || hasMeaningfulContent(root) ? sanitizeNodes(contentNodes) : '';
   updateEditorPlaceholder(root);
-  const value = RICH_PREFIX + html;
+  const value = readDocument(root);
+  drawnValue = value;
   if (value === lastModelValue) return;
   history.record(value, captureDocumentSelection(root), group);
   lastModelValue = value;
@@ -2279,6 +2291,11 @@ function handleEditorInput(event?: InputEvent): void {
 }
 function finishComposition(): void {
   composing = false;
+  if (waitingValue !== null) {
+    const value = waitingValue;
+    waitingValue = null;
+    followDocument(value);
+  }
   handleEditorInput();
 }
 function startComposition(): void {
@@ -3070,10 +3087,47 @@ function renderDocument(root: HTMLElement, value: string): void {
     void hydrateImageAssets(root);
   } finally {
     renderingVersion = false;
+    drawnValue = readDocument(root);
   }
+}
+/** Shows an edit made elsewhere without moving the caret or losing what is being written here. */
+function followDocument(value: string): void {
+  const root = editor.value;
+  if (!root) { lastModelValue = value; return; }
+  if (composing) { waitingValue = value; return; }
+  const current = readDocument(root);
+  const next = current === drawnValue ? value : mergeText(drawnValue, current, value);
+  const updateTable = (block: HTMLElement, source: HTMLElement) => {
+    const data = tableDataFromBlock(source);
+    block.dataset.knoteTable = JSON.stringify(data);
+    tableEditors.get(block)?.update(data);
+  };
+  const [before, after] = [initialHtml(current), initialHtml(next)];
+  renderingVersion = true;
+  let patched: boolean;
+  try { patched = patchDocument(root, contentNodes(root), before, after, updateTable); }
+  finally { renderingVersion = false; }
+  if (patched) {
+    if (hoveredBlock.value && !root.contains(hoveredBlock.value)) hoveredBlock.value = null;
+    if (savedRange && !root.contains(savedRange.commonAncestorContainer)) savedRange = null;
+    savedSelectedBlocks = savedSelectedBlocks.filter((block) => root.contains(block));
+    if ([activeCodeBlock.value, activeCallout.value, activeImage.value].some((block) => block && !root.contains(block))) clearActiveComponentSettings();
+    refreshDocumentOutline(root, props.pageId);
+    mountTableBlocks(root);
+    updateEditorPlaceholder(root);
+    void hydrateImageAssets(root);
+  } else {
+    const selection = captureDocumentSelection(root);
+    renderDocument(root, next);
+    if (selection) restoreDocumentSelection(root, selection);
+  }
+  drawnValue = current === drawnValue || !patched ? readDocument(root) : value;
+  lastModelValue = value;
+  history.follow(value, captureDocumentSelection(root));
 }
 watch(() => [props.pageId, props.modelValue] as const, ([id, value], [previousId]) => {
   if (id === previousId && value === lastModelValue) return;
+  if (id === previousId && lastModelValue.startsWith(RICH_PREFIX) && value.startsWith(RICH_PREFIX)) { followDocument(value); return; }
   lastModelValue = value;
   history = createDocumentHistory(value);
   if (editor.value) renderDocument(editor.value, value);
@@ -3165,6 +3219,7 @@ onBeforeUnmount(() => {
       @click="handleEditorClick"
       @toggle.capture="handleDisclosureToggle"
     />
+    <LiveCarets :root="editor" :entry="liveEntry" />
 
     <div
       v-if="hoveredBlock && blockActionsPosition && !selectionOpen && !touchInterface && (!typingHidesBlockActions || blockContextMenuOpen || insertMenu?.source === 'button')"

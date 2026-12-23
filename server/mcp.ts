@@ -4,6 +4,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import { z } from 'zod';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, readJson, requireSameOrigin } from './cloud-http.js';
 import { getDatabase } from './mongodb.js';
+import { sharingChanged } from './live.js';
 
 type Grant = { _id: string; owner: string; client: string; write: boolean; hash: string; expires: number };
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -77,6 +78,7 @@ export async function serveNotes(request: Request, { owner, write }: Pick<Grant,
     const now = Date.now();
     const page = { id, title, content, createdAt: now, updatedAt: now, type: 'doc', entries: [], favorite: false, parentId: null };
     await databaseOperation(async () => (await getDatabase()).collection('pages').insertOne({ owner, pageId: id, page, revision: 1, updatedAt: now }));
+    void sharingChanged(owner);
     return result({ id, title });
   });
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });

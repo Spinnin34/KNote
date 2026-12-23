@@ -1,0 +1,154 @@
+/* ── People: the ring of an avatar is the colour of that person's caret, pointer and rows ── */
+.knote-person { position: relative; display: inline-flex; flex: none; border-radius: 999px; }
+.knote-person > [data-balsa="avatar"] { border: 0; font-weight: 650; letter-spacing: -.01em; }
+.knote-person > [data-balsa="avatar"][data-load-state="idle"],
+.knote-person > [data-balsa="avatar"][data-load-state="error"] {
+  background: color-mix(in oklab, var(--knote-person) 26%, var(--balsa-role-surface));
+  color: color-mix(in oklab, var(--knote-person) 55%, var(--balsa-role-foreground));
+}
+.knote-person[data-here] { box-shadow: 0 0 0 2px var(--balsa-role-background), 0 0 0 4px var(--knote-person); }
+.knote-person-dot {
+  position: absolute;
+  right: -.12rem;
+  bottom: -.12rem;
+  width: .6rem;
+  height: .6rem;
+  border: 2px solid var(--balsa-role-background);
+  border-radius: 999px;
+  background: #2fb36b;
+}
+.knote-presence { display: flex; align-items: center; margin-inline-end: .35rem; padding-inline: .3rem; }
+.knote-presence > * + * { margin-inline-start: -.2rem; }
+.knote-presence [data-balsa="tooltip"] > span { cursor: pointer; border-radius: 999px; }
+.knote-presence .knote-person > [data-balsa="avatar"] { width: 1.6rem; height: 1.6rem; font-size: .62rem; }
+.knote-presence .knote-person[data-here] { box-shadow: 0 0 0 1.5px var(--balsa-role-background), 0 0 0 3px var(--knote-person); }
+.knote-presence .knote-person-dot { display: none; }
+.knote-presence-person { display: inline-flex; padding: 3px; transition: transform var(--knote-dur-fast, 140ms) ease, opacity 200ms ease; }
+.knote-presence-person:hover { transform: translateY(-1px) scale(1.06); }
+.knote-presence-person[data-away] { opacity: .5; filter: saturate(.4); }
+.knote-presence-more { padding-inline: .5rem .2rem; color: var(--balsa-role-secondary); font-size: .72rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.knote-presence-tip { display: grid; gap: .1rem; font-size: .78rem; }
+.knote-presence-tip > span { color: var(--balsa-role-secondary); font-size: .72rem; }
+.knote-person-enter-active, .knote-person-leave-active, .knote-person-move { transition: transform 260ms cubic-bezier(.34, 1.36, .5, 1), opacity 180ms ease; }
+.knote-person-enter-from, .knote-person-leave-to { opacity: 0; transform: scale(.5); }
+.knote-person-leave-active { position: absolute; }
+
+/* ── Share dialog ── */
+.knote-access { display: grid; gap: .85rem; margin-top: 1.1rem; }
+.knote-access header h3 { margin: 0; font-size: .95rem; font-weight: 650; }
+.knote-access header p { margin: .2rem 0 0; color: var(--balsa-role-secondary); font-size: .84rem; line-height: 1.5; }
+.knote-access-invite { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: .5rem; }
+.knote-access-invite label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.knote-access .knote-cloud-inline-error { margin: 0; }
+.knote-access-list { position: relative; display: grid; gap: .15rem; max-height: 17rem; margin: 0; padding: .2rem 0; overflow: auto; list-style: none; }
+.knote-access-list > li { display: flex; align-items: center; gap: .75rem; min-height: 3.4rem; padding: .4rem .3rem; border-radius: .7rem; }
+.knote-access-list > li > div { display: grid; min-width: 0; flex: 1; line-height: 1.3; }
+.knote-access-list strong { overflow: hidden; font-size: .9rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.knote-access-list strong > span { color: var(--balsa-role-secondary); font-weight: 450; }
+.knote-access-list small { overflow: hidden; color: var(--balsa-role-secondary); font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
+.knote-access-list > li[data-pending] > :is(.knote-person, div) { opacity: .6; }
+.knote-access-list .knote-person { transform: scale(.88); }
+.knote-access-role { color: var(--balsa-role-secondary); font-size: .78rem; white-space: nowrap; }
+.knote-access-enter-active, .knote-access-leave-active { transition: opacity 180ms ease, transform 220ms ease; }
+.knote-access-enter-from, .knote-access-leave-to { opacity: 0; transform: translateY(-4px); }
+.knote-share-divider { margin: 1.2rem 0 0; border: 0; border-top: 1px solid var(--balsa-role-border); }
+
+/* ── Invitations ── */
+.knote-invitation {
+  position: fixed;
+  z-index: 45;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: .8rem;
+  align-items: start;
+  width: min(23rem, calc(100vw - 2rem));
+  padding: 1rem;
+  border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent);
+  border-radius: 1.1rem;
+  background: var(--balsa-role-surface-elevated, var(--balsa-role-surface));
+  box-shadow: 0 22px 60px -14px rgb(0 0 0 / .5), 0 2px 6px rgb(0 0 0 / .14);
+}
+.knote-invitation-copy { display: grid; gap: .35rem; min-width: 0; font-size: .88rem; }
+.knote-invitation-copy p { margin: 0; color: var(--balsa-role-secondary); line-height: 1.4; }
+.knote-invitation-copy p strong { color: var(--balsa-role-foreground); }
+.knote-invitation-page { display: flex; align-items: center; gap: .4rem; min-width: 0; font-weight: 600; }
+.knote-invitation-page > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knote-invitation-page small { flex: none; color: var(--balsa-role-secondary); font-size: .74rem; font-weight: 450; }
+.knote-invitation-later { width: 1.8rem !important; height: 1.8rem !important; min-height: 0 !important; padding: 0 !important; background: transparent !important; box-shadow: none !important; }
+.knote-invitation-actions { display: flex; grid-column: 1 / -1; align-items: center; justify-content: flex-end; gap: .5rem; }
+.knote-invitation-actions small { margin-inline-end: auto; color: var(--balsa-role-secondary); font-size: .76rem; }
+.knote-invitation-enter-active { transition: opacity 220ms ease, transform 380ms cubic-bezier(.34, 1.36, .5, 1); }
+.knote-invitation-leave-active { transition: opacity 140ms ease, transform 160ms ease-in; }
+.knote-invitation-enter-from, .knote-invitation-leave-to { opacity: 0; transform: translateY(16px) scale(.97); }
+
+/* ── Navigation ── */
+.knote-tree-people { display: inline-flex; flex: none; align-items: center; margin-inline-start: auto; color: color-mix(in oklab, var(--balsa-role-secondary) 80%, transparent); }
+.knote-tree-people svg { width: .8rem; height: .8rem; }
+.knote-tree-people .knote-person { box-shadow: 0 0 0 1.5px var(--knote-person); }
+.knote-tree-people .knote-person + .knote-person { margin-inline-start: -.2rem; }
+.knote-tree-people .knote-person > [data-balsa="avatar"] { width: 1rem; height: 1rem; font-size: .44rem; }
+.knote-tree-people .knote-person-dot { display: none; }
+
+/* ── Carets, selections and rows of other people ── */
+.knote-live-carets { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+.knote-live-selection { position: absolute; top: 0; left: 0; border-radius: 2px; background: color-mix(in oklab, var(--knote-person) 24%, transparent); }
+.knote-live-caret { position: absolute; top: 0; left: 0; width: 2px; border-radius: 2px; background: var(--knote-person); transition: transform 90ms linear; }
+.knote-live-caret > span, .knote-code-caret > span {
+  position: absolute;
+  bottom: 100%;
+  left: -1px;
+  padding: .12rem .4rem;
+  border-radius: .4rem .4rem .4rem 0;
+  background: var(--knote-person);
+  color: #fff;
+  font: 600 .68rem/1.35 var(--balsa-font-body, system-ui, sans-serif);
+  white-space: nowrap;
+  animation: knote-caret-name 2.6s ease forwards;
+}
+.knote-live-caret::before { content: ""; position: absolute; top: -3px; left: -2px; width: 6px; height: 6px; border-radius: 999px; background: var(--knote-person); }
+.knote-live-caret[data-below] > span { top: 100%; bottom: auto; border-radius: 0 .4rem .4rem; }
+@keyframes knote-caret-name { 0%, 78% { opacity: 1; } 100% { opacity: 0; } }
+.knote-code-caret { position: relative; display: inline-block; width: 0; height: 1.15em; margin-inline: -1px; border-inline-start: 2px solid var(--knote-person); vertical-align: text-bottom; pointer-events: none; }
+.knote-code-selection { background: color-mix(in oklab, var(--knote-person) 26%, transparent); }
+.cm-line:first-child .knote-code-caret > span { top: 100%; bottom: auto; border-radius: 0 .4rem .4rem; z-index: 3; }
+
+:is(.knote-board-card, .knote-page-task-list > li, .knote-agenda-list > li)[data-live-name] {
+  position: relative;
+  outline: 2px solid var(--knote-person);
+  outline-offset: -1px;
+}
+.knote-table-entry-row[data-live-name] > :is(th, td) { box-shadow: inset 0 1.5px var(--knote-person), inset 0 -1.5px var(--knote-person); }
+.knote-table-entry-row[data-live-name] > th { position: relative; box-shadow: inset 0 1.5px var(--knote-person), inset 0 -1.5px var(--knote-person), inset 3px 0 var(--knote-person); }
+.knote-table-entry-row[data-live-name] > th::after,
+:is(.knote-board-card, .knote-page-task-list > li, .knote-agenda-list > li)[data-live-name]::after {
+  content: attr(data-live-name);
+  position: absolute;
+  top: -.55rem;
+  right: .6rem;
+  z-index: 2;
+  padding: .05rem .4rem;
+  border-radius: .4rem;
+  background: var(--knote-person);
+  color: #fff;
+  font-size: .66rem;
+  font-weight: 600;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.knote-table-entry-row[data-live-name] > th::after { content: var(--knote-live-name); }
+
+@media (max-width: 640px) {
+  .knote-presence { margin-inline-end: 0; padding-inline: 0; }
+  .knote-presence > :nth-child(n + 3) { display: none; }
+  .knote-invitation { right: 1rem; bottom: 1rem; }
+  .knote-access-role { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .knote-live-caret, .knote-presence-person, .knote-person-enter-active, .knote-invitation-enter-active { transition: none; }
+}
+@media (max-width: 1280px) {
+  /* The code page already fills the bar with its own tools. */
+  .knote-topbar-actions:has(> .knote-code-actions-target):has(> .knote-presence) > .knote-topbar-copy-link { width: var(--knote-control-height) !important; padding: 0 !important; font-size: 0 !important; justify-content: center; }
+}

@@ -9,7 +9,8 @@ const dropTarget = ref<{ id: string; position: SidebarDropPosition } | null>(nul
 
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue';
-import { ChevronRight, MoreHorizontal, Plus } from '@lucide/vue';
+import { ChevronRight, MoreHorizontal, Plus, Users } from '@lucide/vue';
+import PersonAvatar from '@/components/live/PersonAvatar.vue';
 import Button from '@/components/ui/Button.vue';
 import Icon from '@/components/ui/Icon.vue';
 import type { SidebarCollapse, SidebarItem } from '@/components/ui/Sidebar.vue';
@@ -179,6 +180,10 @@ onBeforeUnmount(clearExpandTimer);
         >
           <span v-if="item.icon" class="knote-tree-icon-wrap" aria-hidden="true"><Icon :icon="item.icon" size="md" class="knote-tree-icon shrink-0" /></span>
           <span :class="props.labelClasses">{{ item.label }}</span>
+          <span v-if="(item.shared || item.people?.length) && !railCollapsed()" class="knote-tree-people" :title="item.people?.length ? item.people.map(({ person }) => person.name).join(', ') + ' está aquí' : 'Página compartida'">
+            <PersonAvatar v-for="{ person, color } in item.people?.slice(0, 3)" :key="person.id" :person="person" :color="color" />
+            <Icon v-if="!item.people?.length" :icon="Users" size="xs" />
+          </span>
           <span v-if="item.badge && !railCollapsed()" class="knote-tree-badge text-xs text-balsa-muted-foreground">{{ item.badge }}</span>
         </component>
         <Button

@@ -63,6 +63,9 @@ export async function getDatabase(): Promise<Db> {
       // Cookies last seven days; an older revocation has nothing left to block.
       db.collection('session_revocations').createIndex({ updatedAt: 1 }, { expireAfterSeconds: 8 * 24 * 60 * 60 }),
       db.collection('assets').createIndex({ owner: 1, assetId: 1 }, { unique: true }),
+      db.collection('people').createIndex({ usernameKey: 1 }),
+      db.collection('collaborators').createIndex({ owner: 1, pageId: 1, member: 1 }, { unique: true }),
+      db.collection('collaborators').createIndex({ member: 1 }),
     ]);
     const failure = results.find((result) => result.status === 'rejected');
     if (failure) throw failure.reason;

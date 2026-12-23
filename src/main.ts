@@ -5,6 +5,7 @@ import '@fontsource-variable/inter/wght-italic.css';
 import './style.css';
 import './styles/karmancos-app.css';
 import './styles/karmancos-app-cloud.css';
+import './styles/karmancos-app-live.css';
 import './styles/karmancos-app-harmony.css';
 import { karmancosTheme } from '@/themes/karmancos';
 import { createDesignThemeStore } from '@/theme/theme-store';

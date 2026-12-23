@@ -14,6 +14,7 @@ import {
   AlignLeft, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, ListTree,
   FileText, Filter, Flag, GripVertical, Hash, PanelRightOpen, SquareCheck, Plus, Search, SlidersHorizontal, Tag, X,
 } from '@lucide/vue';
+import { useLiveEntries } from '@/domain/live/context';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
@@ -372,6 +373,13 @@ function renameKey(event: KeyboardEvent, entry: PageEntry) {
   event.stopPropagation();
   finishRename(entry, event.key === 'Enter', true);
 }
+const { entryAttributes, useEntry } = useLiveEntries();
+/** Leaving a row, unless its page has been opened: that one is still in use. */
+function releaseEntry(): void {
+  window.setTimeout(() => {
+    if (workspaceElement.value && !document.activeElement?.closest('.knote-table-entry-row')) useEntry(entryInspectorOpen ? detailEntryId : null);
+  });
+}
 </script>
 
 <template>
@@ -382,7 +390,7 @@ function renameKey(event: KeyboardEvent, entry: PageEntry) {
                   <section v-for="status in visibleBoardStatuses" :key="status" class="knote-board-column" :data-status="status" @dragover.prevent @drop.prevent="dropBoardEntry(status, $event)">
                     <div class="knote-board-column-title"><span :class="'knote-status-mark knote-status-' + (status === 'Hecho' ? 'done' : status === 'En curso' ? 'active' : 'todo')"><Icon :icon="status === 'Hecho' ? CircleCheck : status === 'En curso' ? CircleDot : CircleDashed" size="xs" /></span><h2>{{ status }}</h2><Badge variant="outline" color="secondary" size="sm">{{ entriesForStatus(activePage, status).length }}</Badge><Button variant="glass" color="neutral" size="sm" shape="fab" :prefix-icon="Plus" :aria-label="'Añadir tarjeta en ' + status" :title="'Añadir tarjeta en ' + status" @click="openEntryModal(status)" /></div>
                     <div class="knote-board-cards">
-                      <Card v-for="entry in entriesForStatus(activePage, status)" :key="entry.id" :data-entry-id="entry.id" variant="glass" padding="sm" class="knote-board-card" :class="{ 'knote-board-card--dragging': draggedEntryId === entry.id, 'knote-board-card--drop-target': dropTargetEntryId === entry.id }" role="button" tabindex="0" draggable="true" :aria-label="'Abrir ' + entry.title + '. Mantén y arrastra para cambiar su posición o estado.'" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)" @dragstart.stop="handleBoardDragStart(entry, $event)" @dragover="handleBoardDragOver(entry.id, $event)" @drop.stop.prevent="dropBoardEntry(status, $event, entry)" @dragend="handleBoardDragEnd">
+                      <Card v-for="entry in entriesForStatus(activePage, status)" :key="entry.id" v-bind="entryAttributes(entry.id)" :data-entry-id="entry.id" variant="glass" padding="sm" class="knote-board-card" :class="{ 'knote-board-card--dragging': draggedEntryId === entry.id, 'knote-board-card--drop-target': dropTargetEntryId === entry.id }" role="button" tabindex="0" draggable="true" :aria-label="'Abrir ' + entry.title + '. Mantén y arrastra para cambiar su posición o estado.'" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)" @dragstart.stop="handleBoardDragStart(entry, $event); useEntry(entry.id)" @dragover="handleBoardDragOver(entry.id, $event)" @drop.stop.prevent="dropBoardEntry(status, $event, entry)" @dragend="handleBoardDragEnd(); releaseEntry()">
                         <h3 class="knote-board-card-heading"><Icon :icon="entryIcon(entry)" size="sm" :style="entryIconStyle(entry)" aria-hidden="true" /><span>{{ entry.title }}</span></h3>
                         <div v-if="entrySubtasks(entry).length" class="knote-board-subtasks" :aria-label="entrySubtasks(entry).length + ' subtareas'">
                           <span v-for="subtask in entrySubtasks(entry).slice(0, 3)" :key="subtask.id" :class="{ 'knote-subtask-is-done': subtask.done }"><i class="knote-board-task-completion" aria-hidden="true" /><span>{{ subtask.title }}</span></span>
@@ -436,8 +444,8 @@ function renameKey(event: KeyboardEvent, entry: PageEntry) {
         <tbody>
           <tr v-if="!databaseEntries.length"><td :colspan="columnCount" class="knote-empty-cell">{{ activePage.entries.length ? 'Ninguna tarea coincide con los filtros.' : 'La tabla todavía no tiene tareas.' }}</td></tr>
           <template v-for="row in sheetRows" :key="row.kind + '-' + row.entry.id">
-            <tr v-if="row.kind === 'task'" class="knote-table-entry-row" :class="{ 'knote-sheet-child-row': row.depth > 0, 'knote-table-entry-row--selected': entryInspectorOpen && detailPageId === activePage.id && detailEntryId === row.entry.id }"
-              :data-drop="rowTarget === row.entry.id || undefined" @dragover.prevent="rowTarget = rowDrag ? row.entry.id : ''" @drop.prevent="dropRow(row.entry.id)">
+            <tr v-if="row.kind === 'task'" v-bind="entryAttributes(row.entry.id)" class="knote-table-entry-row" :class="{ 'knote-sheet-child-row': row.depth > 0, 'knote-table-entry-row--selected': entryInspectorOpen && detailPageId === activePage.id && detailEntryId === row.entry.id }"
+              :data-drop="rowTarget === row.entry.id || undefined" @focusin="useEntry(row.entry.id)" @focusout="releaseEntry" @dragover.prevent="rowTarget = rowDrag ? row.entry.id : ''" @drop.prevent="dropRow(row.entry.id)">
               <template v-for="column in columns" :key="column.id">
                 <th v-if="column.id === 'title'" scope="row" data-column="title">
                   <div class="knote-row-title" :style="{ '--knote-task-depth': Math.min(row.depth, 4) }">
