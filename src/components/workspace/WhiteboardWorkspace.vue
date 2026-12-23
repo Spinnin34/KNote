@@ -7,6 +7,7 @@ import type { BinaryFileData, Collaborator, ExcalidrawImperativeAPI, ExcalidrawP
 import type { ExcalidrawElement, ExcalidrawFrameElement } from '@excalidraw/excalidraw/element/types';
 import '@excalidraw/excalidraw/index.css';
 import BoardPeople, { type BoardBounds } from '@/components/live/BoardPeople.vue';
+import { byIndex, draftUpdate, isNewer, readDraft, sameVersion, type BoardDraft } from '@/domain/live/board-drafts';
 import { liveContextKey } from '@/domain/live/context';
 import { mergeElements } from '@/domain/live/page-patch';
 import type { WorkspacePage } from '@/domain/workspace/types';
@@ -238,8 +239,9 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
   drawing.value += 1;
   const first = !version;
   version = next;
-  const visible = getNonDeletedElements(elements);
-  hasContent.value = visible.length > 0;
+  const shown = getNonDeletedElements(elements);
+  hasContent.value = shown.length > 0;
+  const visible = withoutDrafts(shown);
   if (first && !elements.length) return;
   if (first && initialData.elements?.length) {
     elements.forEach(element => agreed.set(element.id, { ...element }));
@@ -250,7 +252,7 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
   // Showing someone else's edit, or an image that has just loaded, is not an edit made here.
   if (state.viewBackgroundColor === background && visible.length === agreed.size && visible.every(element => {
     const known = agreed.get(element.id);
-    return known && known.version === element.version && known.versionNonce === element.versionNonce;
+    return known && sameVersion(known, element);
   })) return;
   const used = new Set<string>(visible.flatMap(element => element.type === 'image' && element.fileId ? [element.fileId] : []));
   const content = JSON.stringify({
@@ -258,6 +260,7 @@ const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) 
     appState: { viewBackgroundColor: state.viewBackgroundColor },
     files: storedFiles(used, files as unknown as Record<string, BoardFile>),
   });
+  shareEdits(visible, state.newElement?.id);
   agree(visible, state.viewBackgroundColor, content);
   error.value = content.length > 2_000_000 ? 'La pizarra supera el límite de sincronización. Reduce su tamaño o expórtala desde el menú.' : '';
   emit('change', props.page, content);
@@ -428,22 +431,30 @@ function receive(content: string) {
   const state = editor.getAppState();
   const present = editor.getSceneElementsIncludingDeleted();
   const mine = new Map(present.map(element => [element.id, element]));
-  const busy = new Set([state.newElement?.id, state.editingTextElement?.id, state.resizingElement?.id, state.selectedLinearElement?.isDragging ? state.selectedLinearElement.elementId : undefined]);
-  if (state.selectedElementsAreBeingDragged) Object.keys(state.selectedElementIds).forEach(id => busy.add(id));
-  const merged = mergeElements([...agreed.values()] as never[], getNonDeletedElements(present) as never[], scene.elements as never[]) as unknown as ExcalidrawElement[];
+  const busy = inHand(state);
+  const merged = mergeElements([...agreed.values()] as never[], withoutDrafts(getNonDeletedElements(present)) as never[], scene.elements as never[]) as unknown as ExcalidrawElement[];
+  // A draft stays only while it is ahead of what has been saved.
+  const saved = new Map(merged.map(element => [element.id, element]));
+  for (const [id, draft] of drafts) {
+    const element = saved.get(id);
+    if (element ? !isNewer(draft.element, element) : agreed.has(id)) drafts.delete(id);
+  }
   const next = merged.map(element => {
     const own = mine.get(element.id);
     if (!own) received.add(element.id);
     // What the hand is on right now is not taken away from it.
-    return own && !own.isDeleted && (busy.has(element.id) || (own.version === element.version && own.versionNonce === element.versionNonce)) ? own : element;
+    if (own && !own.isDeleted && busy.has(element.id)) return own;
+    const latest = drafts.get(element.id)?.element ?? element;
+    return own && !own.isDeleted && sameVersion(own, latest) ? own : { ...latest };
   });
   const kept = new Set(next.map(element => element.id));
   for (const element of present) {
     if (kept.has(element.id)) continue;
-    if (element.isDeleted) next.push(element);
-    else if (busy.has(element.id)) next.push(element);
+    if (element.isDeleted || busy.has(element.id) || drafts.has(element.id)) next.push(element);
     else next.push(newElementWith(element, { isDeleted: true }));
   }
+  next.forEach(noteShown);
+  byIndex(next);
   const color = scene.appState?.viewBackgroundColor ?? state.viewBackgroundColor;
   agree(scene.elements, color, content);
   loadFiles(scene.files);
@@ -454,6 +465,144 @@ function receive(content: string) {
   });
 }
 watch(() => props.page.content, receive);
+
+// ---- Drawings in progress. The others see each step at once, and the edit that is saved right after confirms it.
+// Someone else's draft is on the board but never counts as part of it here.
+interface Draft { element: ExcalidrawElement; shown?: { id: string; version: number; versionNonce: number }; at: number }
+const DRAFT_LIFE = 10_000;
+const drafts = new Map<string, Draft>();
+let draftFrame: number | undefined;
+let draftExpiry: number | undefined;
+
+function inHand(state: ReturnType<ExcalidrawImperativeAPI['getAppState']>): Set<string | undefined> {
+  const ids = new Set([state.newElement?.id, state.editingTextElement?.id, state.resizingElement?.id, state.selectedLinearElement?.isDragging ? state.selectedLinearElement.elementId : undefined]);
+  if (state.selectedElementsAreBeingDragged) Object.keys(state.selectedElementIds).forEach(id => ids.add(id));
+  return ids;
+}
+/** The board as everyone has it saved, plus the edits made here. */
+function withoutDrafts<T extends ExcalidrawElement>(elements: readonly T[]): readonly T[] {
+  if (!drafts.size) return elements;
+  return elements.flatMap(element => {
+    const shown = drafts.get(element.id)?.shown;
+    if (!shown || !sameVersion(shown, element)) return [element];
+    const known = agreed.get(element.id) as T | undefined;
+    return known ? [known] : [];
+  });
+}
+function noteShown(element: ExcalidrawElement) {
+  const draft = drafts.get(element.id);
+  if (draft && sameVersion(draft.element, element)) draft.shown = { id: element.id, version: element.version, versionNonce: element.versionNonce };
+}
+function showDrafts() {
+  draftFrame = undefined;
+  const editor = api.value;
+  if (!editor || !drafts.size) return;
+  const busy = inHand(editor.getAppState());
+  const waiting = new Set(drafts.keys());
+  let changed = false;
+  const next = editor.getSceneElementsIncludingDeleted().map(own => {
+    const draft = drafts.get(own.id);
+    waiting.delete(own.id);
+    if (!draft || busy.has(own.id) || sameVersion(draft.element, own)) return own;
+    if (!isNewer(draft.element, own)) { drafts.delete(own.id); return own; }
+    changed = true;
+    return { ...draft.element };
+  });
+  for (const id of waiting) {
+    received.add(id);
+    next.push({ ...drafts.get(id)!.element });
+    changed = true;
+  }
+  if (!changed) return;
+  next.forEach(noteShown);
+  editor.updateScene({ elements: byIndex(next), captureUpdate: CaptureUpdateAction.NEVER });
+}
+/** Takes away drafts whose edit never came, and goes back to what is saved. */
+function dropDrafts(ids: ReadonlySet<string>) {
+  const editor = api.value;
+  if (!editor || !ids.size) return;
+  const next = editor.getSceneElementsIncludingDeleted().map(own => {
+    const shown = ids.has(own.id) ? drafts.get(own.id)?.shown : undefined;
+    if (!shown || !sameVersion(shown, own)) return own;
+    const known = agreed.get(own.id);
+    return known ? { ...known } : newElementWith(own, { isDeleted: true });
+  });
+  ids.forEach(id => drafts.delete(id));
+  editor.updateScene({ elements: next, captureUpdate: CaptureUpdateAction.NEVER });
+}
+function expireDrafts() {
+  draftExpiry = undefined;
+  const limit = performance.now() - DRAFT_LIFE;
+  dropDrafts(new Set([...drafts].filter(([, draft]) => draft.at <= limit).map(([id]) => id)));
+  if (drafts.size) draftExpiry = window.setTimeout(expireDrafts, DRAFT_LIFE / 4);
+}
+function receiveDraft({ updates, gone }: BoardDraft) {
+  if (!api.value) return;
+  for (const update of updates) {
+    const { id } = update.element;
+    const previous = drafts.get(id);
+    const known = agreed.get(id);
+    // A picture that has just been added comes with its file when it is saved.
+    if (update.element.type === 'image' && !known) continue;
+    const element = readDraft(update, previous?.element ?? known) as ExcalidrawElement | null;
+    if (!element || (previous && !isNewer(element, previous.element)) || (known && !isNewer(element, known))) continue;
+    drafts.set(id, { element, shown: previous?.shown, at: performance.now() });
+  }
+  dropDrafts(new Set(gone.filter(id => drafts.has(id) && !agreed.has(id))));
+  if (!drafts.size) return;
+  draftFrame ??= requestAnimationFrame(showDrafts);
+  draftExpiry ??= window.setTimeout(expireDrafts, DRAFT_LIFE);
+}
+
+const FRAME = 15;
+const edits = new Map<string, ExcalidrawElement>();
+const removed = new Set<string>();
+const shared = new Set<string>();
+const sentPoints = new Map<string, number>();
+let strokeId: string | undefined;
+let shareTimer: number | undefined;
+let shareAfter = 0;
+function shareEdits(visible: readonly ExcalidrawElement[], drawingId: string | undefined) {
+  if (!live?.visitors.value.length) return;
+  strokeId = drawingId;
+  const present = new Set<string>();
+  for (const element of visible) {
+    present.add(element.id);
+    const known = agreed.get(element.id);
+    if (!known || !sameVersion(known, element)) edits.set(element.id, element);
+  }
+  for (const id of shared) if (!present.has(id)) { shared.delete(id); edits.delete(id); sentPoints.delete(id); removed.add(id); }
+  if (shareTimer !== undefined || !(edits.size || removed.size)) return;
+  const wait = shareAfter - performance.now();
+  if (wait <= 0) flushEdits();
+  else shareTimer = window.setTimeout(flushEdits, wait);
+}
+function flushEdits() {
+  shareTimer = undefined;
+  const elements = [...edits.values()];
+  const size = live?.sendDraft({
+    updates: elements.map(element => draftUpdate(element, element.type === 'freedraw' && element.id === strokeId ? sentPoints.get(element.id) ?? 0 : 0)),
+    gone: [...removed],
+  });
+  if (size === undefined) return;
+  if (size === null) { shareTimer = window.setTimeout(flushEdits, FRAME * 2); return; }
+  // Large drawings go at the pace the connection can take.
+  shareAfter = performance.now() + Math.max(FRAME, size / 1_000);
+  if (!size) sentPoints.clear();
+  else for (const element of elements) {
+    shared.add(element.id);
+    if (element.type === 'freedraw') sentPoints.set(element.id, element.points.length);
+  }
+  edits.clear();
+  removed.clear();
+}
+const stopDrafts = live?.onDraft(receiveDraft);
+onBeforeUnmount(() => {
+  stopDrafts?.();
+  if (draftFrame !== undefined) cancelAnimationFrame(draftFrame);
+  window.clearTimeout(draftExpiry);
+  window.clearTimeout(shareTimer);
+});
 
 function reportSelection() {
   const editor = api.value;

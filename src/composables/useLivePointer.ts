@@ -1,9 +1,13 @@
+import type { BoardDraft } from '@/domain/live/board-drafts';
 import type { LiveCursor, LivePageRef, LivePointer } from '@/domain/live/protocol';
 import { sendLivePointer } from '@/lib/live-api';
 
 const FRAME = 15;
 const REQUEST_INTERVAL = 45;
 const REQUESTS_AT_ONCE = 5;
+
+const DRAFT_LIMIT = 400_000;
+const DRAFT_QUEUE = 64_000;
 
 type Listener = (client: string, pointer: LivePointer | null) => void;
 
@@ -14,6 +18,7 @@ type Listener = (client: string, pointer: LivePointer | null) => void;
 export function useLivePointer(client: string, audience: () => LivePageRef | null) {
   const pointers = new Map<string, LivePointer>();
   const listeners = new Set<Listener>();
+  const draftListeners = new Set<(draft: BoardDraft) => void>();
   let socket: WebSocket | undefined;
   let retryTimer: number | undefined;
   let failures = 0;
@@ -86,6 +91,22 @@ export function useLivePointer(client: string, audience: () => LivePageRef | nul
     else timer = window.setTimeout(flush, wait);
   }
 
+  /** Returns what was sent, in bytes; null asks to try again in a moment. */
+  function sendDraft(draft: BoardDraft): number | null {
+    const page = audience();
+    if (!page || !ready()) return 0;
+    if (socket!.bufferedAmount > DRAFT_QUEUE) return null;
+    const text = JSON.stringify({ ...page, draft });
+    if (text.length > DRAFT_LIMIT) return 0;
+    socket!.send(text);
+    return text.length;
+  }
+  function onDraft(listener: (draft: BoardDraft) => void): () => void {
+    draftListeners.add(listener);
+    return () => { draftListeners.delete(listener); };
+  }
+  function receiveDraft(draft: BoardDraft): void { draftListeners.forEach((listener) => listener(draft)); }
+
   function receive(id: string, pointer: LivePointer | null): void {
     if (pointer) pointers.set(id, pointer);
     else if (!pointers.delete(id)) return;
@@ -96,5 +117,5 @@ export function useLivePointer(client: string, audience: () => LivePageRef | nul
     return () => { listeners.delete(listener); };
   }
 
-  return { pointers, onPointer, set, send, ready, connect, disconnect, receive };
+  return { pointers, onPointer, set, send, sendDraft, onDraft, receiveDraft, ready, connect, disconnect, receive };
 }

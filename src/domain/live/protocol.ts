@@ -1,4 +1,5 @@
 import type { WorkspacePage } from '../workspace/types';
+import type { BoardDraft } from './board-drafts';
 import type { PagePatch } from './page-patch';
 
 /** A person as others see them. The id is a public alias, never the account identifier. */
@@ -37,5 +38,6 @@ export type LiveEvent =
   | { type: 'library' }
   | ({ type: 'change'; client: string; from: number; revision: number; patch: PagePatch } & LivePageRef)
   | ({ type: 'stale'; revision: number } & LivePageRef)
+  | ({ type: 'draft'; client: string } & BoardDraft & LivePageRef)
   | { type: 'pointer'; client: string; pointer: LivePointer | null }
   | { type: 'presence'; client: string; person: LivePerson; at: LivePageRef | null; cursor: LiveCursor | null };

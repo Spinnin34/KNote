@@ -21,7 +21,7 @@ export async function acceptLiveSocket(request: Request, trusted: Request, upgra
 
 export const liveSocket = {
   data: {} as LiveSocketData,
-  maxPayloadLength: 16 * 1024,
+  maxPayloadLength: 512 * 1024,
   idleTimeout: 60,
   perMessageDeflate: false,
   open(socket: ServerWebSocket<LiveSocketData>) {

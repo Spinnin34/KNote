@@ -124,6 +124,8 @@ it('carries pointers only between people on the same page', async () => {
   move(5);
   move(6, 'otra');
   await vi.waitFor(() => expect(pointers()).toEqual([{ type: 'pointer', client: bea.client, pointer: { x: 5, y: 2 } }]));
+  liveInput(bea.client, input, JSON.stringify({ owner, page: 'plan', draft: { updates: [{ element: { id: 'a', version: 2, versionNonce: 3 } }, { element: { id: 'b' } }, null], gone: ['c', 4] } }));
+  await vi.waitFor(() => expect(ana.events.at(-1)).toEqual({ type: 'draft', client: bea.client, owner, page: 'plan', updates: [{ element: { id: 'a', version: 2, versionNonce: 3 } }], gone: ['c'] }));
   // Requests that arrive late do not move the pointer back.
   for (const turn of [2, 1]) await call('bea', '/api/live/pointer', { client: bea.client, turn, pointer: { x: turn * 10, y: 0 } });
   await vi.waitFor(() => expect(pointers().at(-1)).toMatchObject({ pointer: { x: 20 } }));

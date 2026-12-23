@@ -1,5 +1,6 @@
 import { inject, type ComputedRef, type InjectionKey } from 'vue';
 import type { LiveVisitor } from '@/composables/useLiveCollaboration';
+import type { BoardDraft } from './board-drafts';
 import type { LiveCursor, LivePointer } from './protocol';
 
 /** What the editors of a page need to show other people and to be seen by them. */
@@ -10,6 +11,9 @@ export interface LiveContext {
   pointers: ReadonlyMap<string, LivePointer>;
   onPointer: (listener: (client: string, pointer: LivePointer | null) => void) => () => void;
   setPointer: (pointer: LivePointer | null) => void;
+  /** Drawings in progress, shown to the others before they are saved. */
+  sendDraft: (draft: BoardDraft) => number | null;
+  onDraft: (listener: (draft: BoardDraft) => void) => () => void;
 }
 export const liveContextKey: InjectionKey<LiveContext> = Symbol('knote-live');
 

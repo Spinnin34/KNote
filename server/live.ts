@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Collection, Db } from 'mongodb';
 import { applyPagePatch, OWNER_PAGE_FIELDS, SHARED_PAGE_FIELDS, type PagePatch } from '../src/domain/live/page-patch.js';
+import type { DraftUpdate } from '../src/domain/live/board-drafts.js';
 import type { LiveCursor, LivePointer, LiveEvent, LiveInvitation, LiveLibrary, LiveMember, LivePerson, LiveSharedPage } from '../src/domain/live/protocol.js';
 import type { WorkspacePage } from '../src/domain/workspace/types.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId, safePage } from './cloud-http.js';
@@ -370,13 +371,28 @@ function readPointer(value: unknown): LivePointer | null {
 
 /** Everyone on the page was checked when they entered it, so a pointer goes straight to them. */
 function showPointer(connection: LiveConnection, value: unknown): void {
+  const pointer = readPointer(value);
+  sendToPage(connection, { type: 'pointer', client: connection.client, pointer }, !pointer);
+}
+
+/** What is being drawn right now. It is never stored: the edit that follows it is. */
+function showDraft(connection: LiveConnection, value: unknown): void {
+  if (!isRecord(value) || !Array.isArray(value.updates) || !Array.isArray(value.gone)) return;
+  const updates = value.updates.filter((update): update is DraftUpdate => isRecord(update) && isRecord(update.element)
+    && typeof update.element.id === 'string' && Number.isSafeInteger(update.element.version) && Number.isSafeInteger(update.element.versionNonce)
+    && (update.from === undefined || Number.isSafeInteger(update.from)));
+  const gone = value.gone.filter((id): id is string => typeof id === 'string');
+  const { ownerId, pageId } = connection.page!;
+  sendToPage(connection, { type: 'draft', client: connection.client, owner: ownerId, page: pageId, updates, gone }, false);
+}
+
+function sendToPage(connection: LiveConnection, event: LiveEvent, always: boolean): void {
   const page = connection.page;
   if (!page) return;
-  const event: LiveEvent = { type: 'pointer', client: connection.client, pointer: readPointer(value) };
   for (const other of liveConnections.values()) {
     if (other.subject === connection.subject || other.page?.owner !== page.owner || other.page.pageId !== page.pageId) continue;
     // Only the latest position matters: it does not queue behind old ones.
-    if (!event.pointer || !other.behind()) other.send(event);
+    if (always || !other.behind()) other.send(event);
   }
 }
 
@@ -410,6 +426,7 @@ export function liveInput(client: string, input: LiveInput, text: string): void 
   // What was sent while leaving a page does not belong to the next one.
   if (!isRecord(message) || message.page !== connection.page.pageId || message.owner !== connection.page.ownerId) return;
   if ('pointer' in message) showPointer(connection, message.pointer);
+  else if ('draft' in message) showDraft(connection, message.draft);
   else if ('cursor' in message) {
     connection.cursor = readCursor(message.cursor);
     void showCursor(connection).catch((error: unknown) => logFailure('cursor', error));

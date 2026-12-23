@@ -234,6 +234,7 @@ export function useLiveCollaboration(options: LiveOptions) {
       pointer.connect();
       void refresh().then(() => announce(true));
     } else if (event.type === 'library') void refresh();
+    else if (event.type === 'draft') { if (localId(event) === selectedId.value) pointer.receiveDraft(event); }
     else if (event.type === 'pointer') pointer.receive(event.client, event.pointer);
     else if (event.type === 'presence') {
       if (!event.at || visitors.value.get(event.client)?.pageId !== localId(event.at)) pointer.receive(event.client, null);
@@ -557,6 +558,6 @@ export function useLiveCollaboration(options: LiveOptions) {
 
   return {
     me, invitations, members, pageStates, connected, visitors: pageVisitors, presentPeople,
-    isLive, prepare, start, stop, refresh, touched, touchOwnPages, setCursor, pointers: pointer.pointers, onPointer: pointer.onPointer, setPointer: pointer.set, answer, leave, drain,
+    isLive, prepare, start, stop, refresh, touched, touchOwnPages, setCursor, pointers: pointer.pointers, onPointer: pointer.onPointer, setPointer: pointer.set, sendDraft: pointer.sendDraft, onDraft: pointer.onDraft, answer, leave, drain,
   };
 }
