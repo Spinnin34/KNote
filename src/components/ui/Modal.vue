@@ -210,6 +210,27 @@ const descriptionClasses = computed(() =>
     : "text-sm text-balsa-muted-foreground",
 );
 
+/** On a phone the dialog is a sheet at the bottom edge: pulling its title bar down puts it away. */
+let pull: { y: number; panel: HTMLElement } | null = null;
+function beginPull(event: PointerEvent): void {
+  if (props.presentation !== "dialog" || event.pointerType === "mouse" || !window.matchMedia?.("(max-width: 560px)").matches) return;
+  const header = event.currentTarget as HTMLElement;
+  pull = { y: event.clientY, panel: header.parentElement! };
+  header.setPointerCapture(event.pointerId);
+}
+function movePull(event: PointerEvent): void {
+  if (pull) pull.panel.style.translate = `0 ${Math.max(0, event.clientY - pull.y)}px`;
+}
+function endPull(event: PointerEvent): void {
+  if (!pull) return;
+  const { y, panel } = pull;
+  pull = null;
+  if (event.type === "pointerup" && event.clientY - y > 90) {
+    closeModal();
+    panel.style.translate = "0 100%";
+  } else panel.style.translate = "";
+}
+
 function closeModal(): void {
   model.value = false;
 }
@@ -416,7 +437,7 @@ onBeforeUnmount(() => {
             <Icon :icon="X" :size="props.presentation === 'fullscreen' ? 'lg' : 'md'" />
           </button>
 
-          <header data-balsa="modal-header" :class="headerClasses">
+          <header data-balsa="modal-header" :class="headerClasses" @pointerdown="beginPull" @pointermove="movePull" @pointerup="endPull" @pointercancel="endPull">
             <!-- Only when the caller has one to give: an eyebrow reading
                  "Modal" names the mechanism instead of the task. -->
             <small v-if="$slots.eyebrow" :class="eyebrowClasses">

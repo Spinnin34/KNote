@@ -8,8 +8,10 @@ import './styles/karmancos-app-cloud.css';
 import './styles/karmancos-app-live.css';
 import './styles/karmancos-app-harmony.css';
 import './styles/karmancos-app-ink.css';
+import './styles/karmancos-app-touch.css';
 import { karmancosTheme } from '@/themes/karmancos';
 import { createDesignThemeStore } from '@/theme/theme-store';
+import { applyTextSize, readTextSize } from '@/lib/text-size';
 import { bootstrapDesktopVault, isDesktopRuntime } from '@/lib/desktop-vault';
 
 // /carga keeps the startup screen from index.html looping, without opening the app.
@@ -24,5 +26,6 @@ if (window.location.pathname.replace(/\/$/, '') === '/carga') {
   });
   designThemeStore.selectTheme(karmancosTheme.id);
 
+  applyTextSize(readTextSize());
   createApp(App).mount('#app');
 }

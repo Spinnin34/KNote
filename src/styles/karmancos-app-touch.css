@@ -1,0 +1,105 @@
+/* Phones and touch screens: what the thumb reaches, targets it can hit, and room for the device's own edges. */
+
+.knote-skip {
+  position: fixed; z-index: 60; top: .6rem; left: 50%; padding: .6rem 1rem; border: 0; border-radius: .7rem; background: var(--balsa-role-foreground);
+  color: var(--balsa-role-background); font-size: .85rem; font-weight: 600; translate: -50% -200%;
+}
+.knote-skip:focus-visible { translate: -50% 0; }
+#knote-content:focus { outline: none; }
+
+/* ── Tab bar ──────────────────────────────────────────────────────────────── */
+.knote-tabbar { display: none; }
+@media (max-width: 680px) {
+  .knote-shell { --knote-tabbar: calc(3.9rem + env(safe-area-inset-bottom)); }
+  .knote-tabbar {
+    position: fixed; z-index: 30; right: 0; bottom: 0; left: 0; box-sizing: border-box; display: grid; grid-template-columns: repeat(4, 1fr); height: var(--knote-tabbar);
+    padding: 0 max(.5rem, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(.5rem, env(safe-area-inset-left)); border-top: 1px solid var(--knote-hairline);
+    background: color-mix(in oklab, var(--balsa-role-foreground) 4%, var(--balsa-role-background));
+  }
+  .knote-tabbar button {
+    display: grid; align-content: center; justify-items: center; gap: .22rem; border: 0; border-radius: .8rem; background: none; color: var(--balsa-role-secondary);
+    font: inherit; font-size: .69rem; font-weight: 520; -webkit-tap-highlight-color: transparent;
+  }
+  .knote-tabbar button > svg { width: 1.35rem; height: 1.35rem; }
+  .knote-tabbar button:active { background: var(--knote-hover-wash-strong); }
+  .knote-tabbar button[aria-current="page"] { color: var(--balsa-role-foreground); }
+  .knote-tabbar button[aria-current="page"] > svg { color: var(--knote-red); }
+  .knote-tabbar button:focus-visible { outline: 2px solid var(--knote-focus-border); outline-offset: -4px; }
+  .knote-tabbar-create i { display: grid; width: 2.5rem; height: 1.6rem; margin-block: -.13rem; place-items: center; border-radius: .6rem; background: var(--knote-red-fill); color: #fff; }
+  .knote-tabbar-create i svg { width: 1.15rem; height: 1.15rem; }
+  .knote-shell[data-tabbar] .knote-canvas { padding-bottom: calc(var(--knote-tabbar) + 2rem); }
+  .knote-shell[data-tabbar] .knote-mobile-nav { display: none !important; }
+  .knote-shell[data-tabbar] .knote-home-search { display: none; }
+  .knote-shell[data-tabbar] .knote-topbar-left { padding-left: .35rem; }
+  body:has(.knote-tabbar) [data-balsa="toast-viewport"] { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
+  /* While writing, the keyboard takes that room. */
+  .knote-shell:has(.knote-main :is(input:not([type="checkbox"], [type="file"]), textarea, [contenteditable="true"]):focus) .knote-tabbar { display: none; }
+
+  /* An open task is the page, not a card floating over it. */
+  .knote-main--inspector .knote-entry-inspector { height: calc(100dvh - var(--knote-topbar-height, 3rem)); margin: 0; }
+  .knote-main--inspector .knote-entry-inspector-card[data-balsa="card"] { border: 0 !important; border-radius: 0 !important; background: transparent !important; }
+
+  /* Columns stop where one can be read whole. */
+  .knote-board { scroll-snap-type: x proximity; scroll-padding-inline: .1rem; }
+  .knote-board > * { scroll-snap-align: start; }
+
+  /* A setting with several choices needs the whole width for them. */
+  .knote-settings-row:has([role="radiogroup"]) { flex-direction: column; align-items: stretch; gap: .6rem; }
+  .knote-settings-row [role="radiogroup"] { width: 100%; }
+
+  [data-balsa="modal-panel"][data-presentation="dialog"]:not(#knote-command-menu)::before {
+    position: absolute; z-index: 1; top: .5rem; left: 50%; width: 2.4rem; height: .26rem; border-radius: 1rem; background: color-mix(in oklab, var(--balsa-role-foreground) 28%, transparent); content: ""; translate: -50% 0; pointer-events: none;
+  }
+  [data-balsa="modal-panel"][data-presentation="dialog"]:not(#knote-command-menu) > [data-balsa="modal-header"] { padding-top: 1.6rem; touch-action: none; }
+  [data-balsa="modal-panel"][data-presentation="dialog"] > [data-balsa="modal-footer"] [data-balsa="button"] { min-height: 2.75rem; }
+}
+.knote-page-banner-empty [data-balsa="attachment"] svg { color: currentColor !important; }
+
+/* ── Targets: at least 44 px where a finger, not a pointer, has to land ───── */
+@media (pointer: coarse) {
+  .knote-shell { --knote-control-height: 2.75rem; }
+  .knote-topbar { min-height: 3.25rem; }
+  .knote-topbar-actions { gap: 0 !important; }
+  .knote-topbar-actions svg { width: 1.2rem; height: 1.2rem; }
+  /* Below 16 px the phone zooms the page every time a field is touched. */
+  :is(input:not([type="checkbox"], [type="range"], [type="color"]), textarea, select):not(.knote-title-field, .knote-entry-inspector-title) { font-size: max(16px, 1rem) !important; }
+  :is([role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"]) { min-height: 2.75rem !important; }
+  .knote-sidebar-tree .knote-tree-link, .knote-side-shortcuts > [data-balsa="button"] { min-height: 2.75rem !important; }
+  .knote-sidebar-tree .knote-tree-row > .knote-tree-actions button { width: 2.2rem !important; height: 2.5rem !important; }
+  .knote-sidebar-tree .knote-tree-expand { width: 2.2rem !important; height: 2.5rem !important; right: 0; }
+  .knote-sidebar-tree .knote-tree-row[data-has-children="true"] { --tree-tools: 2.1rem; }
+  .knote-sidebar-tree .knote-tree-row > .knote-tree-actions { right: calc(.1rem + var(--tree-tools)); }
+  .knote-sidebar-tree .knote-tree-row[data-has-actions="true"] { --row-tools: 2.2rem; }
+  .knote-sidebar-tree .knote-tree-row[data-folder] { --row-tools: 4.4rem; }
+  .knote-side-search > [data-balsa="button"] { height: 2.75rem !important; }
+  .knote-workspace-heading--footer > [data-balsa="button"]:last-child { width: 2.75rem; height: 2.75rem; }
+  .knote-detail-property-row { min-height: 2.9rem !important; }
+  .knote-detail-property-row :is([role="combobox"], [aria-haspopup]) { min-height: 2.75rem !important; }
+  [data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) > button[aria-label]:first-child { width: 2.5rem; height: 2.5rem; top: .8rem; right: .8rem; }
+  .knote-settings-row [role="radio"] { min-height: 2.6rem; }
+  .knote-entry-inspector-header-actions button { min-width: 2.75rem; min-height: 2.75rem; }
+  .knote-folder-bar > [data-balsa="button"] { height: 2.75rem; }
+  .knote-canvas [data-balsa="tabs"] [role="tab"], .knote-canvas [role="tab"] { min-height: 2.75rem; }
+  .knote-canvas [data-balsa="calendar"] > header button { width: 2.75rem; height: 2.75rem; }
+  .knote-board button[aria-label^="Añadir tarjeta"] { width: 2.6rem; height: 2.6rem; margin: -.3rem; }
+  .knote-home-dashboard button { min-height: 2.6rem; }
+  /* Small boxes keep their look and gain an invisible margin that answers to the finger. */
+  [data-balsa="checkbox"] { position: relative; }
+  [data-balsa="checkbox"]::after { position: absolute; inset: -.7rem; content: ""; }
+  button, a, [role="option"], [role="menuitem"] { touch-action: manipulation; }
+}
+
+/* ── Edges of the device ──────────────────────────────────────────────────── */
+@media (max-width: 1023.98px) {
+  .knote-main { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  .board-stage { padding-bottom: env(safe-area-inset-bottom); }
+  [data-balsa="drawer-panel"] { padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom) !important; }
+}
+
+/* ── For those who ask their device for more contrast ─────────────────────── */
+@media (prefers-contrast: more) {
+  :root[data-palette="karmancos"][data-theme="karmancos"] {
+    --balsa-role-secondary: #d4d4d8; --balsa-role-muted-foreground: #d4d4d8; --knote-hairline: rgb(255 255 255 / .38); --balsa-role-border: rgb(255 255 255 / .42);
+  }
+  :focus-visible { outline: 3px solid #fff !important; outline-offset: 2px; }
+}

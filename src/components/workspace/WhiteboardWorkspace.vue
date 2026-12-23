@@ -19,10 +19,12 @@ import { changedStyleKeys, pickWhiteboardStyle, readWhiteboardSettings, writeWhi
 
 import Button from '@/components/ui/Button.vue';
 import { addRecentColor } from '@/lib/whiteboard-colors';
+import { NOTE_COLORS, boardTemplate, type BoardTemplateId } from '@/lib/board-templates';
+import BoardStart from './BoardStart.vue';
 import BoardColors, { type ColorTarget } from './BoardColors.vue';
 import {
-  Check, Circle, Diamond, Eraser, Frame, Grip, Hand, Image as ImageIcon, Lock, LockOpen, Maximize2, Minimize2,
-  MousePointer2, MoveUpRight, Pencil, Scan, Slash, SlidersHorizontal, Square, Type, WandSparkles,
+  Check, Circle, Copy, Diamond, Eraser, Frame, Grip, Hand, Image as ImageIcon, Lock, LockOpen, Maximize2, Minimize2,
+  MousePointer2, MoveUpRight, Pencil, Scan, Slash, SlidersHorizontal, Square, StickyNote, Trash2, Type, WandSparkles,
 } from '@lucide/vue';
 import type { LucideIcon } from '@lucide/vue';
 
@@ -39,7 +41,6 @@ const toolGroups: readonly (readonly Tool[])[] = [
   [['freedraw', 'Dibujar', Pencil, 'P'], ['text', 'Texto', Type, 'T'], ['eraser', 'Borrar', Eraser, 'E']],
   [['frame', 'Marco', Frame, 'F'], ['laser', 'Puntero láser', WandSparkles, 'K']],
 ];
-const starters = ['rectangle', 'arrow', 'freedraw', 'text'].map((type) => toolGroups.flat().find((tool) => tool[0] === type)!);
 const api = shallowRef<ExcalidrawImperativeAPI>();
 const active = ref<string>('selection');
 // Drawing options belong to the person, not to one board: every board opens with the last ones used.
@@ -415,14 +416,47 @@ function placeImages(pictures: readonly { id: string; width: number; height: num
     y += row.height + gap;
     return items;
   });
-  const elements = convertToExcalidrawElements(placed);
+  insert(convertToExcalidrawElements(placed));
+}
+function insert(elements: readonly ExcalidrawElement[], select = true) {
+  const editor = api.value;
+  if (!editor) return;
   editor.setActiveTool({ type: 'selection' });
   editor.updateScene({
     elements: [...editor.getSceneElementsIncludingDeleted(), ...elements],
-    appState: { selectedElementIds: Object.fromEntries(elements.map(element => [element.id, true as const])) },
+    appState: { selectedElementIds: !select ? {} : Object.fromEntries(elements.map(element => [element.id, true as const])) },
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
   });
   focusCanvas();
+}
+function viewCentre() {
+  const { width, height, zoom, scrollX, scrollY } = api.value!.getAppState();
+  return { x: width / zoom.value / 2 - scrollX, y: height / zoom.value / 2 - scrollY };
+}
+function startFrom(id: BoardTemplateId) {
+  const editor = api.value;
+  if (!editor) return;
+  const { x, y } = viewCentre();
+  const elements = convertToExcalidrawElements(boardTemplate(id).map(element => ({ ...element, x: (element.x ?? 0) + x, y: (element.y ?? 0) + y })));
+  insert(elements, false);
+  editor.scrollToContent(elements, { fitToViewport: true, viewportZoomFactor: .7, animate: true });
+}
+/** A note lands in the middle of the screen, ready to be written; the next ones step aside and change colour. */
+let notes = 0;
+function addNote() {
+  if (!api.value) return;
+  const { x, y } = viewCentre();
+  const step = (notes % 5) * 24;
+  insert(convertToExcalidrawElements([{
+    type: 'rectangle', x: x - 90 + step, y: y - 80 + step, width: 180, height: 160, roughness: 0, roundness: { type: 3 },
+    backgroundColor: NOTE_COLORS[notes++ % NOTE_COLORS.length], fillStyle: 'solid', strokeColor: 'transparent',
+  }]));
+  requestAnimationFrame(() => press('Enter', 'Enter'));
+}
+/** Copying and deleting go through Excalidraw's own shortcuts, which know about groups, labels and arrows. */
+function press(key: string, code: string, ctrlKey = false) {
+  focusCanvas();
+  host.value?.querySelector('.excalidraw')?.dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey, bubbles: true, cancelable: true }));
 }
 function chooseImages(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -855,7 +889,7 @@ onBeforeUnmount(() => {
         <div class="board-dock-group" role="group">
           <Button
             v-for="[type, label, icon, key] in group" :key="type"
-            :aria-label="label" :aria-keyshortcuts="key" :title="label + ' · ' + key"
+            :aria-label="label" :aria-keyshortcuts="key" :data-tip="label" :data-key="key"
             :aria-pressed="active === type" :disabled="!api" :data-tool="type"
             variant="soft" color="neutral" size="sm"
             @click="selectTool(type)"
@@ -864,15 +898,18 @@ onBeforeUnmount(() => {
           </Button>
         </div>
       </template>
+      <Button variant="soft" color="neutral" size="sm" :disabled="!api" aria-label="Añadir nota" data-tip="Nota" @click="addNote">
+        <StickyNote aria-hidden="true" />
+      </Button>
       <Button variant="soft" color="neutral" size="sm" class="board-image" :disabled="!api" :loading="addingImages"
-        aria-label="Añadir imagen" title="Añadir imagen · también puedes arrastrarla o pegarla" @click="imageInput?.click()">
+        aria-label="Añadir imagen" data-tip="Imagen" @click="imageInput?.click()">
         <ImageIcon aria-hidden="true" />
       </Button>
       <input ref="imageInput" type="file" accept="image/*" multiple hidden aria-label="Imágenes para la pizarra" @change="chooseImages">
       <span class="board-divider" aria-hidden="true" />
       <Button variant="soft" color="neutral" size="sm" class="board-lock" :disabled="!api" :aria-pressed="locked"
         :aria-label="locked ? 'Desbloquear herramienta' : 'Mantener herramienta activa'"
-        :title="locked ? 'La herramienta sigue activa después de dibujar · Q' : 'Mantener herramienta activa · Q'" @click="toggleLock">
+        data-tip="Mantener herramienta" data-key="Q" @click="toggleLock">
         <component :is="locked ? Lock : LockOpen" aria-hidden="true" />
       </Button>
     </nav>
@@ -905,6 +942,11 @@ onBeforeUnmount(() => {
           aria-label="Más opciones de estilo" :aria-pressed="inspector" @click="inspector = !inspector">
           <SlidersHorizontal />
         </Button>
+        <template v-if="selected">
+          <span class="board-divider" aria-hidden="true" />
+          <Button variant="soft" color="neutral" size="sm" aria-label="Duplicar selección" title="Duplicar · Ctrl + D" @click="press('d', 'KeyD', true)"><Copy aria-hidden="true" /></Button>
+          <Button variant="soft" color="neutral" size="sm" class="board-delete" aria-label="Eliminar selección" title="Eliminar · Supr" @click="press('Delete', 'Delete')"><Trash2 aria-hidden="true" /></Button>
+        </template>
       </div>
     </Transition>
 
@@ -921,16 +963,7 @@ onBeforeUnmount(() => {
     </div>
 
     <Transition name="board-fade">
-      <div v-if="api && !error && !hasContent && active === 'selection' && !focused" class="board-empty">
-        <strong>Empieza por donde quieras</strong>
-        <p>Dibuja, conecta ideas o pega una imagen.</p>
-        <div class="board-starters">
-          <button v-for="[type, label, icon, key] in starters" :key="type" type="button" :aria-keyshortcuts="key" @click="selectTool(type)">
-            <component :is="icon" aria-hidden="true" />{{ label }}<kbd>{{ key }}</kbd>
-          </button>
-        </div>
-        <small>Doble clic en cualquier sitio para escribir</small>
-      </div>
+      <BoardStart v-if="api && !error && !hasContent && active === 'selection' && !focused" @pick="startFrom" />
     </Transition>
 
     <BoardPeople v-if="live && live.visitors.value.length" :visitors="live.visitors.value" :view="view" :bounds-of="boundsOf" />
@@ -1121,26 +1154,41 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   display: grid;
   justify-items: center;
   gap: .35rem;
-  width: min(30rem, calc(100% - 2rem));
+  width: min(42rem, calc(100% - 1.5rem));
   text-align: center;
   pointer-events: none;
   user-select: none;
   color: var(--balsa-role-secondary);
 }
-.board-empty strong { font-size: 1.15rem; font-weight: 640; letter-spacing: -.02em; color: var(--balsa-role-foreground); }
+.board-empty strong { font-size: 1.45rem; font-weight: 660; letter-spacing: -.02em; color: var(--balsa-role-foreground); }
 .board-empty p { margin: 0; font-size: .88rem; }
-.board-starters { display: grid; grid-template-columns: repeat(4, 6.75rem); gap: .5rem; margin: 1.1rem 0 .8rem; pointer-events: auto; }
+.board-starters { display: grid; grid-template-columns: repeat(4, 9.5rem); gap: .7rem; margin-top: 1.3rem; pointer-events: auto; }
 .board-starters button {
-  position: relative; display: grid; justify-items: center; gap: .6rem; padding: 1.15rem .5rem .8rem;
-  border: 1px solid var(--board-island-border); border-radius: .9rem; background: var(--board-island-bg);
-  color: var(--balsa-role-foreground); font: inherit; font-size: .8rem; font-weight: 520; cursor: pointer;
+  display: grid; align-content: start; gap: .1rem; padding: .4rem .4rem .75rem; border: 1px solid var(--board-island-border); border-radius: 1.05rem;
+  background: var(--board-island-bg); color: var(--balsa-role-foreground); font: inherit; text-align: start; cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
-.board-starters button:hover { border-color: color-mix(in oklab, var(--balsa-role-foreground) 28%, transparent); }
-.board-starters button svg { width: 1.45rem !important; height: 1.45rem !important; }
-.board-starters kbd { position: absolute; top: .4rem; right: .45rem; border: 0; background: none; color: var(--balsa-role-secondary); font-size: .66rem; }
-@container board (max-width: 820px) { .board-dock [data-balsa="button"] { width: 2.1rem; height: 2.1rem; } }
-@container board (max-width: 520px) { .board-starters { grid-template-columns: repeat(2, 6.75rem); } }
-.board-empty small { font-size: .74rem; }
+.board-starters button:hover { border-color: color-mix(in oklab, var(--balsa-role-foreground) 32%, transparent); background: color-mix(in oklab, var(--balsa-role-foreground) 11%, var(--balsa-role-background)); }
+.board-stage .board-starters button svg { width: 100% !important; height: auto !important; margin-bottom: .55rem; border-radius: .7rem; background: color-mix(in oklab, var(--balsa-role-background) 80%, black); stroke-width: 1.4; }
+.board-starters svg .line { stroke: color-mix(in oklab, var(--balsa-role-foreground) 34%, transparent); }
+.board-starters svg .soft { fill: color-mix(in oklab, var(--balsa-role-foreground) 24%, transparent); }
+.board-starters svg .ink { fill: var(--knote-red); }
+.board-starters :is(b, small) { padding-inline: .45rem; }
+.board-starters b { font-size: .84rem; font-weight: 570; letter-spacing: -.01em; }
+.board-starters small { color: var(--balsa-role-secondary); font-size: .72rem; }
+
+/* The name of a tool and its key, without the wait of the browser's own tooltip. */
+@media (hover: hover) {
+  .board-stage:not(:has(.excalidraw--mobile)) .board-dock { overflow: visible; }
+  .board-dock [data-tip]::after {
+    content: attr(data-tip) "  " attr(data-key); position: absolute; z-index: 5; top: calc(100% + .75rem); left: 50%; translate: -50% 0;
+    padding: .32rem .55rem; border-radius: .5rem; background: var(--balsa-role-foreground); color: var(--balsa-role-background);
+    font-size: .72rem; font-weight: 560; white-space: pre; opacity: 0; pointer-events: none; transition: opacity 90ms ease;
+  }
+  .board-dock [data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: 220ms; }
+}
+.board-stage .board-delete:not(:disabled):hover { background: color-mix(in oklab, var(--knote-red) 16%, transparent); color: var(--knote-red); }
+@container board (max-width: 720px) { .board-starters { grid-template-columns: repeat(2, minmax(0, 9.5rem)); } }
 .board-error {
   position: absolute;
   z-index: 4;
@@ -1183,10 +1231,11 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   inset: 0;
   pointer-events: none;
   z-index: 1;
-  background-image: radial-gradient(circle at 50% 50%, var(--balsa-role-foreground) 1px, transparent 1.2px);
+  background-image: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--balsa-role-foreground) 21%, #000) 1px, transparent 1.3px);
   background-size: var(--dot-gap, 24px) var(--dot-gap, 24px);
   background-position: var(--dot-origin, 0 0);
-  opacity: .13;
+  /* Only where the canvas is darker: the dots stay behind what is drawn. */
+  mix-blend-mode: lighten;
 }
 
 /* Excalidraw: match KNote surfaces and keep only what the dock does not cover. */
@@ -1231,6 +1280,10 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 .knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button:enabled:hover {
   background: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent);
 }
+/* One flat surface: Excalidraw nests a darker box inside each group. */
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) { box-sizing: border-box; height: 2.9rem; align-items: center; padding: .3rem; }
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) :not(button:enabled:hover) { border: 0 !important; background: transparent !important; box-shadow: none !important; }
+.knote-whiteboard .excalidraw :is(.zoom-actions, .undo-redo-buttons) button { height: 2.25rem; min-width: 2.25rem; border-radius: .65rem !important; }
 .knote-whiteboard .excalidraw .App-bottom-bar .Island {
   border: 1px solid var(--board-island-border);
   border-radius: .95rem;
@@ -1694,13 +1747,13 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
    orientations; follow its decision instead of guessing from the width. */
 .board-stage:has(.excalidraw--mobile) { --board-gap: .5rem; }
 .board-stage:has(.excalidraw--mobile) .board-dock { top: auto; bottom: 4.1rem; }
-.board-stage:has(.excalidraw--mobile) .board-style { display: none; }
+.board-stage:has(.excalidraw--mobile) .board-style { top: auto; bottom: 7.9rem; max-width: calc(100% - 2 * var(--board-gap)); overflow-x: auto; padding-inline-start: .3rem; scrollbar-width: none; }
+.board-stage:has(.excalidraw--mobile) .board-style-label, .board-stage:has(.excalidraw--mobile) .board-lock, .board-stage:has(.excalidraw--mobile) .board-divider:has(+ .board-lock) { display: none; }
 .board-stage:has(.excalidraw--mobile) .board-view { top: var(--board-gap); bottom: auto; }
-.board-stage:has(.excalidraw--mobile) [data-balsa="button"] { width: 2.1rem; height: 2.1rem; }
+.board-stage:has(.excalidraw--mobile) :is([data-balsa="button"], #board-colors-trigger) { width: 2.6rem; height: 2.6rem; }
 .board-stage:has(.excalidraw--mobile) :is(.board-dock-group:nth-of-type(4), .board-divider:has(+ .board-dock-group:nth-of-type(4))) { display: none; }
 .board-stage:has(.excalidraw--mobile) .board-dock :is([aria-keyshortcuts="H"], [aria-keyshortcuts="D"], [aria-keyshortcuts="L"]) { display: none; }
 .board-stage:has(.excalidraw--mobile) .board-empty { inset-block-start: 42%; }
-.board-stage:has(.excalidraw--mobile) .board-empty small { display: none; }
 .knote-whiteboard .excalidraw--mobile .App-bottom-bar .Island { background: var(--board-island-bg); }
 .knote-whiteboard .excalidraw--mobile .App-bottom-bar :is(button, .ToolIcon__icon) { border-radius: .6rem; }
 @container board (max-width: 480px) {
@@ -1709,7 +1762,7 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
   .knote-whiteboard-title input.knote-title-field { font-size: .88rem !important; }
 }
 @media (pointer: coarse) {
-  .board-empty small, .board-starters kbd { display: none; }
+  .board-dock { scrollbar-width: none; }
 }
 
 /* Selection frame and handles on the canvas: neutral instead of Excalidraw violet.

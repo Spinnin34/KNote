@@ -36,6 +36,7 @@ import PageIconPicker from '@/components/PageIconPicker.vue';
 import WorkspaceTransfer from '@/components/WorkspaceTransfer.vue';
 import McpAccess from '@/components/workspace/McpAccess.vue';
 import FolderContents from '@/components/workspace/FolderContents.vue';
+import MobileTabBar from '@/components/workspace/MobileTabBar.vue';
 import HomeDashboard from '@/components/workspace/HomeDashboard.vue';
 import CreatePageDialog from '@/components/workspace/CreatePageDialog.vue';
 import WorkspacePreferencesDialog from '@/components/workspace/WorkspacePreferencesDialog.vue';
@@ -51,6 +52,7 @@ import LivePresence from '@/components/live/LivePresence.vue';
 import PageAccess from '@/components/live/PageAccess.vue';
 import { liveContextKey, liveEntryAttributes } from '@/domain/live/context';
 import type { LiveInvitation, LivePerson } from '@/domain/live/protocol';
+import { useTouchNavigation } from '@/composables/useTouchNavigation';
 import { isSharedPageId, ownPages, personColor, sharedPageRef } from '@/domain/live/shared-pages';
 import type { CalendarModelValue } from '@/components/ui/Calendar.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
@@ -187,6 +189,8 @@ const {
 const persistenceEnabled = ref(isDesktopRuntime());
 
 const activePage = computed(() => pages.value.find((page) => page.id === selectedId.value) ?? null);
+/** The board, the code editor and an open task need the bottom edge for themselves. */
+const tabBarVisible = computed(() => !entryInspectorOpen.value && !['whiteboard', 'code'].includes(activePage.value?.type ?? ''));
 const karmancosDisplayName = computed(() => {
   const profile = karmancosProfile.value;
   if (!profile) return 'Nombre no disponible';
@@ -692,6 +696,19 @@ function onSidebarSelect(item: { id: string }): void {
     return;
   }
   setActive(item.id);
+}
+/** On a touch screen a sideways swipe opens the navigation, closes it, or leaves the open task. */
+useTouchNavigation((direction, target) => {
+  if (mobileSidebarOpen.value) {
+    if (direction === 'left') mobileSidebarOpen.value = false;
+    return;
+  }
+  if (direction !== 'right' || window.innerWidth >= 1024 || target.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+  if (entryInspectorOpen.value) closeEntryDetails();
+  else mobileSidebarOpen.value = true;
+});
+function skipToContent(): void {
+  document.getElementById('knote-content')?.focus();
 }
 function goHome(): void { setActive('home'); }
 function goBreadcrumb(item: NavigationLink, event: MouseEvent): void {
@@ -1268,7 +1285,8 @@ onBeforeUnmount(() => {
       <strong>Revisa tus espacios para continuar</strong>
       <span>Los cambios locales se conservan.</span>
     </div>
-    <div v-if="appReady" class="knote-shell" :data-density="preferences.density" :data-width="preferences.width" :data-sidebar="sidebarMode" :data-sidebar-hidden="sidebarHidden || undefined" :style="appPreferencesStyle">
+    <div v-if="appReady" class="knote-shell" :data-density="preferences.density" :data-width="preferences.width" :data-sidebar="sidebarMode" :data-sidebar-hidden="sidebarHidden || undefined" :data-tabbar="tabBarVisible || undefined" :style="appPreferencesStyle">
+    <button type="button" class="knote-skip" @click="skipToContent">Saltar al contenido</button>
     <button
       v-if="sidebarMode !== 'fixed'"
       class="knote-edge-trigger"
@@ -1506,7 +1524,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main :key="selectedId" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard', 'knote-canvas--tasks': activePage?.type === 'tasks', 'knote-canvas--reading': activePage?.type === 'doc' || activePage?.type === 'folder' || activePage?.type === 'tasks', 'knote-canvas--wide': activePage?.type === 'board' || activePage?.type === 'database' || activePage?.type === 'calendar' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
+      <main id="knote-content" :key="selectedId" tabindex="-1" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard', 'knote-canvas--tasks': activePage?.type === 'tasks', 'knote-canvas--reading': activePage?.type === 'doc' || activePage?.type === 'folder' || activePage?.type === 'tasks', 'knote-canvas--wide': activePage?.type === 'board' || activePage?.type === 'database' || activePage?.type === 'calendar' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
         <HomeDashboard
           v-if="!activePage"
           v-model:quick-capture="quickCapture"
@@ -1782,6 +1800,7 @@ onBeforeUnmount(() => {
         @import-pdf="(pdf) => submitNewPage(undefined, pdf)"
       />
 
+            <MobileTabBar v-if="tabBarVisible" :home="!activePage" :menu-open="mobileSidebarOpen" @home="goHome" @search="commandOpen = true" @create="openCreatePage('doc')" @menu="mobileSidebarOpen = true" />
             <WorkspacePreferencesDialog
         v-model="preferencesOpen"
         :preferences="preferences"

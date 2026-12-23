@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { ref } from 'vue';
+import { applyTextSize, readTextSize, textSizeOptions, type TextSize } from '@/lib/text-size';
 import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
 import SegmentedChoice from '@/components/workspace/SegmentedChoice.vue';
@@ -12,6 +14,11 @@ const sidebarOptions: { id: SidebarMode; label: string; description: string }[] 
   { id: 'floating', label: 'Flotante', description: 'Aparece al acercarte al borde' },
 ];
 const isOpen = defineModel<boolean>({ required: true });
+const textSize = ref(readTextSize());
+function setTextSize(size: TextSize): void {
+  textSize.value = size;
+  applyTextSize(size);
+}
 const emit = defineEmits<{
   'set-preference': [key: 'glass', value: GlassStrength];
   'set-sidebar-mode': [value: SidebarMode];
@@ -38,6 +45,10 @@ const emit = defineEmits<{
         <h4 id="settings-view">Apariencia y lectura</h4>
         <div class="knote-settings-list">
           <div class="knote-settings-row">
+            <div><strong>Tamaño del texto</strong><small>Agranda toda la interfaz. Solo cambia en este dispositivo.</small></div>
+            <SegmentedChoice label="Tamaño del texto" :options="textSizeOptions" :value="textSize" @change="setTextSize" />
+          </div>
+          <div class="knote-settings-row">
             <div><strong>Ancho de página</strong><small>{{ widthOptions.find((option) => option.id === preferences.width)?.description }}</small></div>
             <SegmentedChoice label="Ancho de página" :options="widthOptions" :value="preferences.width" @change="emit('set-width', $event)" />
           </div>
@@ -63,7 +74,7 @@ const emit = defineEmits<{
     </div>
     <template #footer>
       <div class="knote-settings-footer">
-        <Button variant="soft" color="neutral" size="sm" @click="emit('reset')">Restablecer</Button>
+        <Button variant="soft" color="neutral" size="sm" @click="setTextSize('normal'); emit('reset')">Restablecer</Button>
         <Button variant="solid" color="primary" size="sm" @click="isOpen = false">Listo</Button>
       </div>
     </template>

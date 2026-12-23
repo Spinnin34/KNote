@@ -62,7 +62,7 @@ const trigger = ref<HTMLElement | null>(null);
 const tooltip = ref<HTMLElement | null>(null);
 const resolvedPalette = ref<string>();
 const resolvedSide = ref<AnchoredSide>(props.side);
-const position = ref({ left: 0, top: 0, maxWidth: 0, maxHeight: 0 });
+const position = ref({ left: 0, top: 0, maxWidth: window.innerWidth - 16, maxHeight: window.innerHeight - 16 });
 let openTimer: ReturnType<typeof setTimeout> | undefined;
 let closeTimer: ReturnType<typeof setTimeout> | undefined;
 

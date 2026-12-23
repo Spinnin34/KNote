@@ -77,7 +77,8 @@ const origin = ref<HTMLElement | null>(null);
 const growsUp = ref(false);
 const resolvedPalette = ref<string>();
 const resolvedSide = ref<AnchoredSide>(props.side);
-const position = ref({ left: 0, top: 0, maxWidth: 0, maxHeight: 0 });
+// The panel is measured before it is placed, so it cannot start out squeezed to nothing.
+const position = ref({ left: 0, top: 0, maxWidth: window.innerWidth - 16, maxHeight: window.innerHeight - 16 });
 
 const variantClasses: Readonly<Record<PopupVariant, string[]>> = {
   surface: ["border-balsa-border-strong bg-balsa-surface-elevated text-balsa-surface-elevated-foreground"],
@@ -128,9 +129,6 @@ function handleViewportChange(event: Event): void {
 function updatePosition(): void {
   if (!trigger.value || !panel.value || !model.value) return;
   if (props.unified) {
-    // Before its first placement the panel is still held at zero width; measure it at its real size.
-    panel.value.style.maxWidth = `${window.innerWidth - 16}px`;
-    panel.value.style.maxHeight = "none";
     const place = placeOverTrigger(trigger.value, panel.value, props.align);
     growsUp.value = place.up;
     position.value = { left: place.left, top: place.top, maxWidth: window.innerWidth - 16, maxHeight: place.maxHeight };
