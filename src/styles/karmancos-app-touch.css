@@ -32,8 +32,6 @@
   .knote-shell[data-tabbar] .knote-home-search { display: none; }
   .knote-shell[data-tabbar] .knote-topbar-left { padding-left: .35rem; }
   body:has(.knote-tabbar) [data-balsa="toast-viewport"] { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
-  /* While writing, the keyboard takes that room. */
-  .knote-shell:has(.knote-main :is(input:not([type="checkbox"], [type="file"]), textarea, [contenteditable="true"]):focus) .knote-tabbar { display: none; }
 
   /* An open task is the page, not a card floating over it. */
   .knote-main--inspector .knote-entry-inspector { height: calc(100dvh - var(--knote-topbar-height, 3rem)); margin: 0; }

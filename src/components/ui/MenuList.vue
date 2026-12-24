@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Check, ChevronRight } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from "vue";
+import { visibleArea } from "@/lib/visible-area";
 import { roundedClasses, type Rounded } from "./form";
 import type { Shadow, ThemeInput } from "./theme";
 import type { ActionColor } from "./types";
@@ -226,11 +227,19 @@ onMounted(() => {
       placement.top = "100%";
       placement.marginLeft = "0";
     }
-    if (placement.top === undefined && rect.bottom > window.innerHeight - margin) {
-      placement.top = `${Math.round(window.innerHeight - margin - rect.bottom)}px`;
+    if (placement.top === undefined && rect.bottom > visibleArea().bottom - margin) {
+      placement.top = `${Math.round(visibleArea().bottom - margin - rect.bottom)}px`;
     }
     submenuPlacement.value = placement;
   });
+});
+
+// Unfolded in place on a phone, a submenu changes the size of the whole menu: whoever placed it does so again.
+watch(openSubmenuIndex, async () => {
+  if (!window.matchMedia?.("(max-width: 680px)").matches) return;
+  await nextTick();
+  window.dispatchEvent(new Event("resize"));
+  root.value?.querySelector('[data-balsa="menu-list"]')?.scrollIntoView?.({ block: "nearest" });
 });
 
 // One highlight that slides from option to option instead of each option lighting up on its own.

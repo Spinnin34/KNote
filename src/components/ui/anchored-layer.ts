@@ -1,3 +1,5 @@
+import { visibleArea } from "@/lib/visible-area";
+
 export type AnchoredSide = "top" | "right" | "bottom" | "left";
 export type AnchoredAlign = "start" | "center" | "end";
 export type LayerVariant = "surface" | "outline" | "soft" | "glass";
@@ -30,8 +32,9 @@ function availableSpace(
   side: AnchoredSide,
   padding: number,
 ): number {
-  if (side === "top") return anchor.top - padding;
-  if (side === "bottom") return window.innerHeight - anchor.bottom - padding;
+  const area = visibleArea();
+  if (side === "top") return anchor.top - area.top - padding;
+  if (side === "bottom") return area.bottom - anchor.bottom - padding;
   if (side === "left") return anchor.left - padding;
   return window.innerWidth - anchor.right - padding;
 }
@@ -42,6 +45,7 @@ export function getAnchoredLayerPosition(
   options: PositionOptions,
 ): AnchoredLayerPosition {
   const padding = options.viewportPadding ?? 8;
+  const area = visibleArea();
   const anchorRect = anchor.getBoundingClientRect();
   const layerRect = layer.getBoundingClientRect();
   const width = Math.min(
@@ -51,7 +55,7 @@ export function getAnchoredLayerPosition(
   );
   const height = Math.min(
     layer.offsetHeight || layerRect.height || 240,
-    Math.max(0, window.innerHeight - padding * 2),
+    Math.max(0, area.height - padding * 2),
   );
   const alternate = opposite(options.side);
   const required = (
@@ -93,10 +97,10 @@ export function getAnchoredLayerPosition(
       Math.max(padding, window.innerWidth - width - padding),
     ),
     top: Math.min(
-      Math.max(top, padding),
-      Math.max(padding, window.innerHeight - height - padding),
+      Math.max(top, area.top + padding),
+      Math.max(area.top + padding, area.bottom - height - padding),
     ),
     maxWidth: window.innerWidth - padding * 2,
-    maxHeight: window.innerHeight - padding * 2,
+    maxHeight: area.height - padding * 2,
   };
 }

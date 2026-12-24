@@ -9,9 +9,11 @@ import './styles/karmancos-app-live.css';
 import './styles/karmancos-app-harmony.css';
 import './styles/karmancos-app-ink.css';
 import './styles/karmancos-app-touch.css';
+import './styles/karmancos-app-phone.css';
 import { karmancosTheme } from '@/themes/karmancos';
 import { createDesignThemeStore } from '@/theme/theme-store';
 import { applyTextSize, readTextSize } from '@/lib/text-size';
+import { watchVisibleArea } from '@/lib/visible-area';
 import { bootstrapDesktopVault, isDesktopRuntime } from '@/lib/desktop-vault';
 
 // /carga keeps the startup screen from index.html looping, without opening the app.
@@ -27,5 +29,6 @@ if (window.location.pathname.replace(/\/$/, '') === '/carga') {
   designThemeStore.selectTheme(karmancosTheme.id);
 
   applyTextSize(readTextSize());
+  watchVisibleArea();
   createApp(App).mount('#app');
 }

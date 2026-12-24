@@ -243,7 +243,9 @@ function focusInitialElement(): void {
   );
   const typable = first instanceof HTMLTextAreaElement
     || (first instanceof HTMLInputElement && ["text", "search", "url", "email", "password"].includes(first.type));
-  (typable && !first.readOnly ? first : dialog)?.focus();
+  // On a touch screen the keyboard would cover what the dialog is about to ask, unless writing is all it is for.
+  const surprising = window.matchMedia?.("(pointer: coarse)").matches && !first?.matches('[autofocus], [role="combobox"]');
+  (typable && !first.readOnly && !surprising ? first : dialog)?.focus();
 }
 
 function handleKeydown(event: KeyboardEvent): void {

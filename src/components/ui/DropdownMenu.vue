@@ -8,6 +8,7 @@ import {
   useAttrs,
   watch,
 } from "vue";
+import { visibleArea } from "@/lib/visible-area";
 import {
   getAnchoredLayerPosition,
   type AnchoredAlign,
@@ -111,7 +112,7 @@ function updatePosition(): void {
     surface.style.minWidth = `${Math.max(trigger.value.offsetWidth + 2, Math.min(192, window.innerWidth - 16))}px`;
     const place = placeOverTrigger(trigger.value, surface, props.align);
     growsUp.value = place.up;
-    position.value = { left: place.left, top: place.top, maxHeight: window.innerHeight - 16 };
+    position.value = { left: place.left, top: place.top, maxHeight: visibleArea().height - 16 };
     return;
   }
   const next = getAnchoredLayerPosition(trigger.value, layer.value, {

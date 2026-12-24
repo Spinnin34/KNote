@@ -1,3 +1,4 @@
+import { visibleArea } from "@/lib/visible-area";
 /** Shared motion and press-drag-release behaviour for every menu that opens from a button. */
 
 const OPEN_MS = 340;
@@ -58,8 +59,9 @@ export function placeOverTrigger(trigger: HTMLElement, surface: HTMLElement, ali
   const rect = trigger.getBoundingClientRect();
   const margin = 8;
   const border = borderOf(surface);
-  const below = window.innerHeight - margin - rect.top;
-  const above = rect.bottom - margin;
+  const area = visibleArea();
+  const below = area.bottom - margin - rect.top;
+  const above = rect.bottom - margin - area.top;
   const width = surface.offsetWidth;
   const wanted = surface.scrollHeight + border * 2;
   const up = wanted > below && above > below;

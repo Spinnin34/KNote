@@ -8,6 +8,7 @@ import {
   useAttrs,
   watch,
 } from "vue";
+import { visibleArea } from "@/lib/visible-area";
 import type { Rounded } from "./form";
 import MenuList from "./MenuList.vue";
 import type { MenuItem, MenuSelection, MenuVariant } from "./menu";
@@ -89,9 +90,9 @@ function clampPosition(): void {
     }
     : {
       left: padding,
-      top: padding,
+      top: visibleArea().top + padding,
       right: window.innerWidth - padding,
-      bottom: window.innerHeight - padding,
+      bottom: visibleArea().bottom - padding,
     };
   const left = Math.min(
     Math.max(requestedPosition.value.left, bounds.left),

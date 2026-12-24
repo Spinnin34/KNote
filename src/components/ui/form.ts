@@ -192,6 +192,7 @@ export function getAnchoredPopupPosition(
     window.innerWidth - viewportPadding * 2,
   );
   const height = popup.offsetHeight || popupRect.height || fallbackHeight;
+  const area = visibleArea();
   const maxLeft = Math.max(
     viewportPadding,
     window.innerWidth - width - viewportPadding,
@@ -201,9 +202,9 @@ export function getAnchoredPopupPosition(
     width,
     left: Math.min(Math.max(triggerRect.left, viewportPadding), maxLeft),
     top:
-      triggerRect.bottom + gap + height <= window.innerHeight - viewportPadding
+      triggerRect.bottom + gap + height <= area.bottom - viewportPadding
         ? triggerRect.bottom + gap
-        : Math.max(viewportPadding, triggerRect.top - height - gap),
+        : Math.max(area.top + viewportPadding, triggerRect.top - height - gap),
   };
 }
 
@@ -219,4 +220,5 @@ export function getFieldStateColorClass(status: FieldStatus): string {
   return "text-balsa-muted-foreground";
 }
 import { CircleAlert, CircleCheckBig } from "@lucide/vue";
+import { visibleArea } from "@/lib/visible-area";
 import type { IconComponent } from "./Icon.vue";

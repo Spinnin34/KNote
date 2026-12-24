@@ -59,6 +59,7 @@ const portalPresentation = computed(() => theme.presentationForPortal(anchor.val
 const drawer = ref<HTMLDialogElement | null>(null);
 const resolvedPalette = ref<string>();
 const dragOffset = ref(0);
+const pulling = ref(false);
 const isPresent = ref(false);
 const motionState = ref<"closed" | "opening" | "open" | "closing">("closed");
 let returnFocus: HTMLElement | null = null;
@@ -132,6 +133,7 @@ const drawerStyle = computed(() => {
         ? `translateY(${signedOffset}px)`
         : `translateX(${signedOffset}px)`
       : undefined,
+    ...(pulling.value ? { transition: "none" } : {}),
     ...(typeof attrs.style === "object" ? attrs.style : {}),
   };
 });
@@ -207,7 +209,7 @@ function pointerCoordinate(event: PointerEvent): number {
 
 function beginDrag(event: PointerEvent): void {
   if (!props.dismissible) return;
-  dragging = true;
+  dragging = pulling.value = true;
   dragStart = pointerCoordinate(event);
   (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
 }
@@ -221,10 +223,38 @@ function updateDrag(event: PointerEvent): void {
 
 function endDrag(): void {
   if (!dragging) return;
-  dragging = false;
-  const shouldClose = dragOffset.value >= 80;
-  dragOffset.value = 0;
-  if (shouldClose) dismiss();
+  dragging = pulling.value = false;
+  // Let go far enough it keeps going down from where the finger left it.
+  if (dragOffset.value >= 80) dismiss();
+  else dragOffset.value = 0;
+}
+
+/** A sheet also comes down by pulling its content, once that content is at its very top. */
+let touchPull: { y: number; scroller: HTMLElement | null } | null = null;
+function beginTouchPull(event: TouchEvent): void {
+  const target = event.target as Element;
+  touchPull = null;
+  if (!props.showHandle || props.side !== "bottom" || !props.dismissible || event.touches.length !== 1 || dragging) return;
+  if (target.closest('input, textarea, [contenteditable="true"], [data-no-pull]')) return;
+  touchPull = { y: event.touches[0].clientY, scroller: target.closest<HTMLElement>("[data-pull-from]") };
+}
+function moveTouchPull(event: TouchEvent): void {
+  if (!touchPull) return;
+  const delta = event.touches[0].clientY - touchPull.y;
+  if (!pulling.value) {
+    if (delta < -6 || (touchPull.scroller?.scrollTop ?? 0) > 0) { touchPull = null; return; }
+    if (delta < 8) return;
+    pulling.value = true;
+  }
+  if (event.cancelable) event.preventDefault();
+  dragOffset.value = Math.max(0, delta - 8);
+}
+function endTouchPull(): void {
+  if (!touchPull || !pulling.value) { touchPull = null; return; }
+  touchPull = null;
+  pulling.value = false;
+  if (dragOffset.value >= 80) dismiss();
+  else dragOffset.value = 0;
 }
 
 function restoreAfterClose(): void {
@@ -236,6 +266,7 @@ function restoreAfterClose(): void {
 function finishClose(): void {
   if (drawer.value?.open && !props.contained) drawer.value.close();
   isPresent.value = false;
+  dragOffset.value = 0;
   motionState.value = "closed";
   restoreAfterClose();
 }
@@ -329,11 +360,16 @@ onBeforeUnmount(() => {
         @cancel="handleCancel"
         @click="handleBackdropClick"
         @keydown="handleKeydown"
+        @touchstart.passive="beginTouchPull"
+        @touchmove="moveTouchPull"
+        @touchend="endTouchPull"
+        @touchcancel="endTouchPull"
       >
         <div
           v-if="props.showHandle"
           :class="handleClasses"
           aria-hidden="true"
+          data-no-pull
           @pointerdown="beginDrag"
           @pointermove="updateDrag"
           @pointerup="endDrag"

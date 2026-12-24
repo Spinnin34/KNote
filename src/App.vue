@@ -36,6 +36,7 @@ import PageIconPicker from '@/components/PageIconPicker.vue';
 import WorkspaceTransfer from '@/components/WorkspaceTransfer.vue';
 import McpAccess from '@/components/workspace/McpAccess.vue';
 import FolderContents from '@/components/workspace/FolderContents.vue';
+import MobilePages from '@/components/workspace/MobilePages.vue';
 import MobileTabBar from '@/components/workspace/MobileTabBar.vue';
 import HomeDashboard from '@/components/workspace/HomeDashboard.vue';
 import CreatePageDialog from '@/components/workspace/CreatePageDialog.vue';
@@ -78,6 +79,7 @@ import { useCloudWorkspace } from '@/composables/useCloudWorkspace';
 import { useLiveCollaboration } from '@/composables/useLiveCollaboration';
 import { useDatabaseWorkspace } from '@/composables/useDatabaseWorkspace';
 import { useKarmancosAuth } from '@/composables/useKarmancosAuth';
+import { pushAddress, useBackToClose } from '@/composables/useBackToClose';
 import { makeId } from '@/domain/workspace/ids';
 import type { CloudSnapshot } from '@/lib/cloud-cache';
 
@@ -130,6 +132,14 @@ const pageContextMenuOpen = ref(false);
 const pageMenuTargetId = ref<string | null>(null);
 const toastActions = new Map<string, () => void>();
 const mobileSidebarOpen = ref(false);
+/** A phone gets its pages as a sheet by the thumb; wider touch screens keep the side panel. */
+const phoneQuery = window.matchMedia?.('(max-width: 680px)');
+const onPhone = ref(Boolean(phoneQuery?.matches));
+const updateOnPhone = () => { onPhone.value = Boolean(phoneQuery?.matches); };
+phoneQuery?.addEventListener('change', updateOnPhone);
+onBeforeUnmount(() => phoneQuery?.removeEventListener('change', updateOnPhone));
+const pagesSheetOpen = computed({ get: () => onPhone.value && mobileSidebarOpen.value, set: (open) => { mobileSidebarOpen.value = open; } });
+const sidePanelOpen = computed({ get: () => !onPhone.value && mobileSidebarOpen.value, set: (open) => { mobileSidebarOpen.value = open; } });
 const createModalOpen = ref(false);
 const preferencesOpen = ref(false);
 const accountModalOpen = ref(false);
@@ -164,7 +174,7 @@ const quickCapture = ref('');
 const commandOpen = ref(false);
 const documentEditor = ref<{ focusEnd: () => void } | null>(null);
 // The phone navigation is a modal layer of its own: it has to leave before another dialog can be used.
-watch([createModalOpen, preferencesOpen, commandOpen], (open) => { if (open.some(Boolean)) mobileSidebarOpen.value = false; });
+watch([createModalOpen, preferencesOpen, commandOpen, accountModalOpen], (open) => { if (open.some(Boolean)) mobileSidebarOpen.value = false; });
 const commandQuery = ref('');
 watch(commandOpen, (open) => { if (open) commandQuery.value = ''; });
 watch(pageContextMenuOpen, (open) => { if (!open) scheduleSidebarClose(true); });
@@ -173,6 +183,7 @@ const toasts = ref<readonly ToastItem[]>([]);
 const shareDialogOpen = ref(false);
 const conflictDialogOpen = ref(false);
 let clockTimer: number | undefined;
+useBackToClose([entryInspectorOpen, mobileSidebarOpen, accountModalOpen, preferencesOpen, dataTransferOpen, createModalOpen, entryModalOpen, shareDialogOpen, commandOpen, deleteEntryModalOpen]);
 let toastCounter = 0;
 let removeDesktopCloseListener: (() => void) | undefined;
 let desktopCloseInProgress = false;
@@ -339,6 +350,15 @@ const sidebarGroups = computed<readonly SidebarGroup[]>(() => {
     { id: 'private', label: 'Privado', items: sidebarItemsFor(null), reorderable: true },
     ...(sharedItems.length ? [{ id: 'shared', label: 'Compartido conmigo', items: sharedItems }] : []),
   ];
+});
+const activeAncestorIds = computed<string[]>(() => {
+  const ids: string[] = [];
+  for (let page = activePage.value; page?.parentId && !ids.includes(page.parentId);) {
+    const { parentId } = page;
+    ids.push(parentId);
+    page = pages.value.find((item) => item.id === parentId) ?? null;
+  }
+  return ids;
 });
 const breadcrumbItems = computed(() => {
   if (!activePage.value) return [{ label: 'Mi espacio', href: '#home' }, { label: 'Inicio', current: true }];
@@ -648,7 +668,7 @@ function setActive(id: string, updateHistory = true): void {
   if (page?.type === 'calendar') selectedDate.value = new Date();
   if (updateHistory) {
     const fragment = id === 'home' ? '' : '#' + encodeURIComponent(id);
-    if (window.location.hash !== fragment) window.history.pushState({ pageId: id }, '', window.location.pathname + window.location.search + fragment);
+    if (window.location.hash !== fragment) pushAddress({ pageId: id }, window.location.pathname + window.location.search + fragment);
   }
 }
 function updateWhiteboard(page: WorkspacePage, content: string): void {
@@ -721,7 +741,7 @@ useTouchNavigation((direction, target) => {
   }
   if (direction !== 'right' || window.innerWidth >= 1024 || target.closest('[role="dialog"], [role="menu"], [role="listbox"]')) return;
   if (entryInspectorOpen.value) closeEntryDetails();
-  else mobileSidebarOpen.value = true;
+  else if (!onPhone.value) mobileSidebarOpen.value = true;
 });
 function skipToContent(): void {
   document.getElementById('knote-content')?.focus();
@@ -1320,7 +1340,7 @@ onBeforeUnmount(() => {
       ref="sidebarRef"
       :model-value="selectedId"
       v-model:collapsed="sidebarCollapsed"
-      v-model:mobile-open="mobileSidebarOpen"
+      v-model:mobile-open="sidePanelOpen"
       class="knote-sidebar"
       label="Navegación de KNote"
       :groups="sidebarGroups"
@@ -1813,6 +1833,21 @@ onBeforeUnmount(() => {
         @import-pdf="(pdf) => submitNewPage(undefined, pdf)"
       />
 
+      <MobilePages
+        v-if="onPhone"
+        v-model="pagesSheetOpen"
+        :groups="sidebarGroups"
+        :active-id="selectedId"
+        :ancestors="activeAncestorIds"
+        :account="{ name: isDesktopRuntime() ? 'Mi espacio' : accountTriggerName, status: accountStatus.label, state: accountStatus.state, initials: karmancosProfile ? karmancosInitials : 'K', picture: karmancosProfile?.picture ?? undefined, canOpen: !isDesktopRuntime() }"
+        @open="(id) => onSidebarSelect({ id })"
+        @menu="openSidebarPageMenu"
+        @add="(item) => openCreatePage('doc', item.id)"
+        @home="goHome"
+        @create="openCreatePage('doc')"
+        @account="accountModalOpen = true"
+        @settings="preferencesOpen = true"
+      />
             <MobileTabBar v-if="tabBarVisible" :home="!activePage" :menu-open="mobileSidebarOpen" @home="goHome" @search="commandOpen = true" @create="openCreatePage('doc')" @menu="mobileSidebarOpen = true" />
             <WorkspacePreferencesDialog
         v-model="preferencesOpen"

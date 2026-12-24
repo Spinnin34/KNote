@@ -917,6 +917,14 @@ function deleteContextTargetBlock(): void {
   finishBlockAction(focusTarget);
 }
 function commandPosition(anchor: HTMLElement, align: 'start' | 'end' = 'start'): Record<string, string> {
+  if (touchInterface.value && window.innerWidth <= 680) {
+    // On a phone the picker rests on the keyboard, always in the same place, with room for a good few options.
+    const view = viewportBox();
+    return {
+      left: '.5rem', right: '.5rem', width: 'auto', bottom: `${Math.max(0, window.innerHeight - view.top - view.height) + 8}px`,
+      '--knote-command-list-height': `${Math.max(96, Math.min(view.height * .55, view.height - 130))}px`,
+    };
+  }
   const rect = anchor.getBoundingClientRect();
   const viewport = window.visualViewport;
   const viewportTop = viewport?.offsetTop ?? 0;

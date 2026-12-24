@@ -8,6 +8,7 @@ import {
   ref,
   watch,
 } from "vue";
+import { visibleArea } from "@/lib/visible-area";
 import Button from "./Button.vue";
 import Input from "./Input.vue";
 import Select, { type SelectOption } from "./Select.vue";
@@ -526,6 +527,7 @@ function positionPopover(): void {
   const height = popoverRect.height || 360;
   const viewportPadding = 12;
   const gap = 8;
+  const area = visibleArea();
   const centeredLeft = triggerRect.left + triggerRect.width / 2 - width / 2;
   popoverLeft.value = clamp(
     centeredLeft,
@@ -533,9 +535,9 @@ function positionPopover(): void {
     Math.max(viewportPadding, window.innerWidth - width - viewportPadding),
   );
   popoverTop.value =
-    triggerRect.bottom + gap + height <= window.innerHeight - viewportPadding
+    triggerRect.bottom + gap + height <= area.bottom - viewportPadding
       ? triggerRect.bottom + gap
-      : Math.max(viewportPadding, triggerRect.top - height - gap);
+      : Math.max(area.top + viewportPadding, triggerRect.top - height - gap);
 }
 
 async function openPicker(): Promise<void> {

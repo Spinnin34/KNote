@@ -1,0 +1,160 @@
+/* The phone in the hand: the sheet with the pages, and every surface fitted to what the keyboard leaves visible.
+   `data-keyboard`, --knote-vt, --knote-vh and --knote-kb come from src/lib/visible-area.ts. */
+
+/* ── Pages: a sheet that rises from the tab bar ───────────────────────────── */
+#knote-pages-sheet {
+  width: 100%; max-width: none; height: min(46rem, calc(var(--knote-vh, 100dvh) - 2.75rem - env(safe-area-inset-top))); max-height: none;
+  padding: 0 !important; border: 0; border-top: 1px solid var(--knote-hairline); border-radius: 1.4rem 1.4rem 0 0;
+  background: color-mix(in oklab, var(--balsa-role-foreground) 5%, var(--balsa-role-background)); opacity: 1;
+  transition-duration: 300ms; transition-timing-function: cubic-bezier(.2, .9, .25, 1); overscroll-behavior: contain;
+}
+#knote-pages-sheet::backdrop { background: rgb(0 0 0 / .6); backdrop-filter: none; }
+#knote-pages-sheet > header { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); padding: 0; border: 0; pointer-events: none; }
+#knote-pages-sheet > [data-no-pull] { top: .55rem; width: 2.4rem; height: .28rem; background: color-mix(in oklab, var(--balsa-role-foreground) 28%, transparent); touch-action: none; }
+/* The bar is thin to look at and wide to grab. */
+#knote-pages-sheet > [data-no-pull]::before { position: absolute; inset: -.6rem -9rem -.7rem; content: ""; }
+#knote-pages-sheet > header + div { display: flex; overflow: hidden; padding: 0; }
+.knote-pages { display: flex; width: 100%; min-height: 0; flex-direction: column; }
+.knote-pages :is(button, input) { font: inherit; -webkit-tap-highlight-color: transparent; }
+.knote-pages :is(button, a):focus-visible { outline: 2px solid var(--knote-focus-border); outline-offset: -2px; }
+.knote-pages-top { display: flex; align-items: center; gap: .45rem; padding: 1.35rem 1rem .7rem; }
+.knote-pages-account { display: flex; min-width: 0; min-height: 2.75rem; flex: 1; align-items: center; gap: .7rem; padding: 0; border: 0; border-radius: .7rem; background: none; color: var(--balsa-role-foreground); text-align: left; }
+.knote-pages-account > span:last-child { display: grid; min-width: 0; gap: .05rem; }
+.knote-pages-account strong { overflow: hidden; font-size: .95rem; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
+.knote-pages-account small { overflow: hidden; color: var(--balsa-role-secondary); font-size: .74rem; text-overflow: ellipsis; white-space: nowrap; }
+.knote-pages-round { display: grid; width: 2.75rem; height: 2.75rem; flex: none; place-items: center; border: 0; border-radius: 50%; background: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); color: var(--balsa-role-foreground); }
+.knote-pages-round svg { width: 1.15rem; height: 1.15rem; }
+.knote-pages-round:active { background: color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent); }
+.knote-pages-search { display: flex; height: 2.9rem; flex: none; align-items: center; gap: .65rem; margin: 0 1rem; padding: 0 .4rem 0 .9rem; border: 1px solid transparent; border-radius: .9rem; background: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); color: var(--balsa-role-secondary); }
+.knote-pages-search:focus-within { border-color: var(--knote-focus-border); }
+.knote-pages-search svg { width: 1.1rem; height: 1.1rem; flex: none; }
+.knote-pages-search input { min-width: 0; height: 100%; flex: 1; padding: 0; border: 0; outline: none; background: none; color: var(--balsa-role-foreground); appearance: none; }
+.knote-pages-search input::-webkit-search-cancel-button { display: none; }
+.knote-pages-search input::placeholder { color: var(--balsa-role-secondary); }
+.knote-pages-search button { display: grid; width: 2.3rem; height: 2.3rem; place-items: center; border: 0; border-radius: 50%; background: none; color: inherit; }
+.knote-pages-quick { display: grid; grid-template-columns: 1fr 1fr; gap: .55rem; padding: .65rem 1rem 0; }
+.knote-pages-quick button { display: flex; height: 2.9rem; align-items: center; justify-content: center; gap: .55rem; border: 1px solid var(--knote-hairline); border-radius: .9rem; background: none; color: var(--balsa-role-foreground); font-size: .88rem; font-weight: 560; }
+.knote-pages-quick button svg { width: 1.1rem; height: 1.1rem; }
+.knote-pages-quick button:last-child svg { color: var(--knote-red); }
+.knote-pages-quick button:active, .knote-pages-quick button[aria-current="page"] { background: var(--knote-hover-wash-strong); }
+.knote-pages-groups { display: flex; flex: none; gap: .4rem; overflow-x: auto; padding: .8rem 1rem .55rem; scrollbar-width: none; }
+.knote-pages-groups::-webkit-scrollbar { display: none; }
+.knote-pages-groups button { min-height: 2.35rem; flex: none; padding: 0 .95rem; border: 0; border-radius: 99px; background: color-mix(in oklab, var(--balsa-role-foreground) 7%, transparent); color: var(--balsa-role-secondary); font-size: .82rem; font-weight: 560; }
+.knote-pages-groups button[aria-pressed="true"] { background: var(--balsa-role-foreground); color: var(--balsa-role-background); }
+.knote-pages-list { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: .25rem .6rem calc(1.2rem + env(safe-area-inset-bottom)); }
+.knote-pages-list .knote-sidebar-tree { margin: 0; padding: 0; list-style: none; }
+.knote-pages-list .knote-tree-row { position: relative; }
+.knote-pages-list .knote-tree-link[class] { box-sizing: border-box; min-height: 2.95rem !important; gap: .75rem; padding-left: .7rem; border: 0; border-radius: .8rem; background: none; color: var(--balsa-role-foreground); font-size: .95rem; font-weight: 480; }
+.knote-pages-list .knote-tree-link.is-active { background: var(--knote-hover-wash-strong); font-weight: 600; }
+.knote-pages-list .knote-tree-link:active { background: color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent); }
+.knote-pages-list .knote-tree-actions { opacity: 1; pointer-events: auto; }
+.knote-pages-list .knote-tree-actions button { width: 2.5rem !important; height: 2.75rem !important; }
+.knote-pages-list .knote-tree-action svg { width: 1.15rem; height: 1.15rem; }
+.knote-pages-empty { padding: 2.2rem 1rem; color: var(--balsa-role-secondary); font-size: .88rem; text-align: center; }
+/* Typing: only the question and its answers. */
+html[data-keyboard] #knote-pages-sheet { top: auto; bottom: var(--knote-kb, 0px); height: calc(var(--knote-vh) - .5rem); }
+html[data-keyboard] #knote-pages-sheet .knote-pages-top { display: none; }
+html[data-keyboard] #knote-pages-sheet .knote-pages-search { margin-top: 1.35rem; }
+html[data-keyboard] #knote-pages-sheet .knote-pages-list { padding-bottom: .6rem; }
+
+/* ── The keyboard is open ─────────────────────────────────────────────────── */
+html[data-keyboard] { scroll-padding: 4.5rem 0 4.5rem; }
+html[data-keyboard] .knote-tabbar { display: none; }
+html[data-keyboard] body [data-balsa="toast-viewport"] { bottom: calc(var(--knote-kb, 0px) + 3.75rem) !important; }
+/* Windows live in what is left, wherever the phone has moved it to. */
+html[data-keyboard] [data-balsa="modal-viewport"] { top: var(--knote-vt); bottom: auto; height: var(--knote-vh); }
+html[data-keyboard] [data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) { max-height: calc(var(--knote-vh) - 1rem) !important; padding-bottom: 0 !important; }
+html[data-keyboard] [data-balsa="drawer-panel"]:not(#knote-pages-sheet) { top: var(--knote-vt); bottom: auto; height: var(--knote-vh); max-height: var(--knote-vh); padding-bottom: 0 !important; }
+html[data-keyboard] #knote-command-menu { max-height: calc(var(--knote-vh) - 1rem) !important; }
+html[data-keyboard] [data-balsa="modal-viewport"]:has(> #knote-command-menu) { padding-top: .5rem; }
+@media (max-width: 680px) {
+  /* With little height, the title in one line and the fields: the rest can wait. */
+  html[data-keyboard] [data-balsa="modal-panel"][data-presentation="dialog"]:not(#knote-command-menu) > [data-balsa="modal-header"] { padding-top: 1.25rem; padding-bottom: .35rem; }
+  html[data-keyboard] [data-balsa="modal-panel"][data-presentation="dialog"]:not(#knote-command-menu) > [data-balsa="modal-header"] :is(p, small) { display: none; }
+  html[data-keyboard] [data-balsa="modal-panel"][data-presentation="dialog"]:not(#knote-command-menu) > button[aria-label]:first-child { top: .45rem; right: .5rem; }
+  html[data-keyboard] [data-balsa="modal-panel"][data-presentation="dialog"] > [data-balsa="modal-footer"] { padding-block: .5rem; }
+  html[data-keyboard] #knote-command-menu [data-balsa="command-list"] > :first-child { height: 3.1rem; }
+
+  /* An open task fills the visible part, and it is the task that scrolls, not the page behind it. */
+  html[data-keyboard] .knote-main--inspector .knote-entry-inspector { position: fixed; z-index: 35; top: var(--knote-vt); right: 0; left: 0; height: var(--knote-vh); min-height: 0; max-height: none; background: var(--balsa-role-background); animation: none; }
+  .knote-main--inspector .knote-entry-inspector { min-height: 0; }
+}
+/* Code and boards are a whole screen: that screen is now what the keyboard leaves. */
+@media (max-width: 1023.98px) {
+  html[data-keyboard] .knote-main:has(> :is(.knote-canvas--code, .knote-canvas--whiteboard)) { position: fixed; top: var(--knote-vt); right: 0; left: 0; height: var(--knote-vh); min-height: 0; }
+}
+
+/* The bar over the keyboard: bigger keys, and no empty strip where the phone's edge used to be. */
+.knote-mobile-bar { padding-inline: max(.4rem, env(safe-area-inset-left)) max(.4rem, env(safe-area-inset-right)); }
+.knote-mobile-bar .knote-format-button { height: 2.6rem; min-width: 2.6rem; border-radius: .65rem; }
+.knote-mobile-bar .knote-format-button [data-balsa="icon"] { width: 1.15rem; height: 1.15rem; }
+/* Hiding the keyboard is always at hand, however far the bar has been scrolled. */
+.knote-mobile-bar-close { position: sticky; right: -.4rem; background: color-mix(in oklab, var(--balsa-role-surface) 97%, var(--balsa-role-background)) !important; box-shadow: -.6rem 0 .6rem color-mix(in oklab, var(--balsa-role-surface) 97%, var(--balsa-role-background)); }
+html[data-keyboard] .knote-mobile-bar { padding-bottom: .3rem; }
+@media (max-width: 680px) {
+  .knote-shell:has(.knote-mobile-bar) .knote-canvas { padding-bottom: 45vh; }
+  .knote-editor-command [role="combobox"] { height: 2.75rem; }
+  .knote-block-insert-menu { max-width: none; }
+}
+
+/* ── What a page offers: a sheet of actions by the thumb ──────────────────── */
+@media (max-width: 680px) {
+  body:has(#knote-page-context-menu)::after { position: fixed; z-index: 64; inset: 0; background: rgb(0 0 0 / .55); content: ""; pointer-events: none; animation: knote-fade-in 160ms ease both; }
+  div:has(> #knote-page-context-menu) { top: auto !important; right: .5rem; bottom: calc(.5rem + env(safe-area-inset-bottom)); left: .5rem !important; animation: knote-actions-in 260ms cubic-bezier(.2, .9, .25, 1) both; }
+  #knote-page-context-menu { width: 100% !important; max-width: none !important; border-radius: 1.15rem !important; padding: .45rem !important; }
+  #knote-page-context-menu [role^="menuitem"] { min-height: 3rem !important; border-radius: .75rem; font-size: .95rem; }
+}
+@keyframes knote-fade-in { from { opacity: 0; } }
+@keyframes knote-actions-in { from { transform: translateY(110%); } }
+
+/* A phone lying down has the height of a keyboard's leftovers all the time. */
+@media (max-height: 480px) and (pointer: coarse) {
+  .knote-topbar { min-height: 2.75rem; }
+  [data-balsa="modal-panel"]:not([data-presentation="fullscreen"]) { max-height: calc(var(--knote-vh, 100dvh) - .75rem) !important; }
+  .knote-entry-inspector { min-height: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  div:has(> #knote-page-context-menu), body:has(#knote-page-context-menu)::after { animation: none; }
+}
+
+/* The last lines of a page can be brought up past the keyboard and its bar. */
+@media (max-width: 1023.98px) {
+  html[data-keyboard] .knote-shell .knote-canvas:not(.knote-canvas--code, .knote-canvas--whiteboard) { padding-bottom: calc(var(--knote-kb, 0px) + 7rem) !important; }
+}
+
+/* ── Python on a phone: one row above, and the screen for the code ────────── */
+@media (max-width: 680px) {
+  .knote-main:has(> .knote-canvas--code) { position: relative; }
+  .knote-main:has(> .knote-canvas--code) > .knote-topbar { align-content: start; }
+  .knote-main:has(> .knote-canvas--code) .knote-topbar-left { flex: 1 0 100%; min-height: 2.75rem; }
+  .knote-canvas--code .knote-code-page-heading { position: absolute; z-index: 31; top: .25rem; right: .6rem; left: 3.6rem; min-height: 2.75rem; height: 2.75rem; margin: 0; padding: 0; }
+  .knote-canvas--code .knote-code-page-heading input.knote-title-field { font-size: 1.02rem !important; }
+  html[data-keyboard] .knote-main:has(> .knote-canvas--code) { position: fixed; }
+  html[data-keyboard] .knote-canvas--code .knote-code-workspace, html[data-keyboard] .knote-canvas--code .knote-code-panels { min-height: 0; }
+  html[data-keyboard] .knote-main:has(> .knote-canvas--code):not(:has(.knote-code-page-heading input:focus)) :is(.knote-topbar-left, .knote-code-page-heading) { display: none; }
+  /* While writing code only the code; while answering the script, only the console. */
+  html[data-keyboard] .knote-code-panels { display: block; }
+  html[data-keyboard] .knote-code-panels > [data-balsa="resizable-panel"] { height: 100%; }
+  html[data-keyboard] .knote-code-panels > [data-balsa="resizable-handle"], html[data-keyboard] .knote-code-panels:not(:has(.knote-code-input-row :focus)) > [data-balsa="resizable-handle"] ~ [data-balsa="resizable-panel"],
+  html[data-keyboard] .knote-code-panels:has(.knote-code-input-row :focus) > [data-balsa="resizable-panel"]:first-child, html[data-keyboard] .knote-code-statusbar { display: none; }
+}
+
+/* Writing on the board: the text and the canvas, with the tools back as soon as the keyboard leaves. */
+@media (max-width: 1023.98px) {
+  html[data-keyboard] .board-stage :is(.board-dock, .board-style, .board-view, .board-inspector, .App-bottom-bar, .App-menu_top, .layer-ui__wrapper__footer), html[data-keyboard] .board-stage :is(.board-dock, .board-style, .board-view, .board-inspector, .App-bottom-bar, .App-menu_top, .layer-ui__wrapper__footer) * { visibility: hidden !important; pointer-events: none !important; }
+}
+
+/* The side column only exists on wide screens, and so does the choice of how it behaves. */
+@media (max-width: 1023.98px) { .knote-settings > section[aria-labelledby="settings-sidebar"] { display: none; } }
+
+/* A phone has no side to open a second menu on: it unfolds inside the first, which scrolls when it no longer fits. */
+@media (max-width: 680px) {
+  [data-balsa="menu-list"] [data-balsa="menu-list"] {
+    position: relative !important; inset: auto !important; width: auto !important; min-width: 0 !important; max-width: none !important; margin: .1rem 0 .3rem 1.35rem !important; padding: 0 0 0 .4rem !important;
+    border: 0 !important; border-left: 1px solid var(--knote-hairline) !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; backdrop-filter: none !important; animation: none !important;
+  }
+  [data-balsa="menu-list"]:has([data-balsa="menu-list"]) { max-height: calc(var(--knote-vh, 100dvh) - 1.5rem) !important; overflow: hidden auto !important; overscroll-behavior: contain; }
+  [data-balsa="menu-list"] [data-balsa="menu-list"]:has([data-balsa="menu-list"]) { max-height: none !important; overflow: visible !important; }
+  [data-balsa="menu-list"]:has([data-balsa="menu-list"]) > .menu-glide { display: none; }
+  [data-balsa="menu-list"] button[aria-expanded="true"] > svg:last-child { rotate: 90deg; }
+}

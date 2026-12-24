@@ -16,6 +16,7 @@ import type { WorkspacePage } from '@/domain/workspace/types';
 import { retainBlockImage, saveBlockImage } from '@/lib/block-images';
 import { assetReference, BOARD_IMAGE_LIMIT, boardAssetId, boardFiles, optimizeBoardImage, readAsDataUrl, resolveBoardFiles, storeEmbeddedFile, type BoardFile } from '@/lib/whiteboard-files';
 import { changedStyleKeys, pickWhiteboardStyle, readWhiteboardSettings, writeWhiteboardSettings } from '@/lib/whiteboard-settings';
+import { distanceToShow } from '@/lib/visible-area';
 
 import Button from '@/components/ui/Button.vue';
 import { addRecentColor } from '@/lib/whiteboard-colors';
@@ -264,7 +265,15 @@ function observeViewport(container: HTMLElement) {
     previous = next;
     if (!api.value || !hasContent.value || (!dx && !dy)) return;
     const { scrollX, scrollY, zoom, editingTextElement } = api.value.getAppState();
-    if (editingTextElement) return;
+    if (editingTextElement) {
+      // The keyboard took part of the board: bring what is being written back into view.
+      const text = container.querySelector('.excalidraw-wysiwyg')?.getBoundingClientRect();
+      if (!text) return;
+      const { top, bottom } = container.getBoundingClientRect();
+      const move = distanceToShow(text.top, text.bottom, top + 24, bottom - 32);
+      if (move) api.value.updateScene({ appState: { scrollY: scrollY - move / zoom.value }, captureUpdate: CaptureUpdateAction.NEVER });
+      return;
+    }
     api.value.updateScene({
       appState: { scrollX: scrollX + dx / (2 * zoom.value), scrollY: scrollY + dy / (2 * zoom.value) },
       captureUpdate: CaptureUpdateAction.NEVER,
