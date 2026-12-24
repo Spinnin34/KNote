@@ -9,6 +9,14 @@ describe('visibleArea', () => {
     seen({ offsetTop: 40, height: 300 });
     expect(visibleArea()).toMatchObject({ top: 40, height: 300, bottom: 340 });
   });
+  it('keeps clear of the bar an iPhone floats over the keyboard', () => {
+    seen({ height: window.innerHeight - 300 });
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X)');
+    expect(visibleArea().height).toBe(window.innerHeight - 320);
+    seen({ height: window.innerHeight });
+    expect(visibleArea().height).toBe(window.innerHeight);
+    vi.restoreAllMocks();
+  });
   it('ignores pinching in', () => {
     seen({ scale: 2, height: 300 });
     expect(visibleArea()).toMatchObject({ top: 0, height: window.innerHeight });

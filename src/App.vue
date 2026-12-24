@@ -45,7 +45,6 @@ import ShortcutsDialog from '@/components/workspace/ShortcutsDialog.vue';
 import PageEntryDialog from '@/components/workspace/PageEntryDialog.vue';
 import DeleteEntryDialog from '@/components/workspace/DeleteEntryDialog.vue';
 import DatabaseWorkspace from '@/components/workspace/DatabaseWorkspace.vue';
-import CloudImportDialog from '@/components/workspace/CloudImportDialog.vue';
 import CloudConflictDialog from '@/components/workspace/CloudConflictDialog.vue';
 import SaveCloud, { type SaveCloudState } from '@/components/workspace/SaveCloud.vue';
 import PageShareDialog from '@/components/workspace/PageShareDialog.vue';
@@ -82,6 +81,7 @@ import { useLiveCollaboration } from '@/composables/useLiveCollaboration';
 import { useDatabaseWorkspace } from '@/composables/useDatabaseWorkspace';
 import { useKarmancosAuth } from '@/composables/useKarmancosAuth';
 import { pushAddress, useBackToClose } from '@/composables/useBackToClose';
+import { pageToResume, saveLastPage } from '@/lib/last-page';
 import { makeId } from '@/domain/workspace/ids';
 import type { CloudSnapshot } from '@/lib/cloud-cache';
 
@@ -112,6 +112,11 @@ function pageIdFromHash(): string {
   return pages.value.find((page) => page.id === shared?.page || sharedPageRef(page.id)?.page === requestedId)?.id ?? 'home';
 }
 const selectedId = ref(pageIdFromHash());
+/** The page KNote was left on, until it is open again or another one is chosen. */
+let resumePage = isPublicRoute ? null : pageToResume();
+/** Until everything has loaded, being on the home page only means that the right one is not here yet. */
+let started = false;
+watch(selectedId, (id) => { if (started) saveLastPage(id); });
 const SIDEBAR_STORAGE_KEY = 'knote.sidebar-mode.v1';
 function readSidebarMode(): SidebarMode {
   try { return localStorage.getItem(SIDEBAR_STORAGE_KEY) === 'floating' ? 'floating' : 'fixed'; }
@@ -570,25 +575,13 @@ function goToPerson(person: LivePerson): void {
 async function startLive(): Promise<void> {
   if (!cloudWorkspace.active.value || !cloudWorkspace.ready.value) return;
   await live.start();
-  syncPageFromHistory();
+  openStartPage();
 }
 const appReady = cloudWorkspace.ready;
-const cloudImportPreview = cloudWorkspace.importPreview;
 if (!isPublicRoute) {
-  watch(() => !appReady.value && !cloudImportPreview.value, setStartupSplash, { immediate: true, flush: 'post' });
+  watch(() => !appReady.value, setStartupSplash, { immediate: true, flush: 'post' });
 }
 const cloudConflict = computed(() => cloudWorkspace.conflicts.value[0] ?? null);
-async function chooseCloudImport(choice: 'merge' | 'cloud'): Promise<void> {
-  await cloudWorkspace.chooseImport(choice);
-  if (cloudWorkspace.ready.value) {
-    persistenceEnabled.value = true;
-    if (cloudWorkspace.active.value) persist();
-    void startLive();
-  }
-}
-function closeCloudImport(): void {
-  if (cloudImportPreview.value) void chooseCloudImport('cloud');
-}
 watch(() => cloudWorkspace.conflicts.value.length, (count) => {
   conflictDialogOpen.value = count > 0;
 });
@@ -665,6 +658,7 @@ watch([detailEntryId, entryInspectorOpen], () => { detailTagsText.value = detail
 watch(detailEntryId, () => { subtasksOpen.value = false; });
 watch([entryInspectorOpen, detailEntryId], ([open, entry]) => { live.setCursor(open && entry ? { entry } : null); });
 function setActive(id: string, updateHistory = true): void {
+  if (updateHistory) { started = true; resumePage = null; }
   if (id !== 'home' && !pages.value.some((page) => page.id === id)) id = 'home';
   entryInspectorOpen.value = false;
   deleteEntryModalOpen.value = false;
@@ -717,6 +711,19 @@ function finishTitle(event: KeyboardEvent): void {
 }
 
 function syncPageFromHistory(): void { setActive(pageIdFromHash(), false); }
+function openStartPage(): void {
+  if (resumePage && (resumePage === 'home' || pages.value.some((page) => page.id === resumePage))) {
+    const fragment = resumePage === 'home' ? '' : '#' + encodeURIComponent(resumePage);
+    window.history.replaceState({ ...window.history.state, pageId: resumePage }, '', window.location.pathname + window.location.search + fragment);
+    resumePage = null;
+  }
+  syncPageFromHistory();
+}
+function finishStart(): void {
+  started = true;
+  if (!resumePage) saveLastPage(selectedId.value);
+  resumePage = null;
+}
 function flushWhenHidden(): void {
   if (document.visibilityState === 'hidden') flushPendingChanges();
 }
@@ -1297,6 +1304,8 @@ onMounted(() => {
     if (isDesktopRuntime()) {
       persistenceEnabled.value = true;
       cloudWorkspace.activateGuest({ pages: pages.value, todayTasks: todayTasks.value, preferences: preferences.value, databaseViewStates: databaseViewStates.value });
+      openStartPage();
+      finishStart();
       persist();
       return;
     }
@@ -1311,10 +1320,11 @@ onMounted(() => {
       cloudWorkspace.activateGuest(readGuestSnapshot());
     }
     if (cloudWorkspace.ready.value) {
-      syncPageFromHistory();
+      openStartPage();
       persistenceEnabled.value = true;
       persist();
-      void startLive();
+      await startLive().catch(() => undefined);
+      finishStart();
     }
   })();
 });
@@ -1334,17 +1344,6 @@ onBeforeUnmount(() => {
 <template>
   <PublicPage v-if="isPublicRoute" />
   <template v-else>
-    <CloudImportDialog
-      :model-value="Boolean(cloudImportPreview)"
-      :preview="cloudImportPreview"
-      :busy="cloudWorkspace.status.value === 'loading'"
-      @choose="chooseCloudImport"
-      @update:model-value="(open) => { if (!open) closeCloudImport(); }"
-    />
-    <div v-if="!appReady && cloudImportPreview" class="knote-app-startup" role="status" aria-live="polite">
-      <strong>Revisa tus espacios para continuar</strong>
-      <span>Los cambios locales se conservan.</span>
-    </div>
     <div v-if="appReady" class="knote-shell" :data-density="preferences.density" :data-width="preferences.width" :data-sidebar="sidebarMode" :data-sidebar-hidden="sidebarHidden || undefined" :data-tabbar="tabBarVisible || undefined" :style="appPreferencesStyle">
     <button type="button" class="knote-skip" @click="skipToContent">Saltar al contenido</button>
     <button

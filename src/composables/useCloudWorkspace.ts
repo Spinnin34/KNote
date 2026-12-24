@@ -12,7 +12,6 @@ import {
 import { isDesktopRuntime } from '@/lib/desktop-vault';
 import { pageAssetIds } from '@/lib/page-assets';
 
-type ImportChoice = 'merge' | 'cloud';
 type CloudStatus = 'local' | 'loading' | 'synced' | 'syncing' | 'pending' | 'conflict' | 'error';
 export type CloudSaveResult = 'synced' | 'pending' | 'retry' | 'conflict';
 
@@ -25,13 +24,6 @@ interface CloudWorkspaceOptions {
   notify: (title: string, description: string, color?: ToastItem['color']) => void;
   /** Pages edited together are saved by the live connection, change by change. */
   isLivePage?: (pageId: string) => boolean;
-}
-
-interface ImportPreview {
-  localPages: number;
-  cloudPages: number;
-  localTasks: number;
-  cloudTasks: number;
 }
 
 function cloneSnapshot(snapshot: CloudSnapshot): CloudSnapshot {
@@ -118,10 +110,8 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
   const ready = ref(isDesktopRuntime());
   const owner = ref<string | null>(null);
   const conflicts = ref<CloudConflict[]>([]);
-  const importPreview = ref<ImportPreview | null>(null);
   const isResolving = ref(false);
   let state: CloudLocalState | null = null;
-  let pendingImport: { owner: string; snapshot: CloudSnapshot; signature: string; response: CloudWorkspaceResponse } | null = null;
   let syncQueue: Promise<void> = Promise.resolve();
   let workspaceGeneration = 0;
   let blockedPages = new Set<string>();
@@ -320,20 +310,10 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
     if (pending) void queueSync(JSON.stringify(current));
   }
 
-  // The merge question is asked once per account on this device; afterwards the account's own space opens directly.
-  function importReviewKey(accountOwner: string): string { return 'knote.cloud-import-reviewed.v1:' + accountOwner; }
-  function importAlreadyReviewed(accountOwner: string): boolean {
-    try { return localStorage.getItem(importReviewKey(accountOwner)) === 'true'; } catch { return false; }
-  }
-  function rememberImportReview(accountOwner: string): void {
-    try { localStorage.setItem(importReviewKey(accountOwner), 'true'); } catch { /* It will simply be asked again. */ }
-  }
-
   async function connect(accountOwner: string, localSnapshot: CloudSnapshot, localStorageExists: boolean): Promise<void> {
     workspaceGeneration += 1;
     status.value = 'loading';
     ready.value = false;
-    pendingImport = null;
     const guestSignature = localStorageExists ? snapshotSignature(localSnapshot) : null;
     const [cached] = await Promise.all([readCloudLocalState(accountOwner).catch(() => null)]);
     state = cached;
@@ -363,23 +343,9 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
     }
 
     const localUnreviewed = Boolean(localStorageExists && guestSignature && guestSignature !== cached?.lastGuestSnapshot);
-    if (localUnreviewed && cloudHasData(remote.snapshot) && importAlreadyReviewed(accountOwner)) {
-      // The guest copy stays untouched on this device; it is just not offered again.
-      acceptResponse(remote, accountOwner, guestSignature);
-      return;
-    }
     if (localUnreviewed && cloudHasData(remote.snapshot)) {
-      pendingImport = { owner: accountOwner, snapshot: cloneSnapshot(localSnapshot), signature: guestSignature!, response: remote };
-      importPreview.value = {
-        localPages: localSnapshot.pages.length,
-        cloudPages: remote.snapshot.pages.length,
-        localTasks: localSnapshot.todayTasks.length,
-        cloudTasks: remote.snapshot.todayTasks.length,
-      };
-      owner.value = accountOwner;
-      active.value = false;
-      ready.value = false;
-      status.value = 'synced';
+      // The account's own space opens directly. What was written without an account stays untouched on this device.
+      acceptResponse(remote, accountOwner, guestSignature);
       return;
     }
 
@@ -408,33 +374,12 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
     acceptResponse(remote, accountOwner, cached?.lastGuestSnapshot ?? guestSignature);
   }
 
-  async function chooseImport(choice: ImportChoice): Promise<void> {
-    if (!pendingImport) return;
-    const pending = pendingImport;
-    status.value = 'loading';
-    try {
-      const response = choice === 'merge'
-        ? (await ensureAssets(pending.snapshot), await mergeCloudWorkspace(pending.snapshot))
-        : pending.response;
-      importPreview.value = null;
-      pendingImport = null;
-      rememberImportReview(pending.owner);
-      acceptResponse(response, pending.owner, pending.signature);
-      if (response.importSummary?.conflicts) notify('Importación con conflictos', `${response.importSummary.conflicts} elemento(s) requieren revisión.`, 'warning');
-    } catch (error) {
-      status.value = 'error';
-      notify('No se pudo importar el espacio', error instanceof Error ? error.message : 'La copia local sigue intacta.', 'warning');
-    }
-  }
-
   function activateGuest(snapshot: CloudSnapshot): void {
     workspaceGeneration += 1;
     owner.value = null;
     active.value = false;
     state = null;
     updateConflicts([]);
-    importPreview.value = null;
-    pendingImport = null;
     applySnapshot(snapshot);
     ready.value = true;
     status.value = 'local';
@@ -520,8 +465,8 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
   onBeforeUnmount(() => { workspaceGeneration += 1; window.clearTimeout(versionTimer); });
 
   return {
-    status, active, ready, owner, conflicts, importPreview, isResolving,
-    connect, chooseImport, activateGuest, resolveConflict, pageVersion, acceptPageVersion,
+    status, active, ready, owner, conflicts, isResolving,
+    connect, activateGuest, resolveConflict, pageVersion, acceptPageVersion,
     settled: () => syncQueue.catch(() => undefined),
     flush: (serializedSnapshot = JSON.stringify(currentSnapshot())) => queueSync(serializedSnapshot),
   };

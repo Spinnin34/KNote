@@ -5,6 +5,16 @@
  */
 export interface VisibleArea { top: number; left: number; width: number; height: number; right: number; bottom: number }
 
+const isApplePhone = (): boolean => /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+/**
+ * An iPhone floats a bar of its own over the keyboard (the arrows and the tick) and draws it on top of the end of what it
+ * calls visible. This is how much to stay away from that end; Android leaves everything above the keyboard free.
+ */
+export function keyboardOverlap(): number {
+  const view = window.visualViewport;
+  return view && view.scale <= 1.01 && isApplePhone() && window.innerHeight - view.height > 40 ? 20 : 0;
+}
+
 export function visibleArea(): VisibleArea {
   const view = window.visualViewport;
   // Pinching in to read closer is not a smaller screen: layers keep the whole window.
@@ -12,7 +22,7 @@ export function visibleArea(): VisibleArea {
   const top = seen?.offsetTop ?? 0;
   const left = seen?.offsetLeft ?? 0;
   const width = seen ? Math.min(seen.width, window.innerWidth) : window.innerWidth;
-  const height = seen ? Math.min(seen.height, window.innerHeight) : window.innerHeight;
+  const height = seen ? Math.min(seen.height, window.innerHeight) - keyboardOverlap() : window.innerHeight;
   return { top, left, width, height, right: left + width, bottom: top + height };
 }
 
@@ -96,6 +106,7 @@ export function watchVisibleArea(): void {
   const view = window.visualViewport;
   const root = document.documentElement;
   const touch = window.matchMedia('(pointer: coarse)');
+  root.toggleAttribute('data-apple-touch', isApplePhone());
   /** The tallest the window has been at each width, which is how it looks without a keyboard. */
   const tallest = new Map<number, number>();
   let frame = 0;
@@ -114,6 +125,8 @@ export function watchVisibleArea(): void {
     const before = last;
     last = state;
     root.toggleAttribute('data-keyboard', open);
+    // Android puts the keyboard away with "back" and leaves the text focused.
+    root.toggleAttribute('data-keyboard-dismissed', !open);
     const [top, height, covered] = state.split(',');
     ([['--knote-vt', top], ['--knote-vh', height], ['--knote-kb', covered]] as const).forEach(([name, value]) => {
       if (open) root.style.setProperty(name, `${value}px`);
@@ -130,7 +143,7 @@ export function watchVisibleArea(): void {
   view.addEventListener('resize', schedule);
   view.addEventListener('scroll', schedule);
   window.addEventListener('resize', schedule);
-  document.addEventListener('focusin', () => { schedule(); if (last) requestAnimationFrame(showTypingPlace); });
+  document.addEventListener('focusin', () => { root.removeAttribute('data-keyboard-dismissed'); schedule(); if (last) requestAnimationFrame(showTypingPlace); });
   document.addEventListener('focusout', schedule);
   document.addEventListener('input', () => { if (last) requestAnimationFrame(showTypingPlace); });
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { caretRect } from '@/lib/visible-area';
+import { caretRect, keyboardOverlap } from '@/lib/visible-area';
 import { computed, createApp, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, Check, ChevronDown, Code2, Columns3, Copy, GripVertical, Highlighter, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic,
@@ -515,12 +515,12 @@ function viewportBox(): { top: number; left: number; width: number; height: numb
     top: viewport?.offsetTop ?? 0,
     left: viewport?.offsetLeft ?? 0,
     width: viewport?.width ?? document.documentElement.clientWidth,
-    height: viewport?.height ?? window.innerHeight,
+    height: (viewport?.height ?? window.innerHeight) - keyboardOverlap(),
   };
 }
 function updateKeyboardInset(): void {
   const viewport = window.visualViewport;
-  keyboardInset.value = viewport ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) : 0;
+  keyboardInset.value = viewport ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) + keyboardOverlap() : 0;
 }
 /** Positions the single formatting panel next to the selection: above it when there is room, otherwise below. */
 let panelLeft: number | null = null;
@@ -534,7 +534,7 @@ function placeFormatPanel(range: Range | null): boolean {
     toolbarPlacement.value = 'sheet';
     toolbarPosition.value = {
       left: `${padding}px`, right: `${padding}px`,
-      bottom: `${keyboardInset.value + 56}px`,
+      bottom: `${keyboardInset.value + 62}px`,
       '--knote-format-drawer-max': `${Math.max(160, Math.min(view.height * .5, view.height - 140))}px`,
     };
     return true;

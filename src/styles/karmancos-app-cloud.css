@@ -1,18 +1,4 @@
-.knote-app-startup {
-  display: flex;
-  min-height: 100svh;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: .7rem;
-  padding: 2rem;
-  color: var(--balsa-role-foreground);
-  text-align: center;
-}
-.knote-app-startup > span:last-child { color: var(--balsa-role-secondary); font-size: .9rem; }
-.knote-cloud-import-counts,
 .knote-cloud-conflict-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
-.knote-cloud-import-counts > section,
 .knote-cloud-conflict-versions > section {
   display: flex;
   min-width: 0;
@@ -22,9 +8,7 @@
   border-radius: .85rem;
   background: var(--balsa-role-surface);
 }
-.knote-cloud-import-counts strong,
 .knote-cloud-conflict-versions strong { overflow-wrap: anywhere; font-size: .92rem; }
-.knote-cloud-import-counts span,
 .knote-cloud-dialog-note { color: var(--balsa-role-secondary); font-size: .88rem; line-height: 1.55; }
 .knote-cloud-dialog-note { margin: 1rem 0 0; }
 .knote-cloud-conflict-versions small { color: var(--balsa-role-secondary); font-size: .75rem; }
@@ -157,6 +141,5 @@
   .knote-public-document h1 { margin-bottom: 1.6rem; }
   .knote-public-content { font-size: 1rem; }
   .knote-public-content .knote-preview-columns { grid-template-columns: 1fr; }
-  .knote-cloud-import-counts,
   .knote-cloud-conflict-versions { grid-template-columns: 1fr; }
 }

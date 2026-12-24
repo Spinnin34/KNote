@@ -190,21 +190,12 @@ it('retains a new edit made while the chosen cloud version is being applied', as
   } finally { app.unmount(); }
 });
 
-it('asks whether to merge the local space only the first time an account signs in', async () => {
-  localStorage.clear();
-  const { app, workspace, snapshot } = openWorkspace([pageFixture('cloud-page')]);
-  const guest: CloudSnapshot = { ...snapshot, pages: [pageFixture('guest-page', 'Local')] };
+it('opens the space of the account without asking about the pages kept on the device', async () => {
+  const { app, workspace, pages, snapshot } = openWorkspace([pageFixture('cloud-page')]);
   try {
-    await workspace.connect('first-account', guest, true);
-    expect(workspace.importPreview.value).not.toBeNull();
-    await workspace.chooseImport('cloud');
-    expect(workspace.importPreview.value).toBeNull();
-
-    await workspace.connect('first-account', { ...guest, pages: [pageFixture('guest-page', 'Changed')] }, true);
-    expect(workspace.importPreview.value).toBeNull();
+    await workspace.connect('account', { ...snapshot, pages: [pageFixture('guest-page', 'Local')] }, true);
     expect(workspace.ready.value).toBe(true);
-  } finally {
-    app.unmount();
-    localStorage.clear();
-  }
+    expect(workspace.active.value).toBe(true);
+    expect(pages.value.map((page) => page.id)).toEqual(['cloud-page']);
+  } finally { app.unmount(); }
 });
