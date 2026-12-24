@@ -55,6 +55,8 @@ const toolbarPlacement = ref<'above' | 'below' | 'sheet'>('above');
 const toolbarPosition = ref<Record<string, string>>({ left: '8px', top: '8px' });
 const editorFocused = ref(false);
 const keyboardInset = ref(0);
+/** Where what can be seen ends, from the top: an iPhone is not always right about the height of its own window. */
+const visibleEnd = ref(0);
 const selectedBlockLabel = ref('Texto');
 const TEXT_COLORS: readonly { id: string; label: string; color: string | null }[] = [
   { id: 'default', label: 'Predeterminado', color: null },
@@ -520,6 +522,8 @@ function viewportBox(): { top: number; left: number; width: number; height: numb
 }
 function updateKeyboardInset(): void {
   const viewport = window.visualViewport;
+  const view = viewportBox();
+  visibleEnd.value = view.top + view.height;
   keyboardInset.value = viewport ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) + keyboardOverlap() : 0;
 }
 /** Positions the single formatting panel next to the selection: above it when there is room, otherwise below. */
@@ -3490,7 +3494,7 @@ onBeforeUnmount(() => {
       class="knote-mobile-bar"
       role="toolbar"
       aria-label="Herramientas del editor"
-      :style="{ bottom: keyboardInset + 'px' }"
+      :style="{ bottom: keyboardInset + 'px', '--knote-visible-end': visibleEnd + 'px' }"
       @pointerdown.prevent.stop
     >
       <button type="button" class="knote-format-button" aria-label="Insertar bloque" @click="openMobileInsertMenu"><Icon :icon="Plus" size="sm" /></button>

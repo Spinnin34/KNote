@@ -93,12 +93,16 @@ html[data-keyboard] [data-balsa="modal-viewport"]:has(> #knote-command-menu) { p
 html[data-keyboard] .knote-mobile-bar { padding-bottom: .3rem; }
 /* Once the keyboard is put away its bar goes too, and gives the place back to the tabs. */
 html[data-keyboard-dismissed] .knote-mobile-bar { display: none; }
-/* On an iPhone the keyboard carries a floating bar of its own: ours is one more of the same, right above it.
+/* On an iPhone the keyboard carries a floating bar of its own that no website can remove. Ours is the top of one single
+   surface, the colour of the keyboard, that goes on behind that bar: together they read as one keyboard, KNote's.
    That one already has the tick that hides the keyboard. */
 html[data-apple-touch][data-keyboard] .knote-mobile-bar {
-  right: 1rem; left: 1rem; padding: .2rem .55rem; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 16%, transparent); border-radius: 1.7rem;
-  background: color-mix(in oklab, var(--balsa-role-foreground) 13%, var(--balsa-role-background)); box-shadow: 0 10px 30px -8px rgb(0 0 0 / .7);
+  --knote-bar-height: 3.1rem;
+  box-sizing: border-box; top: calc(var(--knote-visible-end) - var(--knote-bar-height)); bottom: auto !important; height: calc(var(--knote-bar-height) + 9rem);
+  align-items: flex-start; overflow-y: hidden; padding: .25rem .75rem 0; border-top-color: color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent); border-radius: 1.5rem 1.5rem 0 0;
+  background: #202020; box-shadow: 0 -10px 26px -10px rgb(0 0 0 / .6);
 }
+html[data-apple-touch][data-keyboard] .knote-mobile-bar .knote-format-divider { margin-top: .8rem; }
 html[data-apple-touch][data-keyboard] .knote-mobile-bar-close { display: none; }
 @media (max-width: 680px) {
   .knote-editor-command [role="combobox"] { height: 2.75rem; }

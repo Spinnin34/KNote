@@ -12,7 +12,7 @@ const isApplePhone = (): boolean => /iP(hone|ad|od)/.test(navigator.userAgent) |
  */
 export function keyboardOverlap(): number {
   const view = window.visualViewport;
-  return view && view.scale <= 1.01 && isApplePhone() && window.innerHeight - view.height > 40 ? 20 : 0;
+  return view && view.scale <= 1.01 && isApplePhone() && window.innerHeight - view.height > 40 ? 8 : 0;
 }
 
 export function visibleArea(): VisibleArea {
@@ -81,7 +81,9 @@ export function showTypingPlace(): void {
   const field = document.activeElement;
   if (!opensKeyboard(field)) return;
   const area = visibleArea();
-  const bar = document.querySelector<HTMLElement>('.knote-mobile-bar')?.offsetHeight ?? 0;
+  // On an iPhone the bar goes on under the keyboard: only what stands above it counts.
+  const barTop = document.querySelector<HTMLElement>('.knote-mobile-bar')?.getBoundingClientRect().top ?? area.bottom;
+  const bar = Math.max(0, area.bottom - barTop);
   const caret = caretBox(field);
   if (!caret) return;
   for (let node = field.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {

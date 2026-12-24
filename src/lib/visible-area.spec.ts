@@ -12,7 +12,7 @@ describe('visibleArea', () => {
   it('keeps clear of the bar an iPhone floats over the keyboard', () => {
     seen({ height: window.innerHeight - 300 });
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X)');
-    expect(visibleArea().height).toBe(window.innerHeight - 320);
+    expect(visibleArea().height).toBe(window.innerHeight - 308);
     seen({ height: window.innerHeight });
     expect(visibleArea().height).toBe(window.innerHeight);
     vi.restoreAllMocks();
