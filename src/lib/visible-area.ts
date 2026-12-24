@@ -34,20 +34,36 @@ export function distanceToShow(top: number, bottom: number, from: number, to: nu
   return top < from ? top - from : 0;
 }
 
-function caretBox(field: HTMLElement): { top: number; bottom: number } {
-  const own = field.getBoundingClientRect();
-  if (field instanceof HTMLInputElement || (field instanceof HTMLTextAreaElement && own.height < 140)) return own;
+/**
+ * Where the caret is, or nothing when the browser cannot tell. Safari often gives no measure for a caret, and taking
+ * its whole paragraph instead makes the page jump: the caret of a long one may be anywhere in it.
+ */
+export function caretRect(): { top: number; bottom: number } | null {
   const selection = document.getSelection();
-  if (field instanceof HTMLTextAreaElement || !selection?.rangeCount || !field.contains(selection.focusNode)) return { top: own.top, bottom: Math.min(own.bottom, own.top + 48) };
+  const node = selection?.focusNode;
+  if (!selection?.rangeCount || !node) return null;
+  const offset = selection.focusOffset;
   const range = document.createRange();
-  range.setStart(selection.focusNode!, selection.focusOffset);
-  const rect = range.getClientRects()[0];
-  if (rect?.height) return rect;
-  // An empty line has no text to measure: its block tells where the caret is.
-  const node = selection.focusNode!;
-  const block = node instanceof Element && node !== field ? node : node === field ? field.children[Math.min(selection.focusOffset, field.children.length - 1)] : node.parentElement;
-  const box = (block ?? field).getBoundingClientRect();
-  return { top: box.top, bottom: Math.min(box.bottom, box.top + 48) };
+  const measure = (from: number, to: number) => {
+    range.setStart(node, from);
+    range.setEnd(node, to);
+    return Array.from(range.getClientRects()).filter((rect) => rect.height > 0);
+  };
+  const own = measure(offset, offset)[0];
+  if (own) return own;
+  if (node instanceof Text) {
+    // The letter beside the caret is on the same line, except right after a line break.
+    if (offset > 0 && node.data[offset - 1] !== '\n') { const before = measure(offset - 1, offset).at(-1); if (before) return before; }
+    if (offset < node.length) { const after = measure(offset, offset + 1)[0]; if (after) return after; }
+  }
+  const near = node instanceof Element ? node.childNodes[offset] ?? node.childNodes[offset - 1] ?? node : node.parentElement;
+  const box = near instanceof Element ? near.getBoundingClientRect() : near?.parentElement?.getBoundingClientRect();
+  return box && box.height > 0 && box.height < 64 ? box : null;
+}
+function caretBox(field: HTMLElement): { top: number; bottom: number } | null {
+  if (!(field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement)) return caretRect();
+  const own = field.getBoundingClientRect();
+  return own.height < 140 ? own : null;
 }
 
 /** Scrolls whatever contains the field being typed in until its caret clears the keyboard and its toolbar. */
@@ -57,6 +73,7 @@ export function showTypingPlace(): void {
   const area = visibleArea();
   const bar = document.querySelector<HTMLElement>('.knote-mobile-bar')?.offsetHeight ?? 0;
   const caret = caretBox(field);
+  if (!caret) return;
   for (let node = field.parentElement; node && node !== document.body && node !== document.documentElement; node = node.parentElement) {
     const { overflowY, position } = getComputedStyle(node);
     if (/auto|scroll/.test(overflowY) && node.scrollHeight > node.clientHeight + 1) {
@@ -102,10 +119,12 @@ export function watchVisibleArea(): void {
       if (open) root.style.setProperty(name, `${value}px`);
       else root.style.removeProperty(name);
     });
-    // Open menus follow the window's size, which an iPhone never changes.
-    if (window.innerHeight === lastInner) window.dispatchEvent(new Event('resize'));
+    // Open menus follow the window's size, which an iPhone never changes. Merely sliding over the page is not a new
+    // size, and measuring everything again while it slides would shake it.
+    const resized = before.split(',')[1] !== height;
+    if (window.innerHeight === lastInner && (resized || document.querySelector('[role="menu"], [popover]:popover-open'))) window.dispatchEvent(new Event('resize'));
     lastInner = window.innerHeight;
-    if (open && before.split(',')[1] !== height) requestAnimationFrame(showTypingPlace);
+    if (open && resized) requestAnimationFrame(showTypingPlace);
   };
   const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
   view.addEventListener('resize', schedule);

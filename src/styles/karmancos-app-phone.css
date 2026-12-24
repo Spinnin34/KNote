@@ -92,7 +92,6 @@ html[data-keyboard] [data-balsa="modal-viewport"]:has(> #knote-command-menu) { p
 .knote-mobile-bar-close { position: sticky; right: -.4rem; background: color-mix(in oklab, var(--balsa-role-surface) 97%, var(--balsa-role-background)) !important; box-shadow: -.6rem 0 .6rem color-mix(in oklab, var(--balsa-role-surface) 97%, var(--balsa-role-background)); }
 html[data-keyboard] .knote-mobile-bar { padding-bottom: .3rem; }
 @media (max-width: 680px) {
-  .knote-shell:has(.knote-mobile-bar) .knote-canvas { padding-bottom: 45vh; }
   .knote-editor-command [role="combobox"] { height: 2.75rem; }
   .knote-block-insert-menu { max-width: none; }
 }
@@ -116,9 +115,13 @@ html[data-keyboard] .knote-mobile-bar { padding-bottom: .3rem; }
   div:has(> #knote-page-context-menu), body:has(#knote-page-context-menu)::after { animation: none; }
 }
 
-/* The last lines of a page can be brought up past the keyboard and its bar. */
+/* Empty space after the last line, so it can always be brought up to where it is comfortable to read and write.
+   It is the same with and without the keyboard: a page that changes length while being written in jumps. */
+.knote-shell .knote-main > .knote-canvas:not(.knote-canvas--code, .knote-canvas--whiteboard, .knote-canvas--home) { padding-bottom: 55vh !important; }
 @media (max-width: 1023.98px) {
-  html[data-keyboard] .knote-shell .knote-canvas:not(.knote-canvas--code, .knote-canvas--whiteboard) { padding-bottom: calc(var(--knote-kb, 0px) + 7rem) !important; }
+  .knote-shell .knote-main > .knote-canvas:not(.knote-canvas--code, .knote-canvas--whiteboard, .knote-canvas--home),
+  .knote-shell .knote-entry-inspector-scroll { padding-bottom: 30rem !important; }
+  .knote-shell .knote-main > .knote-canvas--home { padding-bottom: calc(var(--knote-tabbar, 0rem) + 9rem) !important; }
 }
 
 /* ── Python on a phone: one row above, and the screen for the code ────────── */

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { distanceToShow, isKeyboard, opensKeyboard, visibleArea } from './visible-area';
+import { caretRect, distanceToShow, isKeyboard, opensKeyboard, visibleArea } from './visible-area';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 const seen = (view: object) => vi.stubGlobal('visualViewport', { offsetTop: 0, offsetLeft: 0, width: window.innerWidth, scale: 1, ...view });
@@ -33,4 +33,30 @@ it('knows which fields bring the keyboard up', () => {
   expect(opensKeyboard(field('checkbox'))).toBe(false);
   expect(opensKeyboard(Object.assign(field('text'), { readOnly: true }))).toBe(false);
   expect(opensKeyboard(document.createElement('button'))).toBe(false);
+});
+
+describe('caretRect', () => {
+  const box = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect;
+  function caretIn(text: string, offset: number, tall: number) {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = text;
+    document.body.replaceChildren(paragraph);
+    paragraph.getBoundingClientRect = () => box(0, tall);
+    document.getSelection()!.collapse(paragraph.firstChild, offset);
+  }
+  // Safari gives no measure for a caret between letters, only for the letters.
+  const lettersOnly = (rect: DOMRect | null) => vi.spyOn(Range.prototype, 'getClientRects')
+    .mockImplementation(function (this: Range) { return (this.collapsed || !rect ? [] : [rect]) as unknown as DOMRectList; });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('takes the line of the letter beside it when the caret has no measure', () => {
+    lettersOnly(box(300, 20));
+    caretIn('un texto largo', 14, 400);
+    expect(caretRect()).toMatchObject({ top: 300, bottom: 320 });
+  });
+  it('never takes a tall paragraph for the caret, which would make the page jump', () => {
+    lettersOnly(null);
+    caretIn('un texto largo', 14, 400);
+    expect(caretRect()).toBeNull();
+  });
 });

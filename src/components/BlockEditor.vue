@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { caretRect } from '@/lib/visible-area';
 import { computed, createApp, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
   AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, Check, ChevronDown, Code2, Columns3, Copy, GripVertical, Highlighter, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic,
@@ -2329,12 +2330,12 @@ function applyInlineMarkdown(data: string | null | undefined): boolean {
 }
 /** Keeps the line being written around the upper two thirds of the screen instead of at the very bottom. */
 function keepCaretComfortable(): void {
+  // With a keyboard on the screen the page already follows the caret (showTypingPlace): two would pull against each other.
+  if (touchInterface.value) return;
   const selection = window.getSelection();
   const root = rootElement();
   if (!root || !selection?.rangeCount || !root.contains(selection.anchorNode)) return;
-  const range = selection.getRangeAt(0);
-  const node = range.startContainer instanceof Element ? range.startContainer.childNodes[range.startOffset] ?? range.startContainer : range.startContainer;
-  const caret = Array.from(range.getClientRects()).at(-1) ?? (node instanceof Element ? node : node.parentElement)?.getBoundingClientRect();
+  const caret = caretRect();
   if (!caret) return;
   const inspector = root.closest<HTMLElement>('.knote-entry-inspector-scroll');
   const frame = inspector?.getBoundingClientRect();

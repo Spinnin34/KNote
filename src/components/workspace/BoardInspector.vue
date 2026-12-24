@@ -229,7 +229,7 @@ const colours = computed(() => ([
 .board-inspector-enter-from, .board-inspector-leave-to { opacity: 0; transform: translateX(10px); }
 
 /* Phones: a sheet over the action bar, with room for fingers. */
-.board-stage:has(.excalidraw--mobile) .board-inspector { top: auto; right: var(--board-gap); bottom: 4.1rem; left: var(--board-gap); width: auto; max-height: min(26rem, calc(100% - 5rem)); }
+.board-stage:has(.excalidraw--mobile) .board-inspector { top: auto; right: var(--board-gap); bottom: var(--board-edge); left: var(--board-gap); width: auto; max-width: 32rem; margin-inline: auto; max-height: min(26rem, calc(100% - var(--board-edge) - .5rem)); }
 .board-stage:has(.excalidraw--mobile) :is(.board-inspector-enter-from, .board-inspector-leave-to) { transform: translateY(12px); }
 .board-stage:has(.excalidraw--mobile) .board-segment button { height: 2.35rem; }
 .board-stage:has(.excalidraw--mobile) .board-picks > button { width: 1.75rem; height: 1.75rem; }

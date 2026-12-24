@@ -454,7 +454,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
 .knote-mobile-bar::-webkit-scrollbar { display: none; }
 .knote-mobile-bar .knote-format-button { height: 2.3rem; min-width: 2.3rem; }
 .knote-mobile-bar-close { margin-left: auto; }
-.knote-shell:has(.knote-mobile-bar) .knote-canvas { padding-bottom: 6rem; }
 @media (prefers-reduced-motion: reduce) {
   .knote-format-drawer, .knote-format-drawer-inner { transition: none; }
 }

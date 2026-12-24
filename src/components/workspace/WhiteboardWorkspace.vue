@@ -1767,20 +1767,42 @@ html:has(.knote-canvas--whiteboard) { scrollbar-gutter: auto; }
 @container board (max-width: 900px) {
   .board-dock-group:nth-of-type(4), .board-divider:has(+ .board-dock-group:nth-of-type(4)) { display: none; }
 }
-/* Phones: the dock moves to the thumb zone above Excalidraw's action bar. */
-/* Excalidraw switches to its touch layout (bottom action bar) on phones in both
-   orientations; follow its decision instead of guessing from the width. */
-.board-stage:has(.excalidraw--mobile) { --board-gap: .5rem; }
-.board-stage:has(.excalidraw--mobile) .board-dock { top: auto; bottom: 4.1rem; }
-.board-stage:has(.excalidraw--mobile) .board-style { top: auto; bottom: 7.9rem; max-width: calc(100% - 2 * var(--board-gap)); overflow-x: auto; padding-inline-start: .3rem; scrollbar-width: none; }
-.board-stage:has(.excalidraw--mobile) .board-style-label, .board-stage:has(.excalidraw--mobile) .board-lock, .board-stage:has(.excalidraw--mobile) .board-divider:has(+ .board-lock) { display: none; }
-.board-stage:has(.excalidraw--mobile) .board-view { top: var(--board-gap); bottom: auto; }
-.board-stage:has(.excalidraw--mobile) :is([data-balsa="button"], #board-colors-trigger) { width: 2.6rem; height: 2.6rem; }
-.board-stage:has(.excalidraw--mobile) :is(.board-dock-group:nth-of-type(4), .board-divider:has(+ .board-dock-group:nth-of-type(4))) { display: none; }
-.board-stage:has(.excalidraw--mobile) .board-dock :is([aria-keyshortcuts="H"], [aria-keyshortcuts="D"], [aria-keyshortcuts="L"]) { display: none; }
-.board-stage:has(.excalidraw--mobile) .board-empty { inset-block-start: 42%; }
-.knote-whiteboard .excalidraw--mobile .App-bottom-bar .Island { background: var(--board-island-bg); }
-.knote-whiteboard .excalidraw--mobile .App-bottom-bar :is(button, .ToolIcon__icon) { border-radius: .6rem; }
+/* Phones: what is used while drawing is by the thumb, in one row; the menu, undo and the view are out of the way above.
+   Excalidraw switches to its touch layout on phones in both orientations; follow its decision instead of the width. */
+.board-stage:has(.excalidraw--mobile) { --board-gap: .5rem; --board-edge: calc(var(--board-gap) + env(safe-area-inset-bottom)); --board-dock-height: 3.2rem; }
+.board-stage:has(.excalidraw--mobile) .board-dock {
+  box-sizing: border-box; top: auto; bottom: var(--board-edge); width: calc(100% - 2 * var(--board-gap)); max-width: 32rem; height: var(--board-dock-height); gap: 0; padding: .25rem; border-radius: 1rem;
+}
+.board-stage:has(.excalidraw--mobile) .board-dock-group { display: contents; }
+.board-stage:has(.excalidraw--mobile) .board-dock [data-balsa="button"] { flex: 1 1 0; width: auto; min-width: 0; height: 100%; border-radius: .75rem; }
+.board-stage:has(.excalidraw--mobile) .board-dock button svg { width: 1.2rem !important; height: 1.2rem !important; }
+.board-stage:has(.excalidraw--mobile) .board-dock :is(.board-divider, .board-lock, .board-dock-group:nth-of-type(4), [aria-keyshortcuts="H"], [aria-keyshortcuts="D"], [aria-keyshortcuts="L"], [aria-keyshortcuts="F"], [aria-keyshortcuts="K"]) { display: none; }
+.board-stage:has(.excalidraw--mobile) .board-style {
+  box-sizing: border-box; top: auto; bottom: calc(var(--board-edge) + var(--board-dock-height) + .4rem); max-width: calc(100% - 2 * var(--board-gap)); padding: .2rem .3rem; border-radius: 1rem;
+}
+.board-stage:has(.excalidraw--mobile) .board-style :is(.board-style-label, .board-widths, .board-divider:has(+ .board-widths)) { display: none; }
+.board-stage:has(.excalidraw--mobile) .board-style :is([data-balsa="button"], #board-colors-trigger) { width: 2.4rem; height: 2.6rem; }
+/* With something chosen, copying and deleting need the place; the other colours are in the wheel beside them. */
+.board-stage:has(.excalidraw--mobile) .board-style:has(.board-delete) .board-swatches > :nth-child(n + 5) { display: none; }
+.board-stage:has(.excalidraw--mobile) .board-empty { inset-block-start: 46%; }
+
+.board-stage:has(.excalidraw--mobile) .board-view { box-sizing: border-box; top: var(--board-gap); bottom: auto; height: 2.9rem; padding: .2rem; }
+.board-stage:has(.excalidraw--mobile) .board-view [data-balsa="button"] { width: 2.5rem; height: 2.4rem; }
+.knote-whiteboard .excalidraw--mobile .App-bottom-bar { inset: var(--board-gap) auto auto var(--board-gap) !important; width: auto; margin: 0 !important; padding: 0 !important; }
+.knote-whiteboard .excalidraw--mobile .App-bottom-bar .Island { box-sizing: border-box; width: auto !important; height: 2.9rem; padding: 0 !important; border-radius: .8rem; background: var(--board-island-bg); }
+.knote-whiteboard .excalidraw--mobile .App-bottom-bar :is(.App-toolbar, .App-toolbar-content) { width: auto; height: 100%; padding: 0; }
+.knote-whiteboard .excalidraw--mobile .App-bottom-bar .App-toolbar-content { position: relative; display: flex; align-items: center; gap: .1rem; padding: 0 .2rem; }
+/* Changing, copying and deleting are in the bar of what is selected. */
+.knote-whiteboard .excalidraw--mobile .App-toolbar-content > .ToolIcon_type_button { display: none; }
+.knote-whiteboard .excalidraw--mobile .App-toolbar-content > div:not(.dropdown-menu) { display: flex; gap: .1rem; }
+.knote-whiteboard .excalidraw--mobile .App-toolbar-content :is(.main-menu-trigger, .ToolIcon_type_button, .ToolIcon__icon) { width: 2.5rem; height: 2.4rem; border: 0 !important; border-radius: .6rem; background: transparent; box-shadow: none; }
+.knote-whiteboard .excalidraw--mobile .App-toolbar-content .dropdown-menu--mobile { top: calc(100% + .4rem); right: auto; bottom: auto; left: 0; width: 17rem; }
+.knote-whiteboard .excalidraw--mobile .App-toolbar-content .dropdown-menu--mobile .dropdown-menu-container { width: 100%; max-height: calc(100dvh - 9rem); overflow-y: auto; }
+/* The pages are already behind three lines right above; the board's own menu needs another mark. */
+.knote-whiteboard .excalidraw--mobile .App-toolbar-content .main-menu-trigger { display: grid; place-items: center; }
+.knote-whiteboard .excalidraw--mobile .App-toolbar-content .main-menu-trigger svg { display: none; }
+.knote-whiteboard .excalidraw--mobile .App-toolbar-content .main-menu-trigger::before { width: .24rem; height: .24rem; border-radius: 50%; background: currentColor; box-shadow: 0 -.38rem currentColor, 0 .38rem currentColor; content: ""; }
+.knote-whiteboard .excalidraw--mobile .scroll-back-to-content { top: 3.6rem; bottom: auto; }
 @container board (max-width: 480px) {
   .knote-whiteboard-title { gap: 0; }
   .board-actions:not(.is-focused) { display: none; }
