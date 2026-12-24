@@ -667,6 +667,14 @@ watch(selectedId, () => {
   window.scrollTo({ top: 0, behavior: 'instant' });
 }, { flush: 'post' });
 
+/** Clicking the empty part of the page continues the text. Letting go there after selecting text is not a click on it. */
+let canvasPressed = false;
+function pressCanvas(event: PointerEvent): void { canvasPressed = event.target === event.currentTarget; }
+function writeAtEnd(): void {
+  if (activePage.value?.type !== 'doc' || !canvasPressed || window.getSelection()?.isCollapsed === false) return;
+  documentEditor.value?.focusEnd();
+}
+
 function finishTitle(event: KeyboardEvent): void {
   if (event.isComposing) return;
   event.preventDefault();
@@ -1526,7 +1534,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main id="knote-content" :key="selectedId" tabindex="-1" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard', 'knote-canvas--tasks': activePage?.type === 'tasks', 'knote-canvas--reading': activePage?.type === 'doc' || activePage?.type === 'folder' || activePage?.type === 'tasks', 'knote-canvas--wide': activePage?.type === 'board' || activePage?.type === 'database' || activePage?.type === 'calendar' }]" @click.self="activePage?.type === 'doc' && documentEditor?.focusEnd()">
+      <main id="knote-content" :key="selectedId" tabindex="-1" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard', 'knote-canvas--tasks': activePage?.type === 'tasks', 'knote-canvas--reading': activePage?.type === 'doc' || activePage?.type === 'folder' || activePage?.type === 'tasks', 'knote-canvas--wide': activePage?.type === 'board' || activePage?.type === 'database' || activePage?.type === 'calendar' }]" @pointerdown="pressCanvas" @click.self="writeAtEnd">
         <HomeDashboard
           v-if="!activePage"
           v-model:quick-capture="quickCapture"

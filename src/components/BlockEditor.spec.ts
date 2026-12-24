@@ -117,3 +117,28 @@ it('updates the cells of a table in place, also when rows are added elsewhere', 
     expect(cell(2, 0)).toBe(kept);
   } finally { wrapper.unmount(); }
 });
+
+it('keeps the floating controls away while the mouse is selecting text', async () => {
+  const { wrapper, editor } = mountEditor('<p>Una frase para seleccionar</p>');
+  try {
+    const paragraph = editor.get('p').element;
+    const text = paragraph.firstChild as Text;
+    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 180, 50, 20));
+    const pointer = (type: string, x: number, buttons: number) => paragraph.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, pointerType: 'mouse', button: 0, buttons, clientX: x, clientY: 10 }));
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+    pointer('pointerdown', 10, 1);
+    pointer('pointermove', 60, 1);
+    window.getSelection()?.setBaseAndExtent(text, 9, text, 0);
+    document.dispatchEvent(new Event('selectionchange'));
+    await settle();
+    expect(wrapper.find('.knote-format-panel').exists()).toBe(false);
+    expect(wrapper.find('.knote-block-actions').exists()).toBe(false);
+    pointer('pointerup', 60, 0);
+    await vi.waitFor(() => expect(wrapper.find('.knote-format-panel').exists()).toBe(true));
+    expect(window.getSelection()?.toString()).toBe('Una frase');
+  } finally {
+    vi.restoreAllMocks();
+    wrapper.unmount();
+  }
+});

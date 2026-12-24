@@ -69,7 +69,10 @@ const TEXT_COLORS: readonly { id: string; label: string; color: string | null }[
 ];
 const formatDrawer = computed<'blocks' | 'color' | 'link' | null>(() =>
   formatBlocksOpen.value ? 'blocks' : colorMenuOpen.value ? 'color' : linkEditorOpen.value ? 'link' : null);
-const formatPanelVisible = computed(() => formatDrawer.value !== null || (selectionOpen.value && !touchInterface.value));
+/** While the mouse is dragging over the text the floating controls stay away: the selection would jump into them. */
+const selecting = ref(false);
+let selectionPress: { x: number; y: number } | null = null;
+const formatPanelVisible = computed(() => formatDrawer.value !== null || (selectionOpen.value && !touchInterface.value && !selecting.value));
 const mobileBarVisible = computed(() => touchInterface.value && editorFocused.value && !insertMenu.value);
 const insertMenu = ref<{ anchor: HTMLElement; source: 'slash' | 'button' } | null>(null);
 const insertQuery = ref('');
@@ -1154,8 +1157,19 @@ function handleEditorPointerLeave(event: PointerEvent): void {
   }
   hoveredBlock.value = null;
 }
+function endTextSelection(): void {
+  selectionPress = null;
+  if (!selecting.value) return;
+  selecting.value = false;
+  scheduleSelectionUpdate();
+}
 function handleEditorPointerMove(event: PointerEvent): void {
   if (event.pointerType === 'touch') return;
+  if (selectionPress && !(event.buttons & 1)) endTextSelection();
+  if (selectionPress) {
+    if (Math.hypot(event.clientX - selectionPress.x, event.clientY - selectionPress.y) > 3) selecting.value = true;
+    return;
+  }
   if (event.pointerType === 'mouse' && deviceCanHover()) {
     touchInterface.value = false;
     typingHidesBlockActions.value = false;
@@ -3042,6 +3056,8 @@ function handleOutsidePointerDown(event: PointerEvent): void {
   } else if (event.pointerType === 'mouse' && deviceCanHover()) touchInterface.value = false;
   const target = event.target;
   if (!(target instanceof Element)) return;
+  selectionPress = event.pointerType === 'mouse' && event.button === 0 && rootElement()?.contains(target)
+    ? { x: event.clientX, y: event.clientY } : null;
   if (!target.closest('.knote-block-insert-menu, .knote-block-actions, .knote-mobile-bar')) closeInsertMenu();
   if (!target.closest('.knote-format-panel, .knote-mobile-bar') && formatDrawer.value) closeFormatDrawers();
   if (target.closest('[data-balsa="menu-list"], [data-balsa="popup-panel"], .knote-format-panel, .knote-mobile-bar, .knote-editor-control')) return;
@@ -3144,6 +3160,8 @@ onMounted(() => {
   if (editor.value) renderDocument(editor.value, props.modelValue);
   document.addEventListener('selectionchange', scheduleSelectionUpdate, { passive: true });
   document.addEventListener('pointerdown', handleOutsidePointerDown);
+  document.addEventListener('pointerup', endTextSelection, true);
+  document.addEventListener('pointercancel', endTextSelection, true);
   document.addEventListener('pointermove', handleEditorPointerMove, { passive: true });
   window.addEventListener('scroll', scheduleSelectionUpdate, { passive: true, capture: true });
   window.addEventListener('resize', scheduleSelectionUpdate, { passive: true });
@@ -3155,6 +3173,8 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', scheduleSelectionUpdate);
   document.removeEventListener('pointerdown', handleOutsidePointerDown);
+  document.removeEventListener('pointerup', endTextSelection, true);
+  document.removeEventListener('pointercancel', endTextSelection, true);
   window.visualViewport?.removeEventListener('resize', scheduleSelectionUpdate);
   window.visualViewport?.removeEventListener('scroll', scheduleSelectionUpdate);
   window.visualViewport?.removeEventListener('resize', updateKeyboardInset);
@@ -3222,7 +3242,7 @@ onBeforeUnmount(() => {
     <LiveCarets :root="editor" :entry="liveEntry" />
 
     <div
-      v-if="hoveredBlock && blockActionsPosition && !selectionOpen && !touchInterface && (!typingHidesBlockActions || blockContextMenuOpen || insertMenu?.source === 'button')"
+      v-if="hoveredBlock && blockActionsPosition && !selectionOpen && !selecting && !touchInterface && (!typingHidesBlockActions || blockContextMenuOpen || insertMenu?.source === 'button')"
       class="knote-block-actions knote-editor-control"
       :style="blockActionsPosition"
       role="toolbar"
