@@ -10,7 +10,6 @@
   text-align: center;
 }
 .knote-app-startup > span:last-child { color: var(--balsa-role-secondary); font-size: .9rem; }
-.knote-cloud-save-status { white-space: nowrap; }
 .knote-cloud-import-counts,
 .knote-cloud-conflict-versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
 .knote-cloud-import-counts > section,
@@ -160,5 +159,4 @@
   .knote-public-content .knote-preview-columns { grid-template-columns: 1fr; }
   .knote-cloud-import-counts,
   .knote-cloud-conflict-versions { grid-template-columns: 1fr; }
-  .knote-cloud-save-status { display: none; }
 }

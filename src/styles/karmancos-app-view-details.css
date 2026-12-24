@@ -207,23 +207,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
     pointer-events: auto;
   }
 }
-.knote-document-save-status {
-  color: var(--balsa-role-muted-foreground);
-  font-size: .76rem;
-  line-height: 1.4;
-}
-.knote-document-save-status { display: inline-flex; align-items: center; gap: .45rem; white-space: nowrap; }
-.knote-document-save-status::before {
-  width: .35rem;
-  height: .35rem;
-  border-radius: 50%;
-  background: currentColor;
-  content: "";
-}
-.knote-document-save-status:is([data-state="error"], [data-state="pending"], [data-state="conflict"]) {
-  color: var(--balsa-role-foreground);
-}
-.knote-document-save-status:is([data-state="error"], [data-state="conflict"])::before { background: var(--knote-red); }
 .knote-document-editor > .knote-block-editor { min-height: 9rem; line-height: 1.7; }
 .knote-document-editor > .knote-block-editor > :is(p, ul, ol) { margin-block: .7rem; }
 .knote-block-editor li + li, .knote-block-editor li > :is(ul, ol) { margin-top: .25rem; }
@@ -255,7 +238,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 
 @media (max-width: 680px) {
   .knote-canvas--writing { padding-block-start: 1.6rem; }
-  .knote-document-save-status { white-space: normal; max-width: 6rem; font-size: .68rem; }
   .knote-topbar--writing .knote-topbar-actions > .knote-topbar-copy-link { display: inline-flex; }
   .knote-topbar--writing .knote-topbar-left [data-balsa="breadcrumb"] ol > li:not(:last-child) { display: none; }
   .knote-topbar--writing .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child::before { content: none; }
@@ -522,9 +504,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-block-editor h4 { font-weight: 620; }
 
 @media (max-width: 680px) {
-  /* The save state becomes a dot so the page title keeps the room in the top bar. */
-  .knote-document-save-status { max-width: none; gap: 0; font-size: 0; }
-  .knote-document-save-status::before { width: .45rem; height: .45rem; }
   .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child > span { max-width: 11rem; }
   /* "Añadir portada" is a quiet text action on phones instead of a full-width button. */
   .knote-page-banner-empty { justify-content: flex-start; margin: -.5rem 0 .2rem; }

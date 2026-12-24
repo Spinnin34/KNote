@@ -45,6 +45,7 @@ import DeleteEntryDialog from '@/components/workspace/DeleteEntryDialog.vue';
 import DatabaseWorkspace from '@/components/workspace/DatabaseWorkspace.vue';
 import CloudImportDialog from '@/components/workspace/CloudImportDialog.vue';
 import CloudConflictDialog from '@/components/workspace/CloudConflictDialog.vue';
+import SaveCloud, { type SaveCloudState } from '@/components/workspace/SaveCloud.vue';
 import PageShareDialog from '@/components/workspace/PageShareDialog.vue';
 import PublicPage from '@/components/workspace/PublicPage.vue';
 import InvitationCard from '@/components/live/InvitationCard.vue';
@@ -582,16 +583,18 @@ const accountStatus = computed(() => {
   if (saveState.value === 'conflict' || status === 'conflict') return { state: 'error', label: 'Hay un conflicto' };
   if (saveState.value === 'error') return { state: 'error', label: 'Error al guardar' };
   if (!cloudWorkspace.active.value) return { state: 'local', label: 'Solo en este dispositivo' };
-  if (status === 'syncing') return { state: 'busy', label: 'Sincronizando' };
-  return status === 'pending' ? { state: 'busy', label: 'Pendiente de sincronizar' } : { state: 'saved', label: 'Sincronizado' };
+  if (status === 'syncing') return { state: 'busy', label: 'Guardando…' };
+  return status === 'pending' ? { state: 'busy', label: 'Cambios sin subir' } : { state: 'saved', label: 'Guardado en la nube' };
 });
-const cloudSaveLabel = computed(() => {
-  if (activeShared.value) return { saved: 'Sincronizado', saving: 'Sincronizando', pending: 'Pendiente de sincronizar', error: 'Error al guardar', conflict: '' }[pageSaveState.value];
-  if (saveState.value === 'conflict' || cloudWorkspace.status.value === 'conflict') return 'Conflicto por resolver';
-  if (pageSaveState.value === 'error') return 'Error al guardar';
-  if (pageSaveState.value === 'saving' || cloudWorkspace.status.value === 'syncing') return cloudWorkspace.active.value ? 'Sincronizando' : 'Guardando';
-  if (pageSaveState.value === 'pending' || cloudWorkspace.status.value === 'pending') return 'Pendiente de sincronizar';
-  return cloudWorkspace.active.value ? 'Sincronizado' : 'Guardado en este dispositivo';
+/** The cloud in the top bar speaks for the page on screen. Someone else's page does not depend on the regular sync. */
+const saveCloudState = computed<SaveCloudState>(() => {
+  const page = pageSaveState.value;
+  const status = activeShared.value ? 'synced' : cloudWorkspace.status.value;
+  if (!activeShared.value && (saveState.value === 'conflict' || status === 'conflict')) return 'conflict';
+  if (page === 'error') return 'error';
+  if (!cloudWorkspace.active.value) return page === 'saving' || status === 'loading' ? 'saving' : karmancosProfile.value ? 'offline' : 'local';
+  if (page === 'saving' || status === 'syncing') return 'saving';
+  return page === 'pending' || status === 'pending' ? 'pending' : status === 'error' ? 'error' : 'saved';
 });
 const {
   defaultDatabaseViewState, parseEntryTags, touchDetailEntry,
@@ -1512,11 +1515,8 @@ onBeforeUnmount(() => {
             Buscar
           </Button>
           <div v-if="activePage?.type === 'code'" id="knote-code-actions-target" class="knote-code-actions-target" />
-          <template v-else>
-            <span v-if="activePage?.type === 'doc'" class="knote-document-save-status" :data-state="pageSaveState" role="status">{{ cloudSaveLabel }}</span>
-            <Badge v-else-if="cloudWorkspace.active.value" variant="outline" :color="saveState === 'error' || saveState === 'conflict' ? 'warning' : 'info'" size="sm" class="knote-cloud-save-status" :aria-label="cloudSaveLabel">{{ cloudSaveLabel }}</Badge>
-            <Button v-if="cloudWorkspace.conflicts.value.length" variant="soft" color="destructive" size="sm" :disabled="cloudWorkspace.isResolving.value" @click="conflictDialogOpen = true">Revisar conflicto</Button>
-          </template>
+          <SaveCloud id="page-save-state" :state="saveCloudState" :can-retry="!activeShared" :can-sign-in="!isDesktopRuntime()"
+            @retry="persist()" @resolve="conflictDialogOpen = true" @sign-in="signInWithKarmancos" />
           <LivePresence v-if="activePage && activeMembers.length" :members="activeMembers" :me="live.me.value" :present="presentIds" @select="goToPerson" @more="shareDialogOpen = true" />
           <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="activeMembers.length ? Users : UserPlus" aria-label="Compartir página" title="Invita a otras personas a editar o publica la página con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
           <Button v-if="activePage && !activeShared" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" class="knote-topbar-favorite" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
@@ -1782,7 +1782,7 @@ onBeforeUnmount(() => {
             </Collapsible>
 
             <section class="knote-inspector-section knote-entry-detail-content">
-              <div class="knote-inspector-section-heading"><h2>Documento</h2><span class="knote-document-save-status" :data-state="pageSaveState">{{ cloudSaveLabel }}</span></div>
+              <div class="knote-inspector-section-heading"><h2>Documento</h2><SaveCloud id="entry-save-state" :state="saveCloudState" :can-retry="!activeShared" :can-sign-in="!isDesktopRuntime()" @retry="persist()" @resolve="conflictDialogOpen = true" @sign-in="signInWithKarmancos" /></div>
               <BlockEditor :key="'detail-' + detailEntry.id" :model-value="detailEntry.content || ''" :page-id="'detail-' + detailEntry.id" :live-entry="detailEntry.id" placeholder="Escribe o usa / para insertar un bloque…" class="knote-task-detail-editor" @update:model-value="updateDetailContent" />
             </section>
           </div>

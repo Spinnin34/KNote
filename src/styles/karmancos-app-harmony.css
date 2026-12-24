@@ -286,9 +286,6 @@
 .knote-topbar-actions > [data-balsa="dropdown-menu"] > button svg { width: 1rem; height: 1rem; }
 .knote-topbar-actions .knote-is-favorite { color: var(--knote-red) !important; }
 .knote-topbar-actions .knote-is-favorite .lucide-star { fill: currentColor; animation: knote-star-pop 320ms var(--knote-ease-spring); }
-.knote-topbar-actions > .knote-document-save-status { margin-right: .35rem; font-size: .72rem; }
-.knote-document-save-status::before { transition: background-color var(--knote-dur) ease; }
-.knote-document-save-status[data-state="saving"]::before { animation: knote-pulse 1s ease-in-out infinite; }
 
 /* ── Sidebar ──────────────────────────────────────────────────────────────── */
 .knote-sidebar-footer,
@@ -336,7 +333,6 @@
 @keyframes knote-pop { from { opacity: 0; transform: scale(.96) translateY(-2px); } }
 @keyframes knote-star-pop { 0% { transform: scale(.6) rotate(-20deg); } 60% { transform: scale(1.2) rotate(6deg); } }
 @keyframes knote-check-in { 0% { transform: scale(.7); } 60% { transform: scale(1.12); } }
-@keyframes knote-pulse { 50% { opacity: .35; } }
 
 @media (max-width: 680px) {
   .knote-main:not(.knote-main--inspector) > .knote-canvas:is(.knote-canvas--reading, .knote-canvas--wide) { padding-top: 1.25rem; }
@@ -626,8 +622,6 @@
 .knote-agenda-list > .knote-empty-row { align-items: center; margin-inline: 0; }
 
 @media (max-width: 680px) {
-  /* Saving is a dot here: the words left no room for the page title. */
-  .knote-topbar-actions > .knote-document-save-status { margin-right: .5rem; font-size: 0; }
   .knote-topbar-actions:has(> #knote-code-actions-target) > .knote-topbar-favorite { display: none; }
   /* Names come first on a narrow table; subtasks are added from the task itself. */
   .knote-sheet :is(.knote-row-grip, .knote-row-add, .knote-row-add-child) { display: none; }
