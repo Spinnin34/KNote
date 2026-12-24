@@ -93,11 +93,3 @@
   .board-stage { padding-bottom: env(safe-area-inset-bottom); }
   [data-balsa="drawer-panel"] { padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom) !important; }
 }
-
-/* ── For those who ask their device for more contrast ─────────────────────── */
-@media (prefers-contrast: more) {
-  :root[data-palette="karmancos"][data-theme="karmancos"] {
-    --balsa-role-secondary: #d4d4d8; --balsa-role-muted-foreground: #d4d4d8; --knote-hairline: rgb(255 255 255 / .38); --balsa-role-border: rgb(255 255 255 / .42);
-  }
-  :focus-visible { outline: 3px solid #fff !important; outline-offset: 2px; }
-}

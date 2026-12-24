@@ -77,6 +77,7 @@ const emit = defineEmits<{
   select: [item: SidebarItem];
   "item-menu": [item: SidebarItem, point: { x: number; y: number }];
   "item-add": [item: SidebarItem];
+  "item-command": [item: SidebarItem, command: "rename" | "delete"];
   "item-move": [draggedId: string, targetId: string | null, position: SidebarDropPosition];
 }>();
 const active = defineModel<string>({ default: "" });
@@ -203,6 +204,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", handleShortcut));
             @expand="expand"
             @menu="(item, point) => emit('item-menu', item, point)"
             @add="emit('item-add', $event)"
+            @command="(item, command) => emit('item-command', item, command)"
             @move="(dragged, target, position) => emit('item-move', dragged, target, position)"
           />
         </section>
@@ -228,6 +230,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", handleShortcut));
             @expand="expand"
             @menu="(item, point) => emit('item-menu', item, point)"
             @add="emit('item-add', $event)"
+            @command="(item, command) => emit('item-command', item, command)"
           />
         </section>
       </nav>

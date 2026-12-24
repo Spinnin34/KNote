@@ -10,6 +10,7 @@ import {
 } from "vue";
 import { visibleArea } from "@/lib/visible-area";
 import type { Rounded } from "./form";
+import type { IconComponent } from "./Icon.vue";
 import MenuList from "./MenuList.vue";
 import type { MenuItem, MenuSelection, MenuVariant } from "./menu";
 import type { Shadow, ThemeInput } from "./theme";
@@ -29,6 +30,9 @@ const rawProps = withDefaults(
     shadow?: Shadow;
     contained?: boolean;
     disabled?: boolean;
+    /** What the menu acts on, shown above its options. */
+    heading?: string;
+    headingIcon?: IconComponent;
     theme?: ThemeInput;
   }>(),
   {
@@ -108,9 +112,13 @@ function clampPosition(): void {
   };
 }
 
+// The focus goes back to what was in use, not to the invisible place the menu hangs from.
+let opener: HTMLElement | null = null;
 function openAt(left: number, top: number): void {
   if (props.disabled) return;
   requestedPosition.value = { left, top };
+  const focused = document.activeElement;
+  opener = focused instanceof HTMLElement && focused !== document.body ? focused : null;
   model.value = true;
 }
 
@@ -129,7 +137,10 @@ function handleTargetKeydown(event: KeyboardEvent): void {
 
 function close(restoreFocus = true): void {
   model.value = false;
-  if (restoreFocus) void nextTick(() => root.value?.focus());
+  if (restoreFocus) void nextTick(() => {
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    else root.value?.focus({ preventScroll: true });
+  });
 }
 
 function handleSelection(selection: MenuSelection): void {
@@ -198,6 +209,8 @@ onBeforeUnmount(() => {
           ref="list"
           :label="props.label"
           :items="props.items"
+          :heading="props.heading"
+          :heading-icon="props.headingIcon"
           :variant="props.variant"
           :color="props.color"
           :rounded="props.rounded"

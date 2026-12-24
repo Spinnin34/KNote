@@ -122,7 +122,7 @@ function clear(): void { model.value = null; }
       unified
       :rounded="props.rounded"
       :disabled="props.disabled"
-      :trigger-aria-labelledby="`${props.id}-label`"
+      :trigger-aria-labelledby="`${props.id}-label ${props.id}-popup-trigger`"
       :trigger-aria-describedby="describedBy"
       :trigger-aria-invalid="props.status === 'unvalidated'"
       :trigger-aria-required="props.required"

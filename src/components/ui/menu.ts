@@ -15,6 +15,10 @@ export interface MenuItem {
   /** Optional font preview for the visible item label. */
   labelFontFamily?: string;
   shortcut?: string;
+  /** A second line that tells apart options with the same name. */
+  description?: string;
+  /** A short word at the end of the row, such as why it cannot be chosen. */
+  hint?: string;
   disabled?: boolean;
   destructive?: boolean;
   checked?: boolean;

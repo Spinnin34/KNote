@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronRight } from "@lucide/vue";
+import { Check, ChevronLeft, ChevronRight } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from "vue";
 import { visibleArea } from "@/lib/visible-area";
 import { roundedClasses, type Rounded } from "./form";
@@ -13,7 +13,7 @@ import {
 } from "./menu";
 import { glideStyle } from "./menu-motion";
 import { useResolvedThemeProps } from "./theme-context";
-import Icon from "./Icon.vue";
+import Icon, { type IconComponent } from "./Icon.vue";
 
 defineOptions({ name: "MenuList" });
 
@@ -29,9 +29,15 @@ const rawProps = withDefaults(
     theme?: ThemeInput;
     palette?: string;
     submenu?: boolean;
+    /** The submenu takes the place of the menu it belongs to instead of opening beside it. */
+    inline?: boolean;
+    /** What the menu acts on, shown above its options. */
+    heading?: string;
+    headingIcon?: IconComponent;
   }>(),
   {
     submenu: false,
+    inline: false,
   },
 );
 const { props, theme } = useResolvedThemeProps(
@@ -79,7 +85,7 @@ const colorClasses: Readonly<Record<ActionColor, Record<MenuVariant, string[]>>>
 const rootClasses = computed(() => [
   "min-w-52 max-w-[min(22rem,calc(100vw-1rem))] overflow-y-auto border p-balsa-3xs shadow-balsa-panel outline-none",
   roundedClasses[props.rounded],
-  props.submenu ? "absolute left-full top-0 z-[70] ml-balsa-3xs" : "relative",
+  props.submenu && !props.inline ? "absolute left-full top-0 z-[70] ml-balsa-3xs" : "relative",
   ...variantClasses[props.variant],
   ...(props.color ? colorClasses[props.color][props.variant] : []),
 ]);
@@ -131,7 +137,8 @@ function selectItem(item: MenuItem, index: number): void {
   if (!isInteractiveMenuItem(item)) return;
   activeIndex.value = index;
   if (item.type === "submenu" || item.children?.length) {
-    openSubmenuIndex.value = index;
+    if (drilled.value && openSubmenuIndex.value === index) closeSubmenu();
+    else openSubmenu(index);
     return;
   }
   emit("select", {
@@ -146,6 +153,28 @@ function selectItem(item: MenuItem, index: number): void {
   });
 }
 
+// Where there is no room beside the menu, a submenu takes its place and the row that opened it leads back.
+const drilled = ref(false);
+function hasNoSide(): boolean {
+  const element = root.value;
+  return window.matchMedia?.("(max-width: 680px)").matches === true || Boolean(element && element.scrollHeight > element.clientHeight + 2);
+}
+function openSubmenu(index: number, focus = false): void {
+  cancelSubmenuTimer();
+  if (openSubmenuIndex.value !== index) drilled.value = hasNoSide();
+  openSubmenuIndex.value = index;
+  if (focus || drilled.value) void focusSubmenu();
+}
+async function focusSubmenu(): Promise<void> {
+  await nextTick();
+  root.value?.querySelector<HTMLElement>(':scope > [data-open] > [data-balsa="menu-list"] [role^="menuitem"]:not([disabled])')?.focus({ preventScroll: true });
+  if (drilled.value) root.value?.scrollTo?.({ top: 0 });
+}
+function closeSubmenu(): void {
+  openSubmenuIndex.value = null;
+  focusActive();
+}
+
 // Submenus follow the pointer after a short pause, so crossing other rows does not flicker.
 let submenuTimer: ReturnType<typeof setTimeout> | undefined;
 function cancelSubmenuTimer(): void { clearTimeout(submenuTimer); }
@@ -153,49 +182,71 @@ function hoverItem(item: MenuItem, index: number): void {
   activeIndex.value = index;
   cancelSubmenuTimer();
   const next = !item.disabled && item.children?.length ? index : null;
-  if (next === openSubmenuIndex.value) return;
-  submenuTimer = setTimeout(() => { openSubmenuIndex.value = next; }, 140);
+  if (next === openSubmenuIndex.value || drilled.value || (next !== null && hasNoSide())) return;
+  submenuTimer = setTimeout(() => {
+    if (next === null) openSubmenuIndex.value = null;
+    else openSubmenu(next);
+  }, 140);
 }
 onBeforeUnmount(cancelSubmenuTimer);
 
+const plain = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase();
+/** Typing goes to the next option that starts like that; the same letter again, to the one after. */
+function findTyped(typed: string): number {
+  const repeated = [...typed].every((letter) => letter === typed[0]);
+  const wanted = repeated ? typed[0]! : typed;
+  const { length } = props.items;
+  for (let step = repeated ? 1 : 0; step <= length; step += 1) {
+    const index = (activeIndex.value + step) % length;
+    const candidate = props.items[index]!;
+    if (isInteractiveMenuItem(candidate) && plain(candidate.label ?? "").startsWith(wanted)) return index;
+  }
+  return -1;
+}
+
 function handleKeydown(event: KeyboardEvent, item: MenuItem, index: number): void {
-  if (event.key === "ArrowDown") {
+  if (drilled.value && openSubmenuIndex.value === index && ["ArrowDown", "ArrowLeft", "Escape"].includes(event.key)) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === "ArrowDown") void focusSubmenu();
+    else closeSubmenu();
+  } else if (event.key === "ArrowDown") {
     event.preventDefault();
     moveActive(1);
   } else if (event.key === "ArrowUp") {
     event.preventDefault();
     moveActive(-1);
-  } else if (event.key === "Home") {
+  } else if (event.key === "Home" || event.key === "PageUp") {
     event.preventDefault();
     activeIndex.value = firstInteractiveIndex();
     focusActive();
-  } else if (event.key === "End") {
+  } else if (event.key === "End" || event.key === "PageDown") {
     event.preventDefault();
     const reversed = [...props.items].reverse().findIndex(isInteractiveMenuItem);
     activeIndex.value = reversed < 0 ? 0 : props.items.length - reversed - 1;
     focusActive();
   } else if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
-    selectItem(item, index);
-  } else if (event.key === "ArrowRight" && (item.children?.length || item.type === "submenu")) {
+    if (item.children?.length && !drilled.value) openSubmenu(index, true);
+    else selectItem(item, index);
+  } else if (event.key === "ArrowRight" && item.children?.length) {
     event.preventDefault();
-    openSubmenuIndex.value = index;
-  } else if (event.key === "ArrowLeft" && props.submenu) {
+    openSubmenu(index, true);
+  } else if (["ArrowLeft", "Escape"].includes(event.key) && props.submenu) {
+    // One step back at a time: first to the menu this one came from.
     event.preventDefault();
+    event.stopPropagation();
     emit("closeSubmenu");
-  } else if (event.key === "Escape") {
+  } else if (event.key === "Escape" || event.key === "Tab") {
     event.preventDefault();
     emit("dismiss");
   } else if (event.key.length === 1 && /\S/.test(event.key)) {
-    typeahead += event.key.toLocaleLowerCase();
+    typeahead += plain(event.key);
     clearTimeout(typeaheadTimer);
     typeaheadTimer = setTimeout(() => {
       typeahead = "";
     }, 500);
-    const match = props.items.findIndex((candidate) =>
-      isInteractiveMenuItem(candidate)
-      && candidate.label?.toLocaleLowerCase().startsWith(typeahead),
-    );
+    const match = findTyped(typeahead);
     if (match >= 0) {
       activeIndex.value = match;
       focusActive();
@@ -206,7 +257,7 @@ function handleKeydown(event: KeyboardEvent, item: MenuItem, index: number): voi
 // A submenu opens on whichever side has room, so it never covers its parent menu.
 const submenuPlacement = ref<Record<string, string>>({});
 onMounted(() => {
-  if (!props.submenu) return;
+  if (!props.submenu || props.inline) return;
   void nextTick(() => {
     const element = root.value;
     const parent = element?.parentElement?.closest<HTMLElement>('[data-balsa="menu-list"]');
@@ -234,12 +285,13 @@ onMounted(() => {
   });
 });
 
-// Unfolded in place on a phone, a submenu changes the size of the whole menu: whoever placed it does so again.
-watch(openSubmenuIndex, async () => {
-  if (!window.matchMedia?.("(max-width: 680px)").matches) return;
+// Changing what is shown changes the size of the menu: whoever placed it does so again.
+watch(openSubmenuIndex, async (open) => {
+  if (!drilled.value) return;
+  if (open === null) drilled.value = false;
   await nextTick();
   window.dispatchEvent(new Event("resize"));
-  root.value?.querySelector('[data-balsa="menu-list"]')?.scrollIntoView?.({ block: "nearest" });
+  syncGlide();
 });
 
 // One highlight that slides from option to option instead of each option lighting up on its own.
@@ -269,10 +321,15 @@ defineExpose({ focusFirst: focusActive, element: root, syncGlide });
     :data-shadow="props.shadow"
     role="menu"
     :aria-label="props.label"
+    :data-drilled="(drilled && openSubmenuIndex !== null) || undefined"
+    :data-inline="props.inline || undefined"
     :class="rootClasses"
     :style="[theme.explicitPresentation.value?.style, submenuPlacement]"
   >
     <slot name="origin" />
+    <div v-if="props.heading" class="menu-heading" aria-hidden="true">
+      <Icon v-if="props.headingIcon" :icon="props.headingIcon" size="sm" /><span>{{ props.heading }}</span>
+    </div>
     <span v-if="glide" class="menu-glide" :data-destructive="props.items[activeIndex]?.destructive || undefined" :style="glide" aria-hidden="true"></span>
     <template v-for="(item, index) in props.items" :key="item.id">
       <div
@@ -287,7 +344,7 @@ defineExpose({ focusFirst: focusActive, element: root, syncGlide });
       >
         {{ item.label }}
       </div>
-      <div v-else class="relative">
+      <div v-else class="relative" role="none" :data-open="openSubmenuIndex === index || undefined">
         <button
           type="button"
           :data-menu-index="index"
@@ -295,6 +352,8 @@ defineExpose({ focusFirst: focusActive, element: root, syncGlide });
           :tabindex="index === activeIndex ? 0 : -1"
           :disabled="item.disabled"
           :aria-checked="item.type === 'checkbox' || item.type === 'radio' ? item.checked : undefined"
+          :aria-label="drilled && openSubmenuIndex === index ? `Volver, estás en ${item.label}` : undefined"
+          :title="item.label"
           :aria-haspopup="item.children?.length ? 'menu' : undefined"
           :aria-expanded="item.children?.length ? openSubmenuIndex === index : undefined"
           :class="itemClasses(item, index)"
@@ -303,21 +362,21 @@ defineExpose({ focusFirst: focusActive, element: root, syncGlide });
           @click="selectItem(item, index)"
           @keydown="handleKeydown($event, item, index)"
         >
-          <Icon v-if="item.icon" :icon="item.icon" size="md" :style="item.iconColor ? { color: item.iconColor } : undefined" />
+          <Icon v-if="drilled && openSubmenuIndex === index" :icon="ChevronLeft" size="md" />
+          <Icon v-else-if="item.icon" :icon="item.icon" size="md" :style="item.iconColor ? { color: item.iconColor } : undefined" />
           <span
-            class="min-w-0 flex-1 truncate"
+            class="menu-item-text min-w-0 flex-1"
             :style="item.labelFontFamily ? { fontFamily: item.labelFontFamily } : undefined"
-          >{{ item.label }}</span>
+          ><span>{{ item.label }}</span><small v-if="item.description">{{ item.description }}</small></span>
+          <span v-if="item.hint" class="menu-item-hint">{{ item.hint }}</span>
           <Icon
             v-if="(item.type === 'checkbox' || item.type === 'radio') && item.checked"
             :icon="Check"
             size="md"
           />
-          <span v-if="item.shortcut" class="ml-balsa-lg text-xs text-current/70">
-            {{ item.shortcut }}
-          </span>
+          <kbd v-if="item.shortcut" class="menu-item-shortcut">{{ item.shortcut }}</kbd>
           <Icon
-            v-if="item.children?.length"
+            v-if="item.children?.length && !(drilled && openSubmenuIndex === index)"
             :icon="ChevronRight"
             size="md"
           />
@@ -334,10 +393,11 @@ defineExpose({ focusFirst: focusActive, element: root, syncGlide });
           :shadow="props.shadow"
           :palette="props.palette"
           submenu
+          :inline="drilled"
           @mouseenter="cancelSubmenuTimer"
           @select="emit('select', $event)"
           @dismiss="emit('dismiss')"
-          @close-submenu="openSubmenuIndex = null"
+          @close-submenu="closeSubmenu"
         />
       </div>
     </template>

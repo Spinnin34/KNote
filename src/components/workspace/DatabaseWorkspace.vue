@@ -9,6 +9,7 @@ import Modal from '@/components/ui/Modal.vue';
 import { databaseTags } from '@/domain/workspace/database-tags';
 import { walkTasks } from '@/domain/workspace/task-tree';
 import { makeId } from '@/domain/workspace/ids';
+import { announce } from '@/lib/accessibility';
 import type { LucideIcon } from '@lucide/vue';
 import {
   AlignLeft, ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, ChevronDown, ChevronRight, CircleCheck, CircleDashed, CircleDot, ListTree,
@@ -374,6 +375,15 @@ function renameKey(event: KeyboardEvent, entry: PageEntry) {
   finishRename(entry, event.key === 'Enter', true);
 }
 const { entryAttributes, useEntry } = useLiveEntries();
+/** The keyboard's way of dragging a card to the column next to it. */
+async function moveCard(entry: PageEntry, step: 1 | -1): Promise<void> {
+  const next = visibleBoardStatuses[visibleBoardStatuses.indexOf(entry.status) + step];
+  if (!next) return;
+  setEntryStatus(activePage, entry, next);
+  await nextTick();
+  workspaceElement.value?.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(entry.id)}"]`)?.focus();
+  announce(`${entry.title} pasa a la columna ${next}`);
+}
 /** Leaving a row, unless its page has been opened: that one is still in use. */
 function releaseEntry(): void {
   window.setTimeout(() => {
@@ -390,7 +400,7 @@ function releaseEntry(): void {
                   <section v-for="status in visibleBoardStatuses" :key="status" class="knote-board-column" :data-status="status" @dragover.prevent @drop.prevent="dropBoardEntry(status, $event)">
                     <div class="knote-board-column-title"><span :class="'knote-status-mark knote-status-' + (status === 'Hecho' ? 'done' : status === 'En curso' ? 'active' : 'todo')"><Icon :icon="status === 'Hecho' ? CircleCheck : status === 'En curso' ? CircleDot : CircleDashed" size="xs" /></span><h2>{{ status }}</h2><Badge variant="outline" color="secondary" size="sm">{{ entriesForStatus(activePage, status).length }}</Badge><Button variant="glass" color="neutral" size="sm" shape="fab" :prefix-icon="Plus" :aria-label="'Añadir tarjeta en ' + status" :title="'Añadir tarjeta en ' + status" @click="openEntryModal(status)" /></div>
                     <TransitionGroup tag="div" name="knote-card" class="knote-board-cards">
-                      <Card v-for="entry in entriesForStatus(activePage, status)" :key="entry.id" v-bind="entryAttributes(entry.id)" :data-entry-id="entry.id" variant="glass" padding="sm" class="knote-board-card" :class="{ 'knote-board-card--dragging': draggedEntryId === entry.id, 'knote-board-card--drop-target': dropTargetEntryId === entry.id }" role="button" tabindex="0" draggable="true" :aria-label="'Abrir ' + entry.title + '. Mantén y arrastra para cambiar su posición o estado.'" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)" @dragstart.stop="handleBoardDragStart(entry, $event); useEntry(entry.id)" @dragover="handleBoardDragOver(entry.id, $event)" @drop.stop.prevent="dropBoardEntry(status, $event, entry)" @dragend="handleBoardDragEnd(); releaseEntry()">
+                      <Card v-for="entry in entriesForStatus(activePage, status)" :key="entry.id" v-bind="entryAttributes(entry.id)" :data-entry-id="entry.id" variant="glass" padding="sm" class="knote-board-card" :class="{ 'knote-board-card--dragging': draggedEntryId === entry.id, 'knote-board-card--drop-target': dropTargetEntryId === entry.id }" role="button" tabindex="0" draggable="true" aria-description="Alt y flecha izquierda o derecha la pasan a otra columna" @keydown.alt.left.prevent="moveCard(entry, -1)" @keydown.alt.right.prevent="moveCard(entry, 1)" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)" @dragstart.stop="handleBoardDragStart(entry, $event); useEntry(entry.id)" @dragover="handleBoardDragOver(entry.id, $event)" @drop.stop.prevent="dropBoardEntry(status, $event, entry)" @dragend="handleBoardDragEnd(); releaseEntry()">
                         <h3 class="knote-board-card-heading"><Icon :icon="entryIcon(entry)" size="sm" :style="entryIconStyle(entry)" aria-hidden="true" /><span>{{ entry.title }}</span></h3>
                         <div v-if="entrySubtasks(entry).length" class="knote-board-subtasks" :aria-label="entrySubtasks(entry).length + ' subtareas'">
                           <span v-for="subtask in entrySubtasks(entry).slice(0, 3)" :key="subtask.id" :class="{ 'knote-subtask-is-done': subtask.done }"><i class="knote-board-task-completion" aria-hidden="true" /><span>{{ subtask.title }}</span></span>

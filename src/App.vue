@@ -4,7 +4,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { LucideIcon } from '@lucide/vue';
 import {
   ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, CircleDot, Code2, Presentation, Copy, FileText, Flag, Folder, FolderInput, House, LayoutDashboard,
-  Link2, ListTodo, LogIn, LogOut, Menu, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings, UserPlus,
+  Keyboard, Link2, ListTodo, LogIn, LogOut, Menu, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings, UserPlus,
   Star, Table2, Tag, Trash2, Users, X,
 } from '@lucide/vue';
 import KnoteMark from '@/components/KnoteMark.vue';
@@ -41,6 +41,7 @@ import MobileTabBar from '@/components/workspace/MobileTabBar.vue';
 import HomeDashboard from '@/components/workspace/HomeDashboard.vue';
 import CreatePageDialog from '@/components/workspace/CreatePageDialog.vue';
 import WorkspacePreferencesDialog from '@/components/workspace/WorkspacePreferencesDialog.vue';
+import ShortcutsDialog from '@/components/workspace/ShortcutsDialog.vue';
 import PageEntryDialog from '@/components/workspace/PageEntryDialog.vue';
 import DeleteEntryDialog from '@/components/workspace/DeleteEntryDialog.vue';
 import DatabaseWorkspace from '@/components/workspace/DatabaseWorkspace.vue';
@@ -65,6 +66,7 @@ import { canMovePage, compareByPageOrder, descendantPageIds, effectiveParentId, 
 import { walkTasks } from '@/domain/workspace/task-tree';
 import { pageAppearance } from '@/domain/workspace/page-appearance';
 import { deleteBlockImage, saveBlockImage } from '@/lib/block-images';
+import { announce } from '@/lib/accessibility';
 import { setStartupSplash } from '@/lib/startup-splash';
 import { getDesktopVaultError, isDesktopRuntime } from '@/lib/desktop-vault';
 import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
@@ -142,6 +144,7 @@ const pagesSheetOpen = computed({ get: () => onPhone.value && mobileSidebarOpen.
 const sidePanelOpen = computed({ get: () => !onPhone.value && mobileSidebarOpen.value, set: (open) => { mobileSidebarOpen.value = open; } });
 const createModalOpen = ref(false);
 const preferencesOpen = ref(false);
+const shortcutsOpen = ref(false);
 const accountModalOpen = ref(false);
 const dataTransferOpen = ref(false);
 const entryModalOpen = ref(false);
@@ -183,7 +186,7 @@ const toasts = ref<readonly ToastItem[]>([]);
 const shareDialogOpen = ref(false);
 const conflictDialogOpen = ref(false);
 let clockTimer: number | undefined;
-useBackToClose([entryInspectorOpen, mobileSidebarOpen, accountModalOpen, preferencesOpen, dataTransferOpen, createModalOpen, entryModalOpen, shareDialogOpen, commandOpen, deleteEntryModalOpen]);
+useBackToClose([entryInspectorOpen, mobileSidebarOpen, accountModalOpen, preferencesOpen, shortcutsOpen, dataTransferOpen, createModalOpen, entryModalOpen, shareDialogOpen, commandOpen, deleteEntryModalOpen]);
 let toastCounter = 0;
 let removeDesktopCloseListener: (() => void) | undefined;
 let desktopCloseInProgress = false;
@@ -404,9 +407,12 @@ function moveTargetItems(page: WorkspacePage): MenuItem[] {
   const blocked = descendantPageIds(pages.value, page.id);
   const currentParent = effectiveParentId(pages.value, page);
   const folders = ownPages(orderedPages.value).filter((candidate) => candidate.type === 'folder' && !blocked.has(candidate.id));
+  const titles = new Map(folders.map((folder) => [folder.id, folder.title || 'Sin título']));
+  const here = (current: boolean) => current ? { disabled: true, hint: 'Está aquí' } : {};
   return [
-    { id: 'move:root', label: 'Privado (sin carpeta)', icon: House, disabled: currentParent === null },
-    ...folders.map((folder) => ({ id: 'move:' + folder.id, label: folder.title || 'Sin título', icon: pageIcon(folder), iconColor: pageAppearance(pages.value, folder).iconColor, disabled: currentParent === folder.id })),
+    { id: 'move:root', label: 'Privado (sin carpeta)', icon: House, ...here(currentParent === null) },
+    ...folders.map((folder) => ({ id: 'move:' + folder.id, label: folder.title || 'Sin título', icon: pageIcon(folder), iconColor: pageAppearance(pages.value, folder).iconColor,
+      ...(folder.parentId && titles.has(folder.parentId) ? { description: 'En ' + titles.get(folder.parentId) } : {}), ...here(currentParent === folder.id) })),
   ];
 }
 const sidebarPageMenuItems = computed<readonly MenuItem[]>(() => {
@@ -422,13 +428,14 @@ const sidebarPageMenuItems = computed<readonly MenuItem[]>(() => {
   return [
     { id: 'open', label: 'Abrir', icon: ArrowUpRight },
     ...(page.type === 'folder' ? [{ id: 'add-inside', label: 'Nueva página dentro', icon: Plus }] : []),
-    { id: 'rename', label: 'Cambiar nombre', icon: PenLine },
+    { id: 'sidebar-menu-open-separator', type: 'separator' },
+    { id: 'rename', label: 'Cambiar nombre', icon: PenLine, shortcut: 'F2' },
     { id: 'favorite', label: page.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star },
     { id: 'duplicate-page', label: 'Duplicar', icon: Copy },
-    { id: 'move-page', label: 'Mover a', icon: FolderInput, type: 'submenu', children: moveTargetItems(page) },
     { id: 'copy-local-link', label: 'Copiar enlace', icon: Link2 },
+    { id: 'move-page', label: 'Mover a', icon: FolderInput, type: 'submenu', children: moveTargetItems(page) },
     { id: 'sidebar-menu-separator', type: 'separator' },
-    { id: 'delete', label: page.type === 'folder' ? 'Eliminar carpeta' : 'Eliminar página', icon: Trash2, destructive: true },
+    { id: 'delete', label: page.type === 'folder' ? 'Eliminar carpeta' : 'Eliminar página', icon: Trash2, destructive: true, shortcut: 'Supr' },
   ];
 });
 const detailEntryMenuItems = computed<readonly MenuItem[]>(() => [
@@ -476,6 +483,10 @@ const commandGroups = computed(() => [
     { id: 'new:tasks', label: 'Nueva lista de tareas', keywords: ['pasos', 'objetivos'], icon: ListTodo },
     { id: 'new:folder', label: 'Nueva carpeta', keywords: ['organizar', 'agrupar'], icon: Folder },
     { id: 'new:calendar', label: 'Nuevo calendario', keywords: ['agenda', 'fecha'], icon: CalendarDays },
+  ] },
+  { id: 'help', label: 'Ayuda y ajustes', items: [
+    { id: 'open:shortcuts', label: 'Atajos de teclado', keywords: ['ayuda', 'teclas', 'accesibilidad'], icon: Keyboard },
+    { id: 'open:settings', label: 'Ajustes y accesibilidad', keywords: ['contraste', 'tamaño', 'letra', 'animaciones', 'lectura'], icon: Settings },
   ] },
 ]);
 
@@ -743,6 +754,8 @@ useTouchNavigation((direction, target) => {
   if (entryInspectorOpen.value) closeEntryDetails();
   else if (!onPhone.value) mobileSidebarOpen.value = true;
 });
+// Moving between pages changes the screen without loading anything, so it is said out loud.
+watch(selectedId, (id) => announce(id === 'home' ? 'Inicio' : 'Página abierta: ' + (activePage.value?.title || 'Sin título')));
 function skipToContent(): void {
   document.getElementById('knote-content')?.focus();
 }
@@ -1153,6 +1166,11 @@ async function importWorkspaceTransfer(transfer: PreparedWorkspaceTransfer): Pro
   }
 }
 function onCommandSelect(item: { id: string }): void {
+  if (item.id.startsWith('open:')) {
+    commandOpen.value = false;
+    (item.id === 'open:settings' ? preferencesOpen : shortcutsOpen).value = true;
+    return;
+  }
   if (item.id.startsWith('today:')) {
     commandOpen.value = false;
     goHome();
@@ -1217,7 +1235,13 @@ function removeToast(item: ToastItem): void {
   toastActions.delete(item.id);
   toasts.value = toasts.value.filter((toast) => toast.id !== item.id);
 }
+function onItemCommand(item: SidebarItem, command: 'rename' | 'delete'): void {
+  const page = pages.value.find(({ id }) => id === item.id);
+  if (page && (command === 'rename' || !isSharedPageId(page.id))) handlePageAction(page, command);
+}
 function onGlobalKeydown(event: KeyboardEvent): void {
+  if (event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'KeyN') { event.preventDefault(); openCreatePage(); }
+  if ((event.metaKey || event.ctrlKey) && (event.key === '/' || event.code === 'Slash' || event.code === 'NumpadDivide')) { event.preventDefault(); shortcutsOpen.value = !shortcutsOpen.value; }
   if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') { event.preventDefault(); openCreatePage(); }
   if ((event.metaKey || event.ctrlKey) && (event.key === '\\' || event.code === 'Backslash')) { event.preventDefault(); toggleSidebar(); }
   if (event.key === 'Escape') {
@@ -1358,6 +1382,7 @@ onBeforeUnmount(() => {
       @select="onSidebarSelect"
       @item-menu="openSidebarPageMenu"
       @item-add="(item) => openCreatePage('doc', item.id)"
+      @item-command="onItemCommand"
       @item-move="moveSidebarPage"
     >
       <template #header>
@@ -1376,8 +1401,8 @@ onBeforeUnmount(() => {
             />
           </div>
           <div class="knote-side-search">
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" class="knote-side-search-trigger" aria-label="Buscar" title="Buscar (Ctrl + K)" @click="commandOpen = true"><span>Buscar</span><kbd>Ctrl K</kbd></Button>
-            <Button variant="soft" color="neutral" size="sm" :prefix-icon="NotebookPen" class="knote-side-new" aria-label="Nueva página" title="Nueva página (Ctrl + N)" @click="openCreatePage('doc')" />
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="Search" class="knote-side-search-trigger" aria-keyshortcuts="Control+K" title="Buscar (Ctrl + K)" @click="commandOpen = true"><span>Buscar</span><kbd aria-hidden="true">Ctrl K</kbd></Button>
+            <Button variant="soft" color="neutral" size="sm" :prefix-icon="NotebookPen" class="knote-side-new" aria-label="Nueva página" title="Nueva página (Alt + N)" aria-keyshortcuts="Alt+N" @click="openCreatePage('doc')" />
           </div>
           <div class="knote-side-shortcuts">
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="House" :aria-current="selectedId === 'home' ? 'page' : undefined" @click="goHome">Inicio</Button>
@@ -1529,6 +1554,7 @@ onBeforeUnmount(() => {
 
     <div class="knote-main" :class="{ 'knote-main--inspector': entryInspectorOpen && Boolean(detailEntry && detailPage), 'knote-main--task-page': entryInspectorOpen && expandedTask }">
       <header class="knote-topbar" :class="{ 'knote-topbar--writing': activePage?.type === 'doc' }">
+        <h1 v-if="activePage" class="sr-only">{{ activePage.title || 'Sin título' }}</h1>
         <div class="knote-topbar-left">
           <Button class="knote-mobile-nav" variant="glass" color="neutral" size="sm" :prefix-icon="Menu" aria-label="Abrir navegación" @click="mobileSidebarOpen = true" />
           <Button v-if="!sidebarDocked" class="knote-sidebar-show" variant="soft" color="neutral" size="sm" :prefix-icon="PanelLeftOpen" aria-label="Mostrar barra lateral" title="Mostrar barra lateral (Ctrl + \\)" @click="setSidebarMode('fixed')" />
@@ -1859,7 +1885,9 @@ onBeforeUnmount(() => {
         @set-density="(value) => setPreference('density', value)"
         @reset="resetPreferences"
         @open-transfer="dataTransferOpen = true"
+        @open-shortcuts="preferencesOpen = false; shortcutsOpen = true"
       />
+      <ShortcutsDialog v-model="shortcutsOpen" />
 
       <WorkspaceTransfer v-model="dataTransferOpen" :snapshot="workspaceSnapshot" @import="importWorkspaceTransfer" />
 
@@ -1885,7 +1913,9 @@ onBeforeUnmount(() => {
         ref="pageContextMenu"
         v-model="pageContextMenuOpen"
         class="knote-page-context-anchor"
-        label="Acciones de la página"
+        :label="'Acciones de ' + (pageMenuTarget?.title || 'Sin título')"
+        :heading="pageMenuTarget?.title || 'Sin título'"
+        :heading-icon="pageMenuTarget ? pageIcon(pageMenuTarget) : undefined"
         variant="surface"
         color="neutral"
         :items="sidebarPageMenuItems"

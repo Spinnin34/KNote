@@ -1,0 +1,100 @@
+/* ── Menus: one look and one set of measures for all of them ──────────────── */
+[data-balsa="menu-list"][role="menu"] { padding: .35rem !important; border-radius: .85rem !important; }
+/* A long menu scrolls; while a submenu opens beside it, it has to let it out. */
+[data-balsa="menu-list"][role="menu"]:not(:has([data-balsa="menu-list"])), [data-balsa="menu-list"][data-drilled] {
+  max-height: min(34rem, calc(var(--knote-vh, 100dvh) - 1rem)) !important; overflow: hidden auto !important; overscroll-behavior: contain; scrollbar-width: thin;
+}
+[data-balsa="menu-list"][role="menu"] [role^="menuitem"] { gap: .65rem; padding: .35rem .6rem; font-weight: 480; }
+[data-balsa="menu-list"] [role^="menuitem"] > [data-balsa="icon"]:first-child { color: color-mix(in oklab, var(--balsa-role-foreground) 66%, transparent); }
+[data-balsa="menu-list"] [role^="menuitem"]:is(:hover, :focus, [aria-expanded="true"]) > [data-balsa="icon"]:first-child { color: inherit; }
+[data-balsa="menu-list"] [role^="menuitem"][aria-haspopup] > [data-balsa="icon"]:last-child { opacity: .6; }
+[data-balsa="menu-list"] [role^="menuitem"][disabled] { opacity: .62; }
+/* Deleting is told apart before the pointer gets there. */
+[data-balsa="menu-list"][role="menu"] [role^="menuitem"].text-balsa-destructive, [data-balsa="menu-list"][role="menu"] [role^="menuitem"].bg-balsa-destructive,
+[data-balsa="menu-list"] [role^="menuitem"]:is(.text-balsa-destructive, .bg-balsa-destructive) > [data-balsa="icon"]:first-child { color: #ff7b84 !important; }
+[data-balsa="menu-list"] > [role="separator"] { margin: .35rem .6rem; background: color-mix(in oklab, var(--balsa-role-foreground) 11%, transparent); }
+
+.menu-item-text { display: grid; }
+.menu-item-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-item-text > small, .menu-item-hint { color: color-mix(in oklab, var(--balsa-role-foreground) 66%, transparent); font-size: .74rem; font-weight: 440; }
+.menu-item-hint { flex: none; }
+.menu-item-shortcut { flex: none; margin-left: .8rem; color: color-mix(in oklab, var(--balsa-role-foreground) 62%, transparent); font-family: inherit; font-size: .72rem; }
+.menu-heading {
+  display: flex; align-items: center; gap: .5rem; margin: 0 .25rem .35rem; padding: .4rem .35rem .55rem;
+  border-bottom: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent);
+  color: color-mix(in oklab, var(--balsa-role-foreground) 72%, transparent); font-size: .78rem; font-weight: 560;
+}
+.menu-heading > span { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Beside its menu there is room for whole names. */
+[data-balsa="menu-list"] [data-balsa="menu-list"]:not([data-inline]) { width: max-content; min-width: 16rem !important; max-width: min(23rem, 80vw) !important; }
+
+/* With the keyboard the chosen option has an edge, not only a slightly lighter ground. */
+[data-balsa="menu-list"][role="menu"] [role^="menuitem"]:focus-visible,
+[data-balsa="select-popover"][role="listbox"]:has(+ *) [role="option"]:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--balsa-role-foreground) 82%, transparent) !important; outline-offset: -2px;
+}
+
+/* ── A submenu with no side to open on takes the place of its menu ────────── */
+[data-drilled] > :is(.menu-glide, [role="separator"], [role="none"]:not([data-open]), [role="presentation"]) { display: none !important; }
+[data-drilled] > [data-open] > [role^="menuitem"] { margin-bottom: .35rem; font-weight: 600; }
+[data-balsa="menu-list"][data-inline][role="menu"] {
+  width: 100%; min-width: 0; max-width: none; max-height: none !important; padding: .35rem 0 0 !important; overflow: visible !important;
+  border: 0 !important; border-top: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent) !important; border-radius: 0 !important;
+  background: none !important; box-shadow: none !important; animation: menu-step-in 220ms cubic-bezier(.2, .9, .25, 1) both;
+}
+[data-inline] .menu-item-text > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; white-space: normal; }
+@keyframes menu-step-in { from { opacity: 0; transform: translateX(1.25rem); } }
+
+/* Fingers: rows with room, larger text and no keyboard hints. */
+@media (pointer: coarse), (max-width: 680px) {
+  [data-balsa="menu-list"][role="menu"] [role^="menuitem"], [data-balsa="select-popover"][role="listbox"] [role="option"] { min-height: 2.85rem; font-size: .95rem; }
+  [data-balsa="menu-list"][role="menu"] [role^="menuitem"] svg { width: 1.15rem; height: 1.15rem; }
+  .menu-item-text > small, .menu-item-hint, .menu-heading { font-size: .82rem; }
+  .menu-item-shortcut, .knote-settings-row--shortcuts { display: none; }
+}
+@media (max-width: 680px) {
+  #knote-page-context-menu { max-height: min(40rem, calc(var(--knote-vh, 100dvh) - 5rem)) !important; }
+  #knote-page-context-menu > .menu-heading { padding-block: .55rem .75rem; font-size: .92rem; }
+}
+
+/* ── Keyboard shortcuts ───────────────────────────────────────────────────── */
+.knote-shortcuts { columns: 2 16rem; column-gap: 2rem; }
+.knote-shortcuts > section { break-inside: avoid; margin-bottom: 1.35rem; }
+.knote-shortcuts h4 { margin: 0 0 .45rem; color: var(--balsa-role-secondary); font-size: .8rem; font-weight: 560; }
+.knote-shortcuts dl { margin: 0; }
+.knote-shortcuts dl > div { display: flex; min-height: 2.1rem; align-items: center; justify-content: space-between; gap: 1rem; border-top: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); font-size: .84rem; }
+.knote-shortcuts dd { display: flex; flex: none; gap: .25rem; margin: 0; }
+.knote-shortcuts kbd { min-width: 1.5rem; padding: .12rem .4rem; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent); border-radius: .35rem; background: color-mix(in oklab, var(--balsa-role-foreground) 7%, transparent); font-family: inherit; font-size: .74rem; text-align: center; }
+
+/* Links inside small print are still easy to hit. */
+.knote-home-location a { display: inline-flex; min-height: 1.5rem; align-items: center; }
+
+/* ── More contrast: asked for here or by the device ───────────────────────── */
+html[data-contrast="more"][data-palette][data-theme] {
+  --balsa-role-secondary: #e4e4e7; --balsa-role-muted-foreground: #e4e4e7; --knote-icon: #f4f4f5;
+  --knote-hairline: rgb(255 255 255 / .5); --balsa-role-border: rgb(255 255 255 / .55); --knote-glass-blur: 0px;
+}
+html[data-contrast="more"] {
+  :focus-visible:not(dialog, [role="dialog"], main) { outline: 3px solid #fff !important; outline-offset: 2px; }
+  [role^="menuitem"]:focus-visible, [role="option"]:focus-visible { outline-offset: -3px; }
+  ::placeholder { color: #d4d4d8 !important; opacity: 1 !important; }
+  :is([data-balsa="menu-list"]:not([data-inline]), [data-balsa="popup-panel"], [data-balsa="select-popover"], [data-balsa="modal-panel"], [data-balsa="drawer-panel"], [data-balsa="card"], .knote-segmented, .knote-settings-list) { border-color: rgb(255 255 255 / .55) !important; }
+  .menu-glide { background: color-mix(in oklab, var(--balsa-role-foreground) 20%, transparent); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .55); }
+  :is(.menu-heading, .menu-item-hint, .menu-item-shortcut, .menu-item-text > small, [data-balsa="menu-list"] [data-balsa="icon"], .knote-settings small) { color: #e4e4e7 !important; }
+  .knote-segmented button[aria-checked="true"] { text-decoration: underline; text-underline-offset: .25em; }
+  .knote-tree-link[aria-current="page"] { box-shadow: inset 0 0 0 2px rgb(255 255 255 / .7) !important; }
+}
+
+/* ── Less motion: things change place without travelling ──────────────────── */
+html[data-motion="less"] {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 1ms !important; transition-delay: 0s !important; animation-duration: 1ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; }
+}
+
+/* ── Easier reading: the page's own text, not the tools around it ─────────── */
+html[data-reading="easy"] {
+  .knote-block-editor { letter-spacing: .03em; line-height: 1.95; word-spacing: .12em; }
+  .knote-block-editor :is(p, li, blockquote) { line-height: inherit; }
+  .knote-block-editor pre { letter-spacing: 0; word-spacing: 0; }
+  .knote-block-editor a { text-decoration: underline; text-decoration-thickness: .1em; text-underline-offset: .22em; }
+}

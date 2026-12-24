@@ -126,6 +126,11 @@ function togglePanel(open: boolean) {
   else inspector.value = open;
 }
 let controlsFrame: number | undefined;
+/** Excalidraw leaves the button of its own menu without a name. */
+function nameMenuButton() {
+  const button = host.value?.querySelector('.main-menu-trigger');
+  if (button && !button.hasAttribute('aria-label')) button.setAttribute('aria-label', 'Menú de la pizarra');
+}
 function lookAtControls() {
   controlsFrame ??= requestAnimationFrame(() => {
     controlsFrame = undefined;
@@ -259,6 +264,7 @@ let viewportObserver: ResizeObserver | undefined;
 function observeViewport(container: HTMLElement) {
   let previous = container.getBoundingClientRect();
   viewportObserver = new ResizeObserver(([entry]) => {
+    requestAnimationFrame(nameMenuButton);
     const next = entry.contentRect;
     const dx = next.width - previous.width;
     const dy = next.height - previous.height;
@@ -322,6 +328,7 @@ function rememberStyle(elements: readonly ExcalidrawElement[], state: Parameters
 // board is not saved at every step: it is when the hand lets go, or when the page is left.
 const save: NonNullable<ExcalidrawProps['onChange']> = (elements, state, files) => {
   if (state.isLoading) return;
+  nameMenuButton();
   rememberStyle(elements, state);
   if (host.value && (lastZoom !== state.zoom.value || lastX !== state.scrollX || lastY !== state.scrollY)) {
     const scale = state.zoom.value;

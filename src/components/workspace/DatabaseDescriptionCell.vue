@@ -35,7 +35,7 @@ function finish(save: boolean, restoreFocus = false) {
     :rows="2" :maxlength="4000" resizable="none" variant="surface" size="sm"
     @blur="finish(true)" @keydown.enter.exact.prevent="finish(true, true)" @keydown.escape.stop.prevent="finish(false, true)" />
   <Button v-else :id="id + '-trigger'" class="knote-description-trigger" size="sm" variant="soft" color="neutral"
-    :aria-label="'Editar descripción de ' + title" :title="summary || 'Editar descripción'" @click="start">
+    :aria-label="'Editar descripción de ' + title + (summary ? ': ' + summary : '')" :title="summary || 'Editar descripción'" @click="start">
     <span v-if="summary">{{ summary }}</span><span v-else class="knote-cell-placeholder">Añadir descripción</span>
   </Button>
 </template>

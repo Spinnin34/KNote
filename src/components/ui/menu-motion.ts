@@ -1,3 +1,4 @@
+import { wantsLessMotion } from "@/lib/accessibility";
 import { visibleArea } from "@/lib/visible-area";
 /** Shared motion and press-drag-release behaviour for every menu that opens from a button. */
 
@@ -7,8 +8,7 @@ const OPEN_EASE = "cubic-bezier(.3, .9, .2, 1)";
 const CLOSE_EASE = "cubic-bezier(.4, 0, .15, 1)";
 
 function canAnimate(element: HTMLElement): boolean {
-  return typeof element.animate === "function"
-    && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  return typeof element.animate === "function" && !wantsLessMotion();
 }
 
 function borderOf(surface: HTMLElement): number {

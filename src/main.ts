@@ -10,8 +10,10 @@ import './styles/karmancos-app-harmony.css';
 import './styles/karmancos-app-ink.css';
 import './styles/karmancos-app-touch.css';
 import './styles/karmancos-app-phone.css';
+import './styles/karmancos-app-access.css';
 import { karmancosTheme } from '@/themes/karmancos';
 import { createDesignThemeStore } from '@/theme/theme-store';
+import { watchAccessibility } from '@/lib/accessibility';
 import { applyTextSize, readTextSize } from '@/lib/text-size';
 import { watchVisibleArea } from '@/lib/visible-area';
 import { bootstrapDesktopVault, isDesktopRuntime } from '@/lib/desktop-vault';
@@ -29,6 +31,7 @@ if (window.location.pathname.replace(/\/$/, '') === '/carga') {
   designThemeStore.selectTheme(karmancosTheme.id);
 
   applyTextSize(readTextSize());
+  watchAccessibility();
   watchVisibleArea();
   createApp(App).mount('#app');
 }

@@ -178,7 +178,7 @@ function leave(element: Element, done: () => void): void {
 
 function hoverItem(item: HTMLElement): void {
   item.focus({ preventScroll: true });
-  if (item.getAttribute("aria-haspopup") && item.getAttribute("aria-expanded") !== "true") item.click();
+  if (item.getAttribute("aria-haspopup") && item.getAttribute("aria-expanded") !== "true" && !window.matchMedia?.("(max-width: 680px)").matches) item.click();
 }
 
 const pressOptions = {

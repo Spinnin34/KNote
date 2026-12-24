@@ -102,7 +102,6 @@ html[data-keyboard] .knote-mobile-bar { padding-bottom: .3rem; }
   body:has(#knote-page-context-menu)::after { position: fixed; z-index: 64; inset: 0; background: rgb(0 0 0 / .55); content: ""; pointer-events: none; animation: knote-fade-in 160ms ease both; }
   div:has(> #knote-page-context-menu) { top: auto !important; right: .5rem; bottom: calc(.5rem + env(safe-area-inset-bottom)); left: .5rem !important; animation: knote-actions-in 260ms cubic-bezier(.2, .9, .25, 1) both; }
   #knote-page-context-menu { width: 100% !important; max-width: none !important; border-radius: 1.15rem !important; padding: .45rem !important; }
-  #knote-page-context-menu [role^="menuitem"] { min-height: 3rem !important; border-radius: .75rem; font-size: .95rem; }
 }
 @keyframes knote-fade-in { from { opacity: 0; } }
 @keyframes knote-actions-in { from { transform: translateY(110%); } }
@@ -146,15 +145,3 @@ html[data-keyboard] .knote-mobile-bar { padding-bottom: .3rem; }
 
 /* The side column only exists on wide screens, and so does the choice of how it behaves. */
 @media (max-width: 1023.98px) { .knote-settings > section[aria-labelledby="settings-sidebar"] { display: none; } }
-
-/* A phone has no side to open a second menu on: it unfolds inside the first, which scrolls when it no longer fits. */
-@media (max-width: 680px) {
-  [data-balsa="menu-list"] [data-balsa="menu-list"] {
-    position: relative !important; inset: auto !important; width: auto !important; min-width: 0 !important; max-width: none !important; margin: .1rem 0 .3rem 1.35rem !important; padding: 0 0 0 .4rem !important;
-    border: 0 !important; border-left: 1px solid var(--knote-hairline) !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; backdrop-filter: none !important; animation: none !important;
-  }
-  [data-balsa="menu-list"]:has([data-balsa="menu-list"]) { max-height: calc(var(--knote-vh, 100dvh) - 1.5rem) !important; overflow: hidden auto !important; overscroll-behavior: contain; }
-  [data-balsa="menu-list"] [data-balsa="menu-list"]:has([data-balsa="menu-list"]) { max-height: none !important; overflow: visible !important; }
-  [data-balsa="menu-list"]:has([data-balsa="menu-list"]) > .menu-glide { display: none; }
-  [data-balsa="menu-list"] button[aria-expanded="true"] > svg:last-child { rotate: 90deg; }
-}

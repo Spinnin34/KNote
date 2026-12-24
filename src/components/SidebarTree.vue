@@ -36,6 +36,8 @@ const emit = defineEmits<{
   expand: [item: SidebarItem];
   menu: [item: SidebarItem, point: { x: number; y: number }];
   add: [item: SidebarItem];
+  /** F2 and Delete on a row, as in a file manager. */
+  command: [item: SidebarItem, command: 'rename' | 'delete'];
   move: [draggedId: string, targetId: string | null, position: SidebarDropPosition];
 }>();
 
@@ -55,6 +57,26 @@ function openContextMenu(item: SidebarItem, event: MouseEvent): void {
   if (!item.menu) return;
   event.preventDefault();
   emit('menu', item, { x: event.clientX, y: event.clientY });
+}
+/** Up and down go through every row in sight; right and left open and close folders. */
+function onRowKeydown(item: SidebarItem, event: KeyboardEvent): void {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  const link = event.currentTarget as HTMLElement;
+  const rows = [...(link.closest('nav, .knote-pages-list') ?? link.closest('ul'))?.querySelectorAll<HTMLElement>('.knote-tree-link') ?? []];
+  const open = props.expanded.has(item.id);
+  const at = rows.indexOf(link);
+  const go = (row: HTMLElement | null | undefined) => row?.focus();
+  if (event.key === 'ArrowDown') go(rows[at + 1]);
+  else if (event.key === 'ArrowUp') go(rows[at - 1]);
+  else if (event.key === 'Home') go(rows[0]);
+  else if (event.key === 'End') go(rows.at(-1));
+  else if (event.key === 'ArrowRight' && hasChildren(item)) { if (open) go(rows[at + 1]); else emit('expand', item); }
+  else if (event.key === 'ArrowLeft' && hasChildren(item) && open) emit('select', item);
+  else if (event.key === 'ArrowLeft' && props.depth) go(link.closest('ul')?.closest('li')?.querySelector<HTMLElement>('.knote-tree-link'));
+  else if (event.key === 'F2' && item.menu) emit('command', item, 'rename');
+  else if (event.key === 'Delete' && item.menu) emit('command', item, 'delete');
+  else return;
+  event.preventDefault();
 }
 function clearExpandTimer(): void {
   if (expandTimer !== undefined) window.clearTimeout(expandTimer);
@@ -180,6 +202,7 @@ onBeforeUnmount(clearExpandTimer);
           :style="item.iconColor ? { '--knote-item-icon-color': item.iconColor } : undefined"
           :title="item.label"
           @click="hasChildren(item) ? emit('open', item) : emit('select', item)"
+          @keydown="onRowKeydown(item, $event)"
           @dragstart="startDrag(item, $event)"
           @dragend="endDrag"
         >
@@ -242,6 +265,7 @@ onBeforeUnmount(clearExpandTimer);
             @expand="emit('expand', $event)"
             @menu="(item, point) => emit('menu', item, point)"
             @add="emit('add', $event)"
+            @command="(item, command) => emit('command', item, command)"
             @move="(dragged, target, position) => emit('move', dragged, target, position)"
           />
         </div>
