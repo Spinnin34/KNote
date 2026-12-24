@@ -693,6 +693,7 @@ watch(() => activePage.value?.title, (title) => {
 
 watch(selectedId, () => {
   window.scrollTo({ top: 0, behavior: 'instant' });
+  document.querySelector('.knote-main')?.scrollTo({ top: 0, behavior: 'instant' });
 }, { flush: 'post' });
 
 /** Clicking the empty part of the page continues the text. Letting go there after selecting text is not a click on it. */

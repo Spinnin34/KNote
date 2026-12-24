@@ -523,7 +523,7 @@ function viewportBox(): { top: number; left: number; width: number; height: numb
 function updateKeyboardInset(): void {
   const viewport = window.visualViewport;
   const view = viewportBox();
-  visibleEnd.value = view.top + view.height;
+  visibleEnd.value = Math.round(view.top + view.height);
   keyboardInset.value = viewport ? Math.max(0, window.innerHeight - viewport.offsetTop - viewport.height) + keyboardOverlap() : 0;
 }
 /** Positions the single formatting panel next to the selection: above it when there is room, otherwise below. */
@@ -3489,6 +3489,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <Transition name="knote-bar">
     <div
       v-if="mobileBarVisible"
       class="knote-mobile-bar"
@@ -3511,5 +3512,6 @@ onBeforeUnmount(() => {
       <button type="button" class="knote-format-button" aria-label="Aumentar sangría" @click="indentAtCaret(false)"><Icon :icon="IndentIncrease" size="sm" /></button>
       <button type="button" class="knote-format-button knote-mobile-bar-close" aria-label="Ocultar teclado" @click="editor?.blur()"><Icon :icon="Keyboard" size="sm" /></button>
     </div>
+    </Transition>
   </div>
 </template>

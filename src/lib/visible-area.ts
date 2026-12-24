@@ -1,3 +1,5 @@
+import { holdPage, keepScreenStill, releasePage } from './typing-page';
+
 /**
  * The part of the screen that can actually be seen. On an iPhone the keyboard is drawn over the page without
  * shrinking it, so anything placed with the window's own height ends up underneath. While the keyboard is open
@@ -123,7 +125,7 @@ export function watchVisibleArea(): void {
     tallest.set(width, full);
     const open = touch.matches && view.scale <= 1.01 && opensKeyboard(document.activeElement) && isKeyboard(full, area.height);
     const state = open ? [area.top, area.height, Math.max(0, window.innerHeight - area.bottom)].map(Math.round).join() : '';
-    if (state === last) return;
+    if (state === last) { if (open && isApplePhone()) holdPage(); return; }
     const before = last;
     last = state;
     root.toggleAttribute('data-keyboard', open);
@@ -134,6 +136,8 @@ export function watchVisibleArea(): void {
       if (open) root.style.setProperty(name, `${value}px`);
       else root.style.removeProperty(name);
     });
+    if (!open) releasePage();
+    else if (isApplePhone()) holdPage();
     // Open menus follow the window's size, which an iPhone never changes. Merely sliding over the page is not a new
     // size, and measuring everything again while it slides would shake it.
     const resized = before.split(',')[1] !== height;
@@ -147,5 +151,6 @@ export function watchVisibleArea(): void {
   window.addEventListener('resize', schedule);
   document.addEventListener('focusin', () => { root.removeAttribute('data-keyboard-dismissed'); schedule(); if (last) requestAnimationFrame(showTypingPlace); });
   document.addEventListener('focusout', schedule);
+  if (isApplePhone()) document.addEventListener('touchmove', (event) => { if (last) keepScreenStill(event); }, { passive: false });
   document.addEventListener('input', () => { if (last) requestAnimationFrame(showTypingPlace); });
 }

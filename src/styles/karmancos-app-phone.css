@@ -91,19 +91,40 @@ html[data-keyboard] [data-balsa="modal-viewport"]:has(> #knote-command-menu) { p
 /* Hiding the keyboard is always at hand, however far the bar has been scrolled. */
 .knote-mobile-bar-close { position: sticky; right: -.4rem; background: color-mix(in oklab, var(--balsa-role-surface) 97%, var(--balsa-role-background)) !important; box-shadow: -.6rem 0 .6rem color-mix(in oklab, var(--balsa-role-surface) 97%, var(--balsa-role-background)); }
 html[data-keyboard] .knote-mobile-bar { padding-bottom: .3rem; }
-/* Once the keyboard is put away its bar goes too, and gives the place back to the tabs. */
-html[data-keyboard-dismissed] .knote-mobile-bar { display: none; }
+/* It comes up from behind the keyboard and goes back down with it. */
+.knote-mobile-bar { transition: transform 320ms cubic-bezier(.2, .9, .25, 1), opacity 160ms ease; }
+.knote-bar-enter-from, .knote-bar-leave-to { opacity: 0; transform: translateY(100%); }
+.knote-bar-leave-active { pointer-events: none; transition: transform 260ms cubic-bezier(.4, 0, .7, .2), opacity 200ms 60ms ease; }
+/* Android puts the keyboard away and leaves the text chosen: the bar goes too, and the tabs get their place back. */
+html[data-keyboard-dismissed] .knote-mobile-bar { visibility: hidden; opacity: 0; transform: translateY(100%); pointer-events: none; transition: transform 260ms cubic-bezier(.4, 0, .7, .2), opacity 200ms ease, visibility 0s 260ms; }
 /* On an iPhone the keyboard carries a floating bar of its own that no website can remove. Ours is the top of one single
    surface, the colour of the keyboard, that goes on behind that bar: together they read as one keyboard, KNote's.
    That one already has the tick that hides the keyboard. */
-html[data-apple-touch][data-keyboard] .knote-mobile-bar {
+html[data-apple-touch] .knote-mobile-bar {
   --knote-bar-height: 3.1rem;
   box-sizing: border-box; top: calc(var(--knote-visible-end) - var(--knote-bar-height)); bottom: auto !important; height: calc(var(--knote-bar-height) + 9rem);
   align-items: flex-start; overflow-y: hidden; padding: .25rem .75rem 0; border-top-color: color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent); border-radius: 1.5rem 1.5rem 0 0;
   background: #202020; box-shadow: 0 -10px 26px -10px rgb(0 0 0 / .6);
 }
-html[data-apple-touch][data-keyboard] .knote-mobile-bar .knote-format-divider { margin-top: .8rem; }
-html[data-apple-touch][data-keyboard] .knote-mobile-bar-close { display: none; }
+html[data-apple-touch] .knote-mobile-bar .knote-format-divider { margin-top: .8rem; }
+html[data-apple-touch] .knote-mobile-bar-close { display: none; }
+/* Before the keyboard is up there is no telling where it will end: the bar waits, and only shows itself without one when
+   it is not coming, as when writing with a keyboard of keys. */
+html[data-apple-touch]:not([data-keyboard]) .knote-mobile-bar:not(.knote-bar-leave-active) { visibility: hidden; opacity: 0; transform: translateY(4rem); transition: none; animation: knote-bar-alone 200ms 1.1s ease forwards; }
+@keyframes knote-bar-alone { to { visibility: visible; opacity: 1; transform: none; } }
+/* Down to the edge of the screen, at the pace of the iPhone's own keyboard. */
+html[data-apple-touch] .knote-mobile-bar.knote-bar-leave-active { visibility: visible; transition: transform 380ms cubic-bezier(.32, .72, 0, 1), opacity 160ms 200ms ease; }
+html[data-apple-touch] .knote-mobile-bar.knote-bar-leave-from { opacity: 1; transform: none; }
+html[data-apple-touch] .knote-mobile-bar.knote-bar-leave-to { opacity: 0; transform: translateY(calc(100vh - var(--knote-visible-end) + var(--knote-bar-height))); }
+@media (prefers-reduced-motion: reduce) { .knote-mobile-bar[class] { transition-duration: 1ms !important; } }
+
+/* While writing on an iPhone it is the page that slides, not the screen: see src/lib/typing-page.ts. */
+html[data-page-held] .knote-main {
+  position: fixed; top: var(--knote-vt, 0px); right: 0; left: 0; height: var(--knote-vh, 100dvh); min-height: 0; margin: 0; transition: none;
+  overflow: hidden auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch;
+}
+html[data-page-held] .knote-main > .knote-topbar { display: none; }
+html[data-keyboard] .knote-entry-inspector-scroll { overscroll-behavior: none; }
 @media (max-width: 680px) {
   .knote-editor-command [role="combobox"] { height: 2.75rem; }
   .knote-block-insert-menu { max-width: none; }
