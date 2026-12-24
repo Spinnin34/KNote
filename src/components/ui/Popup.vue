@@ -39,6 +39,8 @@ const rawProps = withDefaults(
     contained?: boolean;
     /** The trigger turns into the panel instead of showing it next to itself. */
     unified?: boolean;
+    /** Changes whenever the trigger looks different, so the copy inside an open unified panel follows it. */
+    originKey?: string;
     disabled?: boolean;
     initialFocus?: boolean;
     dismissOnOutside?: boolean;
@@ -197,6 +199,12 @@ watch(
   },
   { immediate: true },
 );
+
+watch(() => props.originKey, () => {
+  if (!model.value || !props.unified) return;
+  fillMenuOrigin(origin.value, trigger.value, panel.value, props.label);
+  updatePosition();
+}, { flush: "post" });
 
 onMounted(() => {
   resolveContext();

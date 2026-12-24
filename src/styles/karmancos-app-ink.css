@@ -335,7 +335,7 @@ html { scrollbar-gutter: stable; }
 .knote-block-editor pre, .knote-block-editor pre code { white-space: pre; }
 /* The page shows its own name in full below, so its step gives way before the ancestors. */
 .knote-topbar-left [data-balsa="breadcrumb"] li:not([aria-hidden], :first-child, :last-child) { max-width: 12rem; flex-shrink: 1; }
-.knote-topbar-left [data-balsa="breadcrumb"] li:last-child { min-width: min(12rem, 45%); flex-shrink: 100; }
+.knote-topbar-left [data-balsa="breadcrumb"] li:last-child { min-width: 0; flex-shrink: 4; }
 /* Results: the title keeps most of the row. */
 #knote-command-menu [data-command-description] { max-width: 40%; flex-shrink: 0; }
 @media (max-width: 680px) {

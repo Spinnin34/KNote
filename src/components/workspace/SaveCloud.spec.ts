@@ -29,3 +29,18 @@ it('says there is no connection, but never hides an error behind it', async () =
   expect(shown(wrapper)).toBe('error');
   expect(wrapper.text()).toContain('Sin guardar');
 });
+
+it('opens as the cloud itself growing and follows the state while open', async () => {
+  const wrapper = cloud('saved');
+  await wrapper.get('button').trigger('click');
+  await vi.advanceTimersByTimeAsync(10);
+  const panel = document.querySelector<HTMLElement>('#cloud')!;
+  const copied = () => panel.querySelector<HTMLElement>('.menu-origin .knote-save-cloud-trigger')?.dataset.state;
+  expect(panel.dataset.unified).toBeTruthy();
+  expect(copied()).toBe('saved');
+  await wrapper.setProps({ state: 'error' });
+  await wrapper.vm.$nextTick();
+  expect(copied()).toBe('error');
+  expect(panel.textContent).toContain('No se pudo guardar');
+  wrapper.unmount();
+});
