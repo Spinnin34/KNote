@@ -163,7 +163,8 @@ export function writtenRange(root: HTMLElement, from: number, to: number): Range
   let started = false;
   let last: Text | null = null;
   for (const text of writtenText(root)) {
-    if (!started && from <= total + text.length) { range.setStart(text, Math.max(0, from - total)); started = true; }
+    // A selection starts at the beginning of its line, not at the end of the previous one.
+    if (!started && (from < total + text.length || (from === to && from === total + text.length))) { range.setStart(text, Math.max(0, from - total)); started = true; }
     if (started && to <= total + text.length) { range.setEnd(text, Math.max(0, to - total)); return range; }
     total += text.length;
     last = text;

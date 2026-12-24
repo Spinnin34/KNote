@@ -459,4 +459,3 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.8rem; h
   .knote-format-drawer, .knote-format-drawer-inner { transition: none; }
 }
 .knote-selection-format-menu [data-command-description] { display: none; }
-.knote-editor-command [data-balsa="command-listbox"], .knote-selection-format-menu [data-balsa="command-listbox"] { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--balsa-role-foreground) 18%, transparent) transparent; }

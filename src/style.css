@@ -41,6 +41,7 @@
 body { min-width: 320px; min-height: 100vh; margin: 0; background: var(--ink); }
 button, input, textarea { font: inherit; }
 ::selection { background: color-mix(in oklab, var(--knote-red) 42%, transparent); color: #fff; }
+::highlight(knote-held) { background-color: color-mix(in oklab, var(--knote-red) 42%, transparent); color: #fff; }
 kbd {
   display: inline-flex; min-width: 1.15rem; height: 1.15rem; align-items: center; justify-content: center; padding: 0 .3rem;
   border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent); border-radius: .3rem;

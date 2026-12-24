@@ -41,7 +41,7 @@
 /* ── Share dialog ── */
 #page-share-dialog { --share-line: color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent); --share-tile: color-mix(in oklab, var(--balsa-role-foreground) 4.5%, transparent); max-width: 29rem; }
 #page-share-dialog > [data-balsa="modal-header"] p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#page-share-dialog > [data-balsa="modal-body"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; align-content: start; scrollbar-color: color-mix(in oklab, var(--balsa-role-foreground) 22%, transparent) transparent; }
+#page-share-dialog > [data-balsa="modal-body"] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.1rem; align-content: start; }
 .knote-access { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; min-width: 0; }
 .knote-access .knote-person { --knote-person-gap: var(--balsa-role-surface-elevated, var(--balsa-role-surface)); }
 

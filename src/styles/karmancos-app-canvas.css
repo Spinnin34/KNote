@@ -409,7 +409,7 @@ html [data-unified][data-balsa][role] {
   --menu-radius: .8rem; --menu-shade: .75;
   box-sizing: border-box; border: 1px solid var(--menu-line) !important; border-radius: var(--menu-radius) !important;
   background: linear-gradient(var(--menu-bg) 0 0), var(--menu-under, var(--balsa-role-background)) !important; backdrop-filter: none !important;
-  box-shadow: 0 18px 44px -12px rgb(0 0 0 / var(--menu-shade)) !important; scrollbar-width: thin;
+  box-shadow: 0 18px 44px -12px rgb(0 0 0 / var(--menu-shade)) !important;
 }
 [data-unified] > .menu-origin {
   position: relative; box-sizing: border-box; overflow: hidden; cursor: default; user-select: none;

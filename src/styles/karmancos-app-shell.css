@@ -19,6 +19,9 @@ button, input, textarea { font: inherit; }
 @supports not selector(::-webkit-scrollbar) {
   * { scrollbar-color: color-mix(in oklab, var(--balsa-role-secondary) 54%, transparent) transparent; scrollbar-width: thin; }
 }
+@supports selector(::-webkit-scrollbar) {
+  [data-balsa="scroll-area-viewport"] { scrollbar-color: auto !important; scrollbar-width: auto !important; }
+}
 *::-webkit-scrollbar { width: .62rem; height: .62rem; }
 *::-webkit-scrollbar-track { background: transparent; }
 *::-webkit-scrollbar-thumb { border: .18rem solid transparent; border-radius: 999px; background: color-mix(in oklab, var(--balsa-role-secondary) 48%, transparent); background-clip: padding-box; }

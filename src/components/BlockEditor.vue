@@ -24,7 +24,7 @@ import {
 } from '@/components/block-editor/editing';
 import { clipboardBlocks, insertBlocks, plainTextBlocks } from '@/components/block-editor/paste';
 import { captureDocumentSelection, createDocumentHistory, restoreDocumentSelection } from '@/components/block-editor/history';
-import { patchDocument } from '@/components/block-editor/live-patch';
+import { patchDocument, writtenOffset, writtenRange } from '@/components/block-editor/live-patch';
 import LiveCarets from '@/components/live/LiveCarets.vue';
 import { mergeText } from '@/domain/live/text-merge';
 import { getBlockImage, retainBlockImage, saveBlockImage } from '@/lib/block-images';
@@ -319,6 +319,22 @@ function textBlockAt(node: Node | null): HTMLElement | null {
   const line = element?.closest('p, h1, h2, h3, h4, summary, figcaption');
   return line instanceof HTMLElement && root?.contains(line) ? line : directBlock(node);
 }
+/** Selecting a whole line with three clicks also takes the start of the next one, where nothing is selected. */
+function trimmedSelection(root: HTMLElement, range: Range): Range {
+  const next = range.cloneRange();
+  if (range.collapsed || range.endContainer === root) return next;
+  const line = lineAt(root, range.endContainer) ?? directBlock(range.endContainer);
+  if (!line || line.contains(range.startContainer)) return next;
+  const taken = document.createRange();
+  taken.setStart(line, 0);
+  taken.setEnd(range.endContainer, range.endOffset);
+  if (hasVisibleEditorText(taken.toString()) || taken.cloneContents().querySelector('img, input')) return next;
+  const from = writtenOffset(root, range.startContainer, range.startOffset);
+  const to = writtenOffset(root, range.endContainer, range.endOffset);
+  const end = to > from ? writtenRange(root, from, to) : null;
+  if (end) next.setEnd(end.endContainer, end.endOffset);
+  return next;
+}
 function rememberSelection(allowCollapsed = true): void {
   const root = rootElement();
   const selection = window.getSelection();
@@ -326,9 +342,9 @@ function rememberSelection(allowCollapsed = true): void {
   const range = selection.getRangeAt(0);
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return;
   if (range.collapsed && (!allowCollapsed || formatDrawer.value)) return;
-  savedRange = range.cloneRange();
+  savedRange = trimmedSelection(root, range);
   if (!range.collapsed && selection.toString().trim()) {
-    savedSelectedBlocks = resolveSelectedBlocks(root, range);
+    savedSelectedBlocks = resolveSelectedBlocks(root, savedRange);
   } else {
     savedSelectedBlocks = [];
   }
@@ -572,8 +588,8 @@ function updateSelectionToolbar(): void {
     selectionOpen.value = false;
     return;
   }
-  savedRange = range.cloneRange();
-  savedSelectedBlocks = resolveSelectedBlocks(root, range);
+  savedRange = trimmedSelection(root, range);
+  savedSelectedBlocks = resolveSelectedBlocks(root, savedRange);
   selectedBold.value = document.queryCommandState?.('bold') ?? false;
   selectedItalic.value = document.queryCommandState?.('italic') ?? false;
   selectedUnderline.value = document.queryCommandState?.('underline') ?? false;
@@ -1612,9 +1628,11 @@ function applyLink(): void {
     ? range.startContainer.closest('a')
     : range.startContainer.parentElement?.closest('a');
   if (!url) {
-    if (selectedAnchor && rootElement()?.contains(selectedAnchor)) selectedAnchor.replaceWith(...Array.from(selectedAnchor.childNodes));
     closeFormatDrawers();
-    emitDocument();
+    if (selectedAnchor && rootElement()?.contains(selectedAnchor)) keepingSelection(() => {
+      selectedAnchor.replaceWith(...Array.from(selectedAnchor.childNodes));
+      emitDocument();
+    });
     return;
   }
   if (selectedAnchor && range.endContainer && selectedAnchor.contains(range.endContainer)) {
@@ -1655,7 +1673,8 @@ let shownDrawerTimer: number | undefined;
 watch(formatDrawer, (kind) => {
   window.clearTimeout(shownDrawerTimer);
   if (kind) shownDrawer.value = kind;
-  else shownDrawerTimer = window.setTimeout(() => { if (!formatDrawer.value) shownDrawer.value = null; }, 260);
+  void nextTick(paintHeldSelection);
+  if (!kind) shownDrawerTimer = window.setTimeout(() => { if (!formatDrawer.value) shownDrawer.value = null; }, 260);
 });
 function openFormatDrawer(kind: 'blocks' | 'color' | 'link'): void {
   formatBlocksOpen.value = kind === 'blocks';
@@ -1831,6 +1850,7 @@ function indentAtCaret(outdent: boolean): void {
 function handleShellFocusIn(): void {
   editorFocused.value = document.activeElement === rootElement() || Boolean(shell.value?.contains(document.activeElement));
   updateKeyboardInset();
+  paintHeldSelection();
 }
 function handleShellFocusOut(event: FocusEvent): void {
   const next = event.relatedTarget;
@@ -2110,6 +2130,37 @@ function closeFormatMenu(restoreFocus = false): void {
   if (!formatBlocksOpen.value) return;
   closeFormatDrawers(restoreFocus);
 }
+/** Runs an edit that rebuilds the lines and leaves the same words selected, so another format can follow. */
+function keepingSelection(edit: () => HTMLElement | null | void): void {
+  const root = rootElement();
+  const range = savedRange;
+  if (!root || !range || range.collapsed || !root.contains(range.commonAncestorContainer)) { edit(); return; }
+  const from = writtenOffset(root, range.startContainer, range.startOffset);
+  const to = writtenOffset(root, range.endContainer, range.endOffset);
+  const block = edit();
+  if (block === null) return;
+  let next = to > from ? writtenRange(root, from, to) : null;
+  if (block instanceof HTMLElement && block.isConnected && block.matches('pre, .knote-equation')) {
+    next = document.createRange();
+    next.selectNodeContents(block);
+  }
+  if (!next) return;
+  savedRange = next;
+  restoreSelection();
+  rememberSelection();
+  scheduleSelectionUpdate();
+}
+/** Keeps the selected text lit while the caret is in the search box or the link field of the panel. */
+function paintHeldSelection(): void {
+  const highlights = typeof CSS === 'undefined' ? undefined : CSS.highlights;
+  if (!highlights) return;
+  if (formatDrawer.value && savedRange && !savedRange.collapsed && document.activeElement !== rootElement()) highlights.set('knote-held', new Highlight(savedRange.cloneRange()));
+  else highlights.delete('knote-held');
+}
+function convertSelection(id: string): void {
+  if (id === 'block:divider') applyBlock(id);
+  else keepingSelection(() => applyBlock(id));
+}
 function handleFormatSelection(item: CommandItem): void {
   closeFormatMenu();
   const [action, value] = item.id.split(':');
@@ -2123,11 +2174,12 @@ function handleFormatSelection(item: CommandItem): void {
     const targets = getSelectedBlocks().filter((block) => block.matches('p,div:not([class]),h1,h2,h3,h4,li,dt,dd'));
     if (!alignment || !targets.length) return;
     targets.forEach((target) => { target.style.textAlign = alignment; });
+    restoreSelection();
     emitDocument();
     scheduleSelectionUpdate();
     return;
   }
-  applyBlock(item.id);
+  convertSelection(item.id);
 }
 function handleCommandEscape(event: KeyboardEvent, close: () => void): void {
   if (event.isComposing) return;
@@ -3190,6 +3242,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('resize', scheduleSelectionUpdate);
   blockPointerDrag = null;
   imageResizeState = null;
+  formatBlocksOpen.value = colorMenuOpen.value = linkEditorOpen.value = false;
+  paintHeldSelection();
   unmountTableBlocks();
   finishBlockDrag();
   if (selectionFrame) cancelAnimationFrame(selectionFrame);
@@ -3412,7 +3466,7 @@ onBeforeUnmount(() => {
               <button v-for="option in TEXT_COLORS" :key="'background-' + option.id" type="button" class="knote-format-swatch knote-format-swatch--background" :style="option.color ? { '--knote-swatch': option.color } : undefined" :aria-label="'Fondo ' + option.label.toLowerCase()" :title="option.label" @pointerdown.prevent @click="applyColor('background', option.color)">A</button>
             </div>
           </div>
-          <form v-else-if="shownDrawer === 'link'" key="link" class="knote-format-link knote-format-drawer-content" @submit.prevent="applyLink">
+          <form v-else-if="shownDrawer === 'link'" key="link" class="knote-format-link knote-format-drawer-content" novalidate @submit.prevent="applyLink">
             <input :id="`block-link-${pageId}`" v-model="linkDraft" type="url" inputmode="url" aria-label="Dirección del enlace" placeholder="Pega o escribe un enlace…" :aria-invalid="linkInvalid" @input="linkInvalid = false" @keydown.esc.stop.prevent="cancelLinkEdit" />
             <button type="submit" class="knote-format-button knote-format-button--accent" aria-label="Aplicar enlace" title="Aplicar"><Icon :icon="Check" size="sm" /></button>
             <button v-if="selectedLink" type="button" class="knote-format-button" aria-label="Quitar enlace" title="Quitar enlace" @pointerdown.prevent @click="removeLink"><Icon :icon="Unlink" size="sm" /></button>
@@ -3439,7 +3493,7 @@ onBeforeUnmount(() => {
       <button type="button" class="knote-format-button" aria-label="Enlace" @click="startLinkEdit"><Icon :icon="Link2" size="sm" /></button>
       <button type="button" class="knote-format-button knote-format-color-trigger" aria-label="Color" @click="toggleColorMenu"><span aria-hidden="true">A</span></button>
       <span class="knote-format-divider" aria-hidden="true" />
-      <button type="button" class="knote-format-button" aria-label="Lista de tareas" @click="rememberSelection(); applyBlock('block:task')"><Icon :icon="ListTodo" size="sm" /></button>
+      <button type="button" class="knote-format-button" aria-label="Lista de tareas" @click="rememberSelection(); convertSelection('block:task')"><Icon :icon="ListTodo" size="sm" /></button>
       <button type="button" class="knote-format-button" aria-label="Reducir sangría" @click="indentAtCaret(true)"><Icon :icon="IndentDecrease" size="sm" /></button>
       <button type="button" class="knote-format-button" aria-label="Aumentar sangría" @click="indentAtCaret(false)"><Icon :icon="IndentIncrease" size="sm" /></button>
       <button type="button" class="knote-format-button knote-mobile-bar-close" aria-label="Ocultar teclado" @click="editor?.blur()"><Icon :icon="Keyboard" size="sm" /></button>

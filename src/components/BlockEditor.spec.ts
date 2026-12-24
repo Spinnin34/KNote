@@ -142,3 +142,26 @@ it('keeps the floating controls away while the mouse is selecting text', async (
     wrapper.unmount();
   }
 });
+
+it.each([['Encabezado 2', 'h2'], ['Lista con viñetas', 'li'], ['Centrar texto', 'p'], ['24 pt', 'p']])('keeps the text selected after applying %s', async (label, tag) => {
+  const { wrapper, editor } = mountEditor('<p>Antes</p><p>Una frase entera</p><p>Después</p>');
+  try {
+    vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 180, 50, 20));
+    const text = editor.get('p:nth-child(2)').element.firstChild as Text;
+    window.getSelection()?.setBaseAndExtent(text, 0, text, 9);
+    document.dispatchEvent(new Event('selectionchange'));
+    await vi.waitFor(() => expect(wrapper.find('button.knote-format-button--wide').exists()).toBe(true));
+    await wrapper.get('button.knote-format-button--wide').trigger('click');
+    await vi.waitFor(() => expect(wrapper.findAll('[role="option"]').length).toBeGreaterThan(0));
+    const option = wrapper.findAll('[role="option"]').find((item) => item.find('span > span').text() === label);
+    expect(option).toBeDefined();
+    await option?.trigger('click');
+    const selection = window.getSelection();
+    expect(selection?.toString()).toBe('Una frase');
+    expect(selection?.getRangeAt(0).startContainer.parentElement?.closest(tag)?.textContent).toContain('entera');
+    expect(document.activeElement).toBe(editor.element);
+  } finally {
+    vi.restoreAllMocks();
+    wrapper.unmount();
+  }
+});
