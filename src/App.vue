@@ -350,8 +350,11 @@ const breadcrumbItems = computed(() => {
     cursor = parentId ? pages.value.find((page) => page.id === parentId) : undefined;
   }
   const openTask = entryInspectorOpen.value && expandedTask.value ? detailEntry.value : null;
+  // Deep paths fold their middle into one step that leads to the nearest hidden folder.
+  const folded = ancestors.length > 3 ? ancestors.splice(0, ancestors.length - 2) : [];
   return [
     { label: isSharedPageId(activePage.value.id) ? 'Compartido conmigo' : 'Mi espacio', href: '#home' },
+    ...folded.slice(-1).map((page) => ({ label: '…', href: '#' + page.id })),
     ...ancestors.map((page, index) => index === ancestors.length - 1 && !openTask
       ? { label: page.title || 'Sin título', current: true }
       : { label: page.title || 'Sin título', href: '#' + page.id }),

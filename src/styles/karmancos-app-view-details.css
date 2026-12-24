@@ -79,7 +79,7 @@
   .knote-topbar-left [data-balsa="breadcrumb"] ol > li:not(:first-child):not(:last-child) { display: none; }
   .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child { display: flex; align-items: center; min-width: 0; overflow: hidden; }
   .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child::before { margin: 0 .25rem; color: var(--balsa-role-muted-foreground); content: "/"; }
-  .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child > span { max-width: 8.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .knote-topbar-actions { min-width: 0; flex: 0 0 auto; }
   .knote-topbar-copy-link[data-balsa="button"] { width: 2.2rem; min-width: 2.2rem; flex: 0 0 2.2rem; gap: 0 !important; padding-inline: 0 !important; font-size: 0 !important; }
   .knote-topbar-copy-link [data-balsa="icon"] { flex: 0 0 auto; margin: 0 !important; }
@@ -504,7 +504,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-block-editor h4 { font-weight: 620; }
 
 @media (max-width: 680px) {
-  .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child > span { max-width: 11rem; }
   /* "Añadir portada" is a quiet text action on phones instead of a full-width button. */
   .knote-page-banner-empty { justify-content: flex-start; margin: -.5rem 0 .2rem; }
   .knote-page-banner-empty [data-balsa="attachment"] > label:nth-of-type(2) {

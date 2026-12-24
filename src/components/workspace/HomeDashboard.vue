@@ -131,7 +131,7 @@ function todayTaskChanged(id: string, done: boolean): void { emit('today-task-ch
         <section class="knote-section">
           <div class="knote-section-heading">
             <h2>Tareas de hoy</h2>
-            <span class="knote-task-count" role="status">{{ todayDoneCount }} de {{ todayTasks.length }} {{ todayTasks.length === 1 ? 'completada' : 'completadas' }}</span>
+            <span v-if="todayTasks.length" class="knote-task-count" role="status">{{ todayDoneCount }} de {{ todayTasks.length }} {{ todayTasks.length === 1 ? 'completada' : 'completadas' }}</span>
           </div>
           <p v-if="!todayTasks.length" class="knote-home-empty">No tienes tareas para hoy.</p>
           <TransitionGroup v-else tag="ul" name="knote-row" class="knote-today-list">

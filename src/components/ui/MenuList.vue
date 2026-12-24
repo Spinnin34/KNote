@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Check, ChevronRight, Circle } from "@lucide/vue";
+import { Check, ChevronRight } from "@lucide/vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useSlots, watch } from "vue";
 import { roundedClasses, type Rounded } from "./form";
 import type { Shadow, ThemeInput } from "./theme";
@@ -300,15 +300,9 @@ defineExpose({ focusFirst: focusActive, element: root, syncGlide });
             :style="item.labelFontFamily ? { fontFamily: item.labelFontFamily } : undefined"
           >{{ item.label }}</span>
           <Icon
-            v-if="item.type === 'checkbox' && item.checked"
+            v-if="(item.type === 'checkbox' || item.type === 'radio') && item.checked"
             :icon="Check"
             size="md"
-          />
-          <Icon
-            v-else-if="item.type === 'radio' && item.checked"
-            :icon="Circle"
-            size="sm"
-            class="fill-current"
           />
           <span v-if="item.shortcut" class="ml-balsa-lg text-xs text-current/70">
             {{ item.shortcut }}

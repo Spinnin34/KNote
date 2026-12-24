@@ -137,7 +137,7 @@ const databasePropertyItems = computed<MenuItem[]>(() => [...(Object.keys(databa
   checked: databaseProperties.value.includes(property),
 })), ...(activePage.value?.fields || []).map((field) => ({
   id: field.id, label: field.name, type: 'checkbox' as const, checked: visibleFields.value.includes(field),
-})), { id: 'add-property', label: 'Añadir propiedad…' }, { id: 'manage-tags', label: 'Gestionar etiquetas…' }]);
+})), { id: 'property-separator', type: 'separator' }, { id: 'add-property', label: 'Añadir propiedad…' }, { id: 'manage-tags', label: 'Gestionar etiquetas…' }]);
 
 function entriesForStatus(page: WorkspacePage, status: BoardStatus): PageEntry[] {
   const viewState = getDatabaseViewState(page.id) ?? defaultDatabaseViewState(page);

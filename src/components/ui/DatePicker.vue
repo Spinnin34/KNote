@@ -32,6 +32,7 @@ const rawProps = withDefaults(defineProps<{
   max?: Date;
   disabledDates?: (date: Date) => boolean;
   clearable?: boolean;
+  weekStartsOn?: number;
   rounded?: Rounded;
   theme?: ThemeInput;
 }>(), {
@@ -44,6 +45,7 @@ const rawProps = withDefaults(defineProps<{
   status: "default",
   statusMessage: "Elige una fecha válida.",
   clearable: true,
+  weekStartsOn: 1,
 });
 const { props, theme } = useResolvedThemeProps(
   "date-picker",
@@ -137,6 +139,7 @@ function clear(): void { model.value = null; }
           :label="props.label"
           :mode="props.mode"
           :locale="props.locale"
+          :week-starts-on="props.weekStartsOn"
           :min="props.min"
           :max="props.max"
           :disabled-dates="props.disabledDates"

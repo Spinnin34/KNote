@@ -1,4 +1,4 @@
-import { FileText, Folder, LayoutDashboard, Table2, CalendarDays, ListTodo, BookOpen, Lightbulb, Heart, Flame, Code2, Gamepad2, BriefcaseBusiness, Sparkles, Music2, Coffee, Palette, Compass, ShieldCheck, Inbox, Star, Archive, Activity, CircleAlert, CircleHelp, BookMarked, Newspaper, FileCode, FileImage, Camera, FolderOpen, ClipboardList, CheckCheck, AlarmClock, History, Bell, Mail, MessageCircle, Send, UsersRound, UserRound, Building2, Globe, Earth, MapIcon, MapPin, Mountain, Trees, Leaf, Sprout, Sun, Moon, Rocket, Sword, Puzzle, Bot, Cpu, Database, Server, Network, Terminal, Laptop, Monitor, Layers, Workflow, GitBranch, ChartNoAxesCombined, Gauge, Target, Tag, Flag, Award, Medal, Trophy, Crown, Diamond, Gem, Eye, LockKeyhole, KeyRound, Fingerprint, Cloud, Plug, LinkIcon, Package, Wrench, Hammer, Handshake, Wallet, ShoppingBag, Plane, Headphones, Video, Mic, Radio, Smile, Dumbbell, ChefHat, Atom, FlaskConical, Scale, Scissors, Pencil, PenTool, Paintbrush, Settings, Zap } from '@lucide/vue';
+import { FileText, Folder, LayoutDashboard, Table2, CalendarDays, ListTodo, BookOpen, Lightbulb, Heart, Flame, Code2, Gamepad2, Joystick, BriefcaseBusiness, Sparkles, Music2, Coffee, Palette, Compass, ShieldCheck, Inbox, Star, Archive, Activity, CircleAlert, CircleHelp, BookMarked, Newspaper, FileCode, FileImage, Camera, FolderOpen, ClipboardList, CheckCheck, AlarmClock, History, Bell, Mail, MessageCircle, Send, UsersRound, UserRound, Building2, Globe, Earth, MapIcon, MapPin, Mountain, Trees, Leaf, Sprout, Sun, Moon, Rocket, Sword, Puzzle, Bot, Cpu, Database, Server, Network, Terminal, Laptop, Monitor, Layers, Workflow, GitBranch, ChartNoAxesCombined, Gauge, Target, Tag, Flag, Award, Medal, Trophy, Crown, Diamond, Gem, Eye, LockKeyhole, KeyRound, Fingerprint, Cloud, Plug, LinkIcon, Package, Wrench, Hammer, Handshake, Wallet, ShoppingBag, Plane, Headphones, Video, Mic, Radio, Smile, Dumbbell, ChefHat, Atom, FlaskConical, Scale, Scissors, Pencil, PenTool, Paintbrush, Settings, Zap } from '@lucide/vue';
 
 export const pageIconOptions = [
   { id: 'file', label: 'Documento', icon: FileText },
@@ -54,7 +54,7 @@ export const pageIconOptions = [
   { id: 'sun', label: 'Día', icon: Sun },
   { id: 'moon', label: 'Noche', icon: Moon },
   { id: 'rocket', label: 'Lanzamiento', icon: Rocket },
-  { id: 'game-controller', label: 'Videojuego', icon: Gamepad2 },
+  { id: 'game-controller', label: 'Videojuego', icon: Joystick },
   { id: 'sword', label: 'Aventura', icon: Sword },
   { id: 'puzzle', label: 'Puzzle', icon: Puzzle },
   { id: 'bot', label: 'Automatización', icon: Bot },
