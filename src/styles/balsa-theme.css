@@ -368,6 +368,9 @@
    local adjustments without specificity escalation. */
 @layer components {
 :where([data-balsa]) {
+  /* Never position or size: floating layers are measured at 0,0 before they are placed,
+     and animating every property made them fly in from the corner of the screen. */
+  transition-property: color, background-color, border-color, outline-color, box-shadow, opacity, transform, translate, scale;
   transition-duration: var(--balsa-motion-fast);
   transition-timing-function: var(--balsa-motion-easing);
 }

@@ -255,7 +255,8 @@ export function collapseToTrigger(trigger: HTMLElement | null, surface: HTMLElem
 
 /** Where the sliding highlight has to sit to cover `item`, in the surface's own coordinates. */
 export function glideStyle(surface: HTMLElement | null, item: HTMLElement | null | undefined): Record<string, string> | null {
-  if (!surface || !item) return null;
+  // A menu that is not on screen yet has no size: a highlight placed now would later grow out of its corner.
+  if (!surface || !item?.offsetWidth) return null;
   let left = 0;
   let top = 0;
   let node: HTMLElement | null = item;
