@@ -84,7 +84,8 @@ export function showTypingPlace(): void {
   if (!opensKeyboard(field)) return;
   const area = visibleArea();
   // On an iPhone the bar goes on under the keyboard: only what stands above it counts.
-  const barTop = document.querySelector<HTMLElement>('.knote-mobile-bar')?.getBoundingClientRect().top ?? area.bottom;
+  // Its own place, not where it is seen: it may still be on its way up.
+  const barTop = document.querySelector<HTMLElement>('.knote-mobile-bar')?.offsetTop ?? area.bottom;
   const bar = Math.max(0, area.bottom - barTop);
   const caret = caretBox(field);
   if (!caret) return;

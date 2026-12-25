@@ -104,6 +104,9 @@ const ink = ref('#1e1e1e');
 const fill = ref('transparent');
 const dark = ref(false);
 const width = ref(2);
+// The same three as Excalidraw's own, which are the ones the panel uses. Boards from before may have a 3.
+const STROKES = [['Fino', 1], ['Medio', 2], ['Grueso', 4]] as const;
+const strokeName = computed(() => width.value > 2 ? 'Grueso' : width.value === 2 ? 'Medio' : 'Fino');
 const palette = [
   // Same order as Excalidraw's own picks, so the style bar and the panel agree.
   ['Grafito', '#1e1e1e'], ['Rojo', '#e03131'], ['Verde', '#2f9e44'],
@@ -165,6 +168,8 @@ function runAction(action: InspectorAction) {
 }
 const canStyle = computed(() => selected.value || !['selection', 'hand', 'eraser', 'laser', 'frame', 'image'].includes(active.value));
 const activeLabel = computed(() => toolGroups.flat().find(([type]) => type === active.value)?.[1] ?? 'Herramienta');
+// Opening the panel changes nothing on the board, so nobody else would ask for its controls.
+watch(panelOpen, (open) => { if (open) lookAtControls(); }, { flush: 'post' });
 
 function focusCanvas() {
   host.value?.querySelector<HTMLElement>('.excalidraw')?.focus({ preventScroll: true });
@@ -263,6 +268,9 @@ let viewportObserver: ResizeObserver | undefined;
 // center stationary when the navigation rail opens or the phone rotates.
 function observeViewport(container: HTMLElement) {
   let previous = container.getBoundingClientRect();
+  // What the keyboard took and how far the board moved for it, to put it back when the keyboard leaves.
+  let taken = 0;
+  let moved = 0;
   viewportObserver = new ResizeObserver(([entry]) => {
     requestAnimationFrame(nameMenuButton);
     const next = entry.contentRect;
@@ -272,16 +280,22 @@ function observeViewport(container: HTMLElement) {
     if (!api.value || !hasContent.value || (!dx && !dy)) return;
     const { scrollX, scrollY, zoom, editingTextElement } = api.value.getAppState();
     if (editingTextElement) {
+      taken += dy;
       // The keyboard took part of the board: bring what is being written back into view.
       const text = container.querySelector('.excalidraw-wysiwyg')?.getBoundingClientRect();
       if (!text) return;
       const { top, bottom } = container.getBoundingClientRect();
       const move = distanceToShow(text.top, text.bottom, top + 24, bottom - 32);
-      if (move) api.value.updateScene({ appState: { scrollY: scrollY - move / zoom.value }, captureUpdate: CaptureUpdateAction.NEVER });
+      if (move) {
+        moved += move / zoom.value;
+        api.value.updateScene({ appState: { scrollY: scrollY - move / zoom.value }, captureUpdate: CaptureUpdateAction.NEVER });
+      }
       return;
     }
+    const back = moved + (dy + taken) / (2 * zoom.value);
+    taken = moved = 0;
     api.value.updateScene({
-      appState: { scrollX: scrollX + dx / (2 * zoom.value), scrollY: scrollY + dy / (2 * zoom.value) },
+      appState: { scrollX: scrollX + dx / (2 * zoom.value), scrollY: scrollY + back },
       captureUpdate: CaptureUpdateAction.NEVER,
     });
   });
@@ -565,9 +579,10 @@ function addNote() {
   requestAnimationFrame(() => press('Enter', 'Enter'));
 }
 /** Copying and deleting go through Excalidraw's own shortcuts, which know about groups, labels and arrows. */
-function press(key: string, code: string, ctrlKey = false) {
+const COMMAND_KEY = /Mac|iP(hone|ad|od)/.test(navigator.platform) ? 'metaKey' : 'ctrlKey';
+function press(key: string, code: string, command = false) {
   focusCanvas();
-  host.value?.querySelector('.excalidraw')?.dispatchEvent(new KeyboardEvent('keydown', { key, code, ctrlKey, bubbles: true, cancelable: true }));
+  host.value?.querySelector('.excalidraw')?.dispatchEvent(new KeyboardEvent('keydown', { key, code, [COMMAND_KEY]: command, bubbles: true, cancelable: true }));
 }
 function chooseImages(event: Event) {
   const input = event.target as HTMLInputElement;
@@ -1042,9 +1057,9 @@ onBeforeUnmount(() => {
         <template v-if="!textOnly && !imageOnly">
           <span class="board-divider" aria-hidden="true" />
           <div class="board-widths">
-            <Button v-for="(label, index) in ['Fino', 'Medio', 'Grueso']" :key="label" variant="soft" color="neutral" size="sm"
-              :aria-label="'Trazo ' + label.toLowerCase()" :title="label" :aria-pressed="width === index + 1"
-              class="stroke-width" @click="updateStroke({ strokeWidth: index + 1 })">
+            <Button v-for="([label, size], index) in STROKES" :key="label" variant="soft" color="neutral" size="sm"
+              :aria-label="'Trazo ' + label.toLowerCase()" :title="label" :aria-pressed="strokeName === label"
+              class="stroke-width" @click="updateStroke({ strokeWidth: size })">
               <span :style="{ height: (index * 2 + 1.5) + 'px' }" />
             </Button>
           </div>
