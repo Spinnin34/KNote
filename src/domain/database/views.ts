@@ -28,6 +28,13 @@ const DATE_WORDS: Partial<Record<FilterOperator, string>> = { gt: 'después del'
 export const operatorLabel = (operator: FilterOperator, kind: PropertyKind): string => (kind === 'date' && DATE_WORDS[operator]) || OPERATOR_LABELS[operator];
 export const operatorNeedsValue = (operator: FilterOperator): boolean => !['empty', 'not_empty', 'today', 'this_week', 'this_month', 'next_7_days', 'past'].includes(operator);
 
+/** What a rule compares with: one value, or several choices of which any will do. */
+export const ruleValues = (rule: Pick<FilterRule, 'value' | 'values'>): string[] => rule.values?.length ? rule.values : rule.value ? [rule.value] : [];
+export function withValues(rule: FilterRule, values: readonly string[]): FilterRule {
+  const { values: _several, ...rest } = rule;
+  const next = [...new Set(values)];
+  return { ...rest, value: next[0] ?? '', ...(next.length > 1 ? { values: next } : {}) };
+}
 export function operatorsFor(kind: PropertyKind): FilterOperator[] {
   if (kind === 'number') return ['is', 'is_not', 'gt', 'gte', 'lt', 'lte', 'empty', 'not_empty'];
   if (kind === 'choice') return ['is', 'is_not', 'empty', 'not_empty'];
@@ -78,10 +85,16 @@ export function activeViewOf(page: WorkspacePage, state?: DatabaseViewState | nu
   const views = pageViews(page, state);
   return views.find((view) => view.id === state?.activeViewId) ?? (page.views?.length ? undefined : views.find((view) => view.type === state?.view)) ?? views.find((view) => !view.tucked) ?? views[0];
 }
+/** Built-in properties that no view shows: to whoever looks at the page, it does not have them. */
+export function unseenProperties(page: Pick<WorkspacePage, 'views'>): string[] {
+  const lists = page.views?.filter((view) => view.type !== 'chart' && view.type !== 'dashboard') ?? [];
+  return lists.length ? ['status', 'priority', 'due', 'tags', 'content'].filter((id) => lists.every((view) => view.hidden.includes(id))) : [];
+}
+/** What the other views have put away does not come back in a new one. */
 export function newView(type: DatabaseViewType, id: string, page: WorkspacePage, name = VIEW_TYPE_LABELS[type]): DatabaseView {
   const properties = pageProperties(page);
   const firstOf = (...kinds: PropertyKind[]) => properties.find((property) => property.field && kinds.includes(property.kind));
-  const view: DatabaseView = { id, name, type, filters: [], match: 'all', sorts: [], hidden: [] };
+  const view: DatabaseView = { id, name, type, filters: [], match: 'all', sorts: [], hidden: unseenProperties(page) };
   if (type === 'board') view.groupBy = 'status';
   if (type === 'calendar') view.dateBy = 'due';
   if (type === 'gallery') { view.cover = firstOf('image')?.id ?? 'content'; view.size = 'medium'; }
@@ -122,7 +135,7 @@ export function normalizeViews(value: unknown): DatabaseView[] | undefined {
     return [{
       id: raw.id, name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.slice(0, 120) : VIEW_TYPE_LABELS[type], type,
       filters: (Array.isArray(raw.filters) ? raw.filters : []).flatMap((rule: unknown, index): FilterRule[] => isRecord(rule) && typeof rule.property === 'string' && FILTER_OPERATORS.includes(rule.operator as FilterOperator)
-        ? [{ id: typeof rule.id === 'string' ? rule.id : `filter-${index}`, property: rule.property, operator: rule.operator as FilterOperator, ...(typeof rule.value === 'string' ? { value: rule.value.slice(0, 500) } : {}) }] : []).slice(0, 30),
+        ? [{ id: typeof rule.id === 'string' ? rule.id : `filter-${index}`, property: rule.property, operator: rule.operator as FilterOperator, ...(typeof rule.value === 'string' ? { value: rule.value.slice(0, 500) } : {}), ...(Array.isArray(rule.values) && texts(rule.values).length > 1 ? { values: texts(rule.values, 200) } : {}) }] : []).slice(0, 30),
       match: raw.match === 'any' ? 'any' : 'all',
       sorts: (Array.isArray(raw.sorts) ? raw.sorts : []).flatMap((rule: unknown): SortRule[] => isRecord(rule) && typeof rule.property === 'string' ? [{ property: rule.property, direction: rule.direction === 'desc' ? 'desc' : 'asc' }] : []).slice(0, 10),
       hidden: texts(raw.hidden),
@@ -162,14 +175,24 @@ function dayAfter(start: string, days: number): string {
 function weekStart(day: string): string {
   return dayAfter(day, -((new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7));
 }
+/** Choices start with the first one, so that the filter is seen working from the start. */
+export const newFilter = (page: WorkspacePage, property: Property, id: string): FilterRule => ({
+  id, property: property.id, operator: operatorsFor(property.kind)[0],
+  value: property.kind === 'choice' || property.kind === 'choices' ? propertyChoices(page, property)[0]?.id ?? '' : property.kind === 'checkbox' ? 'true' : '',
+});
+/** A rule about something that no longer exists, or not finished yet, does not hide anything. */
+const isPending = (page: WorkspacePage, rule: FilterRule) => !findProperty(page, rule.property) || (operatorNeedsValue(rule.operator) && !rule.value?.trim());
 export function matchesRule(page: WorkspacePage, entry: PageEntry, rule: FilterRule, now = today()): boolean {
   const property = findProperty(page, rule.property);
-  // A rule about something that no longer exists, or not finished yet, does not hide anything.
-  if (!property || (operatorNeedsValue(rule.operator) && !rule.value?.trim())) return true;
+  if (!property || isPending(page, rule)) return true;
   const value = propertyValue(page, entry, property);
   const missing = value === null || (Array.isArray(value) && !value.length);
   if (rule.operator === 'empty') return missing;
   if (rule.operator === 'not_empty') return !missing;
+  if (rule.values && rule.values.length > 1 && (property.kind === 'choice' || property.kind === 'choices')) {
+    const each = rule.values.map((one) => matchesRule(page, entry, { ...rule, value: one, values: undefined }, now));
+    return rule.operator.includes('not') ? each.every(Boolean) : each.some(Boolean);
+  }
   const wanted = rule.value ?? '';
   if (property.kind === 'checkbox') return (value === true) === (wanted === 'true') === (rule.operator !== 'is_not');
   if (missing) return ['is_not', 'not_contains'].includes(rule.operator);
@@ -211,7 +234,7 @@ export function matchesView(page: WorkspacePage, entry: PageEntry, view: Filteri
   const words = fold(query);
   if (words && !entryText(page, entry).includes(words)) return false;
   if (!view.filters.length) return true;
-  return view.match === 'any' ? view.filters.some((rule) => matchesRule(page, entry, rule, now)) : view.filters.every((rule) => matchesRule(page, entry, rule, now));
+  return view.match === 'any' ? (view.filters.every((rule) => isPending(page, rule)) || view.filters.some((rule) => !isPending(page, rule) && matchesRule(page, entry, rule, now))) : view.filters.every((rule) => matchesRule(page, entry, rule, now));
 }
 
 /** Position used to compare values: choices follow the order the user gave them. */

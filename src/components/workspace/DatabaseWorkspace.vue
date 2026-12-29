@@ -12,10 +12,10 @@ import Tabs from '@/components/ui/Tabs.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import { exportCsv, importCsv } from '@/domain/database/csv';
 import { fitFilters, visibleEntries } from '@/domain/database/entries';
-import { pageProperties } from '@/domain/database/properties';
+import { pageProperties, type Property } from '@/domain/database/properties';
 import { usePageTones } from '@/lib/tones';
 import { applyKit, type Kit } from '@/domain/database/kit';
-import { activeViewOf, newView, pageViews, tabViews, VIEW_TYPE_LABELS, VIEW_TYPES } from '@/domain/database/views';
+import { activeViewOf, newFilter, newView, pageViews, tabViews, VIEW_TYPE_LABELS, VIEW_TYPES } from '@/domain/database/views';
 import { makeId } from '@/domain/workspace/ids';
 import { walkTasks } from '@/domain/workspace/task-tree';
 import type { DatabaseView, DatabaseViewState, DatabaseViewType, PageEntry, WorkspacePage } from '@/domain/workspace/types';
@@ -106,11 +106,20 @@ function editTags(): void { used.tags = true; void nextTick(() => { tagsDialog.v
 function showAdded(id: string): void {
   if (props.page.views?.length) for (const item of props.page.views) if (item.id !== view.value.id && item.columnOrder) item.hidden = [...item.hidden, id];
 }
+function filterBy(property: Property): void {
+  if (!view.value.filters.some((rule) => rule.property === property.id)) setView({ filters: [...view.value.filters, newFilter(props.page, property, makeId())] });
+  // The menu this comes from closes first, or it would take the focus back.
+  window.setTimeout(() => { filterOpen.value = true; }, 80);
+}
+function showAll(): void {
+  if (props.state.query) emit('state', { query: '' });
+  if (view.value.filters.length) setView({ filters: [] });
+}
 const notify = (title: string, description: string, color?: 'info' | 'warning') => emit('notify', title, description, color);
 provide(databaseContextKey, {
   page, view, entries, properties, visible, readonly: false, selectedId: computed(() => props.selectedEntryId), icon: (entry) => props.entryIcon(entry), iconStyle: (entry) => props.entryIconStyle(entry),
   open: (entry) => emit('open', entry), touch, create, setView, children: (entry) => result.value.children(entry), filtering, state: computed(() => props.state), setState: (change) => emit('state', change),
-  setIcon: (entry, icon) => emit('setIcon', entry, icon), setIconColor: (entry, color) => emit('setIconColor', entry, color), editProperty, editChoices, addView: (type) => addView({ id: type } as MenuSelection), notify,
+  setIcon: (entry, icon) => emit('setIcon', entry, icon), setIconColor: (entry, color) => emit('setIconColor', entry, color), editProperty, editChoices, filterBy, addView: (type) => addView({ id: type } as MenuSelection), notify,
 });
 
 // ── Views ───────────────────────────────────────────────────────────────────
@@ -260,6 +269,7 @@ function build(kit: Kit): void {
       </div>
     </div>
     <DatabaseStart v-if="untouched" :page="page" @build="build" />
+    <p v-if="filtering && !entries.length && page.entries.length" class="knote-db-nothing" role="status"><span>Nada coincide con {{ view.filters.length ? 'los filtros' : 'la búsqueda' }}{{ view.filters.length && state.query.trim() ? ' y la búsqueda' : '' }}.</span><Button variant="soft" color="neutral" size="sm" @click="showAll">Mostrar todo</Button></p>
     <component :is="VIEW_COMPONENTS[view.type]" :key="view.id + view.type" />
 
     <Modal id="database-view-name" v-model="renameDialog" title="Nombre de la vista" size="sm" close-label="Cerrar">

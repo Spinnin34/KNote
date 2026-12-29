@@ -33,7 +33,7 @@ export interface BoardStage { id: string; name: string; color: Tone; status: Boa
 export interface DatabaseSettings { stages?: BoardStage[]; /** From the least to the most urgent. */ priorities?: FieldOption[]; labels?: Partial<Record<'title' | DatabaseProperty, string>>; tagColors?: { name: string; color: Tone }[] }
 export type DatabaseViewType = 'table' | 'board' | 'gallery' | 'list' | 'calendar' | 'chart' | 'dashboard';
 export type FilterOperator = 'is' | 'is_not' | 'contains' | 'not_contains' | 'gt' | 'gte' | 'lt' | 'lte' | 'empty' | 'not_empty' | 'today' | 'this_week' | 'this_month' | 'next_7_days' | 'past';
-export interface FilterRule { id: string; property: string; operator: FilterOperator; value?: string }
+export interface FilterRule { id: string; property: string; operator: FilterOperator; value?: string; /** Several choices, when there is more than one: any of them counts. `value` is the first. */ values?: string[] }
 export interface SortRule { property: string; direction: 'asc' | 'desc' }
 export type SummaryKind = 'count' | 'sum' | 'average' | 'min' | 'max' | 'median' | 'filled' | 'empty' | 'unique' | 'checked' | 'percent_checked';
 export interface Measure { property: string; kind: SummaryKind }

@@ -5,6 +5,8 @@ import Button from '@/components/ui/Button.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Input from '@/components/ui/Input.vue';
 import { applyKit, KIT_PIECES, kitProblem, splitNames, type Kit, type KitPiece, type KitPieceId } from '@/domain/database/kit';
+import { pageProperties } from '@/domain/database/properties';
+import { unseenProperties } from '@/domain/database/views';
 import { makeId } from '@/domain/workspace/ids';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 import type { DatabaseViewType, WorkspacePage } from '@/domain/workspace/types';
@@ -22,10 +24,13 @@ const iconOf = (id: string) => pageIconOptions.find((option) => option.id === id
 const trial = (kit: Kit) => {
   const page = JSON.parse(JSON.stringify({ ...props.page, entries: props.adding ? [{ id: '-', title: '', content: '', tags: [], subtasks: [] }] : [] })) as WorkspacePage;
   const known = new Set(page.fields?.map((field) => field.id));
+  const unseen = props.adding ? unseenProperties(page) : [];
   const views = applyKit(page, kit, makeId);
-  return { views, fields: (page.fields ?? []).filter((field) => !known.has(field.id)) };
+  const now = unseenProperties(page);
+  const shown = pageProperties(page).filter((property) => unseen.includes(property.id) && !now.includes(property.id));
+  return { views, fields: [...shown.map(({ name, type }) => ({ name, type })), ...(page.fields ?? []).filter((field) => !known.has(field.id)).map(({ name, type }) => ({ name, type }))] };
 };
-const pieces = computed(() => props.adding ? KIT_PIECES.filter((piece) => { if (['estados', 'prioridad', 'etiquetas'].includes(piece.id)) return false; const { fields, views } = trial({ pieces: [piece.id] }); return fields.length || views.length; }) : KIT_PIECES);
+const pieces = computed(() => props.adding ? KIT_PIECES.filter((piece) => { const { fields, views } = trial({ pieces: [piece.id] }); return fields.length || views.length; }) : KIT_PIECES);
 const textOf = (piece: KitPiece) => names[piece.id] ?? piece.asks!.start;
 const asking = computed(() => pieces.value.filter((piece) => piece.asks && chosen.value.includes(piece.id)));
 const kit = computed((): Kit => ({

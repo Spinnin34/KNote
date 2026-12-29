@@ -1,8 +1,9 @@
 import type { BoardStage, ChartSettings, DatabaseField, DatabaseView, DatabaseViewType, FieldOption, Measure, WorkspacePage } from '../workspace/types';
 import { compileFormula } from './formula.js';
+import { walkTasks } from '../workspace/task-tree.js';
 import { fold, pageProperties, pageStages } from './properties.js';
 import { nextTone, setStages, stagesProblem } from './schema.js';
-import { defaultViews, newView } from './views.js';
+import { defaultViews, newView, unseenProperties } from './views.js';
 
 /**
  * The parts any page of this kind is made of. Nothing here knows what the page is about: whoever builds it says which parts it has,
@@ -68,6 +69,8 @@ export function kitProblem(kit: Kit): string | null {
   return kit.pieces.includes('estados') && namesOf(kit, 'estados').length < 2 ? 'Hacen falta al menos dos estados: uno para lo pendiente y otro para lo terminado.' : null;
 }
 
+const BUILT_IN_PIECES: Partial<Record<KitPieceId, string>> = { estados: 'status', prioridad: 'priority', fecha: 'due', etiquetas: 'tags' };
+
 /** Adds the pieces to the page and the views they call for. What the page already has stays as it is. Returns the views it added. */
 export function applyKit(page: WorkspacePage, kit: Kit, makeId: () => string): DatabaseView[] {
   const has = (id: KitPieceId) => kit.pieces.includes(id);
@@ -83,12 +86,13 @@ export function applyKit(page: WorkspacePage, kit: Kit, makeId: () => string): D
   const formula = (name: string, text: string, look: Partial<DatabaseField>) => field({ name, type: 'formula', ...look, formula: compileFormula(text, pageProperties(page)) });
   const euros = { type: 'currency', currency: 'EUR' } as const;
 
-  if (has('estados') && blank) {
+  // Statuses and priorities the page already made its own are left alone.
+  if (has('estados') && (blank || (kit.choices?.estados && !page.database?.stages?.length))) {
     const stages = stagesOf(namesOf(kit, 'estados'), page, makeId);
     const same = stages.length === pageStages(page).length && stages.every((stage, index) => pageStages(page)[index].id === stage.id);
     if (!same && !stagesProblem(stages)) setStages(page, stages);
   }
-  if (has('prioridad') && blank && kit.choices?.prioridad) {
+  if (has('prioridad') && kit.choices?.prioridad && (blank || (!page.database?.priorities?.length && ![...walkTasks(page.entries)].some((entry) => entry.priority)))) {
     const names = namesOf(kit, 'prioridad');
     if (names.map(fold).join() !== 'baja,media,alta,urgente') page.database = { ...page.database, priorities: optionsOf(names, page.database?.priorities ?? [], makeId) };
   }
@@ -112,8 +116,9 @@ export function applyKit(page: WorkspacePage, kit: Kit, makeId: () => string): D
   if (has('notas')) field({ name: 'Notas', type: 'text' });
 
   // Existing views only gain what is new; the ones that are added show the pieces and nothing else.
-  const built = (['estados', 'prioridad', 'fecha', 'etiquetas'] as const).map((piece, index) => ({ id: ['status', 'priority', 'due', 'tags'][index], on: has(piece) }));
-  const hidden = blank ? ['content', ...built.filter((item) => !item.on).map((item) => item.id)] : [];
+  const built = (Object.entries(BUILT_IN_PIECES) as [KitPieceId, string][]).map(([piece, id]) => ({ id, on: has(piece) }));
+  if (!blank) { const shown = unseenProperties(page).filter((id) => built.some((item) => item.on && item.id === id)); for (const view of page.views!) if (shown.some((id) => view.hidden.includes(id))) view.hidden = view.hidden.filter((id) => !shown.includes(id)); }
+  const hidden = blank ? ['content', ...built.filter((item) => !item.on).map((item) => item.id)] : unseenProperties(page);
   const views: DatabaseView[] = [];
   const add = (type: DatabaseViewType, name: string, settings: Partial<DatabaseView> = {}) => {
     if (kit.without?.includes(type) || page.views?.some((view) => fold(view.name) === fold(name)) || views.some((view) => fold(view.name) === fold(name))) return undefined;

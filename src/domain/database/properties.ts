@@ -14,6 +14,9 @@ const TONE_LABELS: Record<NamedTone, string> = {
 /** In this order neighbours stay apart, also for those who confuse some colours. */
 export const STRONG_TONES: readonly Tone[] = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263', '#12b5d6', '#8bbf1f'];
 export const PASTEL_TONES: readonly Tone[] = ['#a9d3ff', '#ffc9a3', '#a0e7dc', '#ffe08a', '#ffb3d1', '#b5ecb5', '#d3c2ff', '#ffb0b0', '#a8ecf7', '#d9ee9c'];
+/** Colours by name come from earlier versions. This is the strong tone each one looks like, so that a new choice does not repeat it. */
+const NAMED_AS: Partial<Record<Tone, Tone>> = { blue: '#338ced', orange: '#e76624', teal: '#00a888', yellow: '#d28e05', pink: '#e24d8b', green: '#0aac23', purple: '#9887ef', red: '#eb6263', brown: '#ad8156', gray: '#85858c' };
+export const hexTone = (tone: Tone): Tone => NAMED_AS[tone] ?? tone;
 export const isTone = (value: unknown): value is Tone => TONES.includes(value as NamedTone) || (typeof value === 'string' && /^#[\da-f]{6}$/.test(value));
 export function readTone(value: unknown): Tone { const color = typeof value === 'string' ? value.trim().toLowerCase() : value; return isTone(color) ? color : 'gray'; }
 export const toneLabel = (tone: Tone): string => TONE_LABELS[tone as NamedTone] ?? tone;

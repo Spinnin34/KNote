@@ -132,6 +132,7 @@ function columnMenu(column: Property, index: number): MenuItem[] {
     { id: 'asc', label: 'Orden ascendente', disabled: direction(column.id) === 'ascending' },
     { id: 'desc', label: 'Orden descendente', disabled: direction(column.id) === 'descending' },
     ...(column.id !== 'title' && column.id !== 'content' && column.type !== 'image' ? [{ id: 'group', label: view.value.groupBy === column.id ? 'Dejar de agrupar' : 'Agrupar por esta propiedad' }] : []),
+    ...(column.type !== 'image' ? [{ id: 'filter', label: 'Filtrar por esta propiedad…' }] : []),
     ...(column.id === 'title' ? [] : [{ id: 'total', label: summaries.value[column.id] ? 'Quitar el total' : 'Calcular el total' }]),
     { id: 'separator-2', type: 'separator' },
     { id: 'left', label: 'Mover a la izquierda', disabled: index === 0 },
@@ -143,6 +144,7 @@ function columnMenu(column: Property, index: number): MenuItem[] {
 function onColumnMenu({ id }: MenuSelection, column: Property, index: number): void {
   if (id === 'edit') database.editProperty(column.id);
   else if (id === 'asc' || id === 'desc') setView({ sorts: [{ property: column.id, direction: id }] });
+  else if (id === 'filter') database.filterBy(column);
   else if (id === 'group') setView({ groupBy: view.value.groupBy === column.id ? undefined : column.id });
   else if (id === 'total') setSummary(column, { id: summaries.value[column.id] ? 'none' : summariesFor(column)[0] } as MenuSelection);
   else if (id === 'hide') setView({ hidden: [...view.value.hidden, column.id] });
@@ -320,7 +322,7 @@ function release(): void {
         </tr></thead>
       </template>
       <tbody>
-        <tr v-if="!rows.length"><td :colspan="columns.length + 1" class="knote-empty-cell">{{ page.entries.length ? 'Nada coincide con la búsqueda o los filtros.' : 'Todavía no hay elementos.' }}</td></tr>
+        <tr v-if="!rows.length && (readonly || !page.entries.length)"><td :colspan="columns.length + 1" class="knote-empty-cell">{{ page.entries.length ? 'Nada coincide con la búsqueda o los filtros.' : 'Todavía no hay elementos.' }}</td></tr>
         <template v-for="row in rows.slice(0, limit)" :key="row.key">
           <tr v-if="row.kind === 'group'" class="knote-sheet-group" @dragover="rowDrag && $event.preventDefault()" @drop.prevent="dropRow(row)">
             <th v-for="(column, index) in columns" :key="column.id" :scope="index === 0 ? 'rowgroup' : undefined" :data-column="column.id" :data-kind="kindOf(column)">

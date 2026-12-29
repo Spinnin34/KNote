@@ -8,7 +8,7 @@ import { applyStage, entryStage, formatNumber, pageProperties, parseNumber, prop
 import { choiceItems, choicesProblem, convertField, setChoices, setStages, stagesProblem } from './schema';
 import { axisOf, buildChart, chartFigures, tickText } from './charts';
 import { applyKit, KIT_BASES, KIT_PIECE_IDS, kitProblem, readMetric } from './kit';
-import { activeViewOf, defaultViews, groupEntries, matchesRule, moveToGroup, newView, showsTotals, sortEntries, summarize, tabViews, viewEntries } from './views';
+import { activeViewOf, defaultViews, groupEntries, matchesRule, moveToGroup, newView, normalizeViews, showsTotals, sortEntries, summarize, tabViews, viewEntries, withValues } from './views';
 
 let count = 0;
 const makeId = () => `id-${count += 1}`;
@@ -208,6 +208,35 @@ describe('schema', () => {
     views[1].tucked = true;
     expect([tabViews(views).map((view) => view.id), tabViews(views, 'b').length, tabViews([views[1]]).length]).toEqual([['a', 'c'], 3, 1]);
     expect([showsTotals({}), showsTotals({ summaries: {} }), showsTotals({ summaries: { x: 'sum' } }), showsTotals({ totals: true }), showsTotals({ totals: false, summaries: { x: 'sum' } })]).toEqual([false, false, true, true, false]);
+  });
+});
+
+describe('filters with several choices', () => {
+  it('waits for a filter without a value, also when one is enough', () => {
+    const page = table({ entries: [entry('A'), entry('B', { status: 'Hecho' })] });
+    const view = { ...newView('table', 'v', page), match: 'any' as const, filters: [{ id: 'f', property: 'status', operator: 'is' as const, value: 'Hecho' }, { id: 'g', property: 'title', operator: 'contains' as const, value: '' }] };
+    expect(viewEntries(page, view).map((item) => item.title)).toEqual(['B']);
+    expect(viewEntries(page, { ...view, filters: view.filters.slice(1) })).toHaveLength(2);
+  });
+  it('does not bring back in a new view what every other one has put away', () => {
+    const page = table({ views: [{ ...newView('table', 'v', table()), hidden: ['due', 'tags'] }] });
+    expect(newView('board', 'w', page).hidden).toEqual(['due', 'tags']);
+    applyKit(page, { pieces: ['fecha', 'estados'] }, makeId);
+    expect(page.views!.filter((view) => view.type !== 'chart').map((view) => view.hidden.includes('due'))).not.toContain(true);
+    expect(page.views!.find((view) => view.type === 'board')!.hidden).toEqual(['tags']);
+  });
+
+  it('accepts any of them, or none, and follows the ones that change', () => {
+    const page = { id: 'p', title: 'P', type: 'board', content: '', parentId: null, favorite: false, createdAt: 0, updatedAt: 0, entries: [
+      { id: 'a', title: 'A', status: 'Por hacer', content: '' }, { id: 'b', title: 'B', status: 'En curso', content: '' }, { id: 'c', title: 'C', status: 'Hecho', content: '' },
+    ] } as unknown as WorkspacePage;
+    const rule = withValues({ id: 'f', property: 'status', operator: 'is' }, ['Por hacer', 'Hecho']);
+    const ids = (operator: 'is' | 'is_not') => page.entries.filter((entry) => matchesRule(page, entry, { ...rule, operator })).map((entry) => entry.id);
+    expect(ids('is')).toEqual(['a', 'c']);
+    expect(ids('is_not')).toEqual(['b']);
+    page.views = normalizeViews([{ id: 'v', name: 'V', type: 'table', filters: [rule] }]);
+    expect(page.views![0].filters[0].values).toEqual(['Por hacer', 'Hecho']);
+    expect(withValues(rule, ['Hecho'])).toEqual({ id: 'f', property: 'status', operator: 'is', value: 'Hecho' });
   });
 });
 

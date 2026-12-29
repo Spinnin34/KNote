@@ -13,12 +13,12 @@ import { answer, invite, personId, remove } from '../live.js';
 import { sharedPageRef } from '../../src/domain/live/shared-pages.js';
 import { applyKit, KIT_BASE_IDS, KIT_BASES, KIT_PIECE_IDS, KIT_PIECES, kitProblem, type Kit } from '../../src/domain/database/kit.js';
 import { entryStage, pagePriorities } from '../../src/domain/database/properties.js';
-import { activeViewOf, VIEW_TYPES } from '../../src/domain/database/views.js';
+import { activeViewOf, ruleValues, VIEW_TYPES, withValues } from '../../src/domain/database/views.js';
 import { addShapes, changeShapes, describeScene, readScene, removeShapes, sceneText } from './board.js';
 import {
-  addFields, addView, arrange, changeChoices, changeFields, changeView, choicesChange, color, columnShape, deleteFields, deleteViews, describeSetup, fieldChange, fieldShape, filterShape, findField, findView, labels, measureShape, orderViews, placeCharts, query, resolveProperty, setColumns, setLabels, setTagColors, sortShape, viewChange, viewShape,
+  addFields, addView, arrange, changeChoices, changeFields, changeView, choicesChange, color, choiceNames, columnShape, deleteFields, deleteViews, describeSetup, fieldChange, fieldShape, filterShape, findField, findView, labels, measureShape, orderViews, placeCharts, query, resolveProperty, reviewChoices, reviewStatuses, reviewViews, statusNames, setColumns, setLabels, setTagColors, sortShape, viewChange, viewShape,
 } from './database.js';
-import { addEntries, adoptEntry, buildEntry, describeEntry, ENTRY_PAGES, entryTags, findEntry, moveEntry, removeEntry, requireEntries, updateEntry } from './entries.js';
+import { addEntries, adoptEntry, buildEntry, describeEntry, ENTRY_PAGES, entryTags, findEntry, mergeEntries, moveEntry, removeEntry, requireEntries, updateEntry } from './entries.js';
 import { GUIDE, GUIDE_IDS, guideIndex, guideText } from './guide.js';
 import { readImage, saveImage } from './images.js';
 import { blocksContent, contentBlocks, contentMarkdown, contentText, markdownToContent, markdownToHtml, replaceInHtml } from './markdown.js';
@@ -38,7 +38,7 @@ export const INSTRUCTIONS = `KNote is the user's personal workspace: folders, do
 - read_page numbers the blocks of a document (lines, in a code page). edit_content changes only the blocks you name and keeps the rest intact: prefer it to rewriting the page.
 - Documents and task descriptions use Markdown plus: ==highlight==, ++underline++, :::callout idea #ffec99 … :::, :::toggle Title … :::, :::columns 2 / :::column … :::, :::definition Term … :::, $$ … $$, :::toc, :::page-break, ![alt|50](url "caption") for an image at 50 % width.
 - Boards, tables, calendars and task lists hold entries with status (Por hacer, En curso, Hecho, or the ones of the page), priority (Baja, Media, Alta, Urgente, or the ones of the page), due date (YYYY-MM-DD), tags, custom fields, a Markdown description and subtasks. "Today" is a separate short list.
-- Boards and tables do much more than tasks: catalogues with prices, budgets, sales, stock, content calendars, benchmarks. They have typed properties (currency, percent, select, date, rating, image, formula…), statuses and priorities you can add, rename and reorder, and saved views (table, board, gallery, list, calendar, chart, dashboard) whose order and tabs you decide. create_pages can put one together from a kit of pieces, update_database changes everything and query_database filters, adds up and reads charts. Read the tables topic first, and the charts topic before comparing results or drawing figures.
+- Boards and tables do much more than tasks: catalogues with prices, budgets, sales, stock, content calendars, benchmarks. They have typed properties (currency, percent, select, date, rating, image, formula…), statuses and priorities you can add, rename and reorder, and saved views (table, board, gallery, list, calendar, chart, dashboard) whose order and tabs you decide. create_pages and update_database can put one together from a kit of pieces, update_database changes everything and query_database filters, adds up and reads charts. add_entries with matchBy updates rows that already exist, and update_entries with where and set changes many at once. When an answer has «notes», something will not look as expected: fix it. Read the tables topic first, and the charts topic before comparing results or drawing figures.
 - Colours are always hex, strong (#ff4d6d, #338ced) or pastel (#ffc9a3, #d3c2ff), never dull greys: icons (iconColor), statuses, priorities, options, tags, callouts and shapes. Give each new page an icon with its colour, and each choice a different one.
 - For diagrams, draw_whiteboard places shapes by itself when you leave out x and y and connect them with arrows.
 - Every edit and deletion can be undone for 30 days with get_history and restore_version. Say so when you delete something.
@@ -65,6 +65,18 @@ const entryShape = {
   column: z.string().max(120).optional().describe('Same as status, by the name of the board column'),
   content: markdown.optional().describe('Description in Markdown'), icon: icon.nullable().optional(), iconColor: hex.nullable().optional(),
 };
+const kitShape = z.strictObject({
+  base: z.enum(KIT_BASE_IDS).optional().describe('Pieces to start with: ' + KIT_BASES.map((item) => `${item.id} = ${item.pieces.join(' + ')}`).join('; ')),
+  pieces: z.array(z.enum(KIT_PIECE_IDS)).max(20).optional().describe('Added to those of the base: ' + KIT_PIECES.map((item) => `${item.id} (${item.description})`).join('; ')),
+  names: z.partialRecord(z.enum(KIT_PIECE_IDS), z.array(z.string().trim().min(1).max(160)).max(100)).optional().describe('What the choices are called. estados: in order, the last one is finished. prioridad: least to most urgent. categoria. metricas: «Latencia (ms) -», where + or - says whether more or less is better'),
+  item: z.string().trim().max(120).optional().describe('What each entry is called, such as Producto'), without: z.array(z.enum(VIEW_TYPES as [DatabaseView['type'], ...DatabaseView['type'][]])).optional().describe('Kinds of view it should not make'),
+});
+function addKit(page: WorkspacePage, { base, pieces = [], names, ...rest }: z.infer<typeof kitShape>): DatabaseView[] {
+  const kit: Kit = { ...rest, pieces: [...new Set([...KIT_BASES.find((item) => item.id === base)?.pieces ?? [], ...pieces])], ...(names ? { choices: names } : {}) };
+  const problem = kitProblem(kit);
+  if (problem) throw new ToolError(problem);
+  return applyKit(page, kit, randomUUID);
+}
 const newEntry = z.strictObject({ ...entryShape, subtasks: z.array(z.strictObject(entryShape)).max(100).optional() });
 const shape = z.strictObject({
   id: z.string().regex(/^[\w-]{1,64}$/).optional().describe('Your own name for it, to connect arrows'),
@@ -438,12 +450,7 @@ export function createServer(session: Session): McpServer {
       title, key: z.string().max(64).optional().describe('Name for referring to this page in parentKey'), parentId: id.nullable().optional().describe('Existing folder'), parentKey: z.string().max(64).optional().describe('Folder created earlier in this call'),
       content: markdown.optional().describe('Document: Markdown. Code: Python source'), icon: icon.optional(), iconColor: hex.optional(), favorite: z.boolean().optional(),
       fields: z.array(fieldShape).max(50).optional().describe('Custom properties of a board or table'), entries: z.array(newEntry).max(1_000).optional().describe('Tasks, cards or rows'),
-      kit: z.strictObject({
-        base: z.enum(KIT_BASE_IDS).optional().describe('Pieces to start with: ' + KIT_BASES.map((item) => `${item.id} = ${item.pieces.join(' + ')}`).join('; ')),
-        pieces: z.array(z.enum(KIT_PIECE_IDS)).max(20).optional().describe('Added to those of the base: ' + KIT_PIECES.map((item) => `${item.id} (${item.description})`).join('; ')),
-        names: z.partialRecord(z.enum(KIT_PIECE_IDS), z.array(z.string().trim().min(1).max(160)).max(100)).optional().describe('What the choices are called. estados: in order, the last one is finished. prioridad: least to most urgent. categoria. metricas: «Latencia (ms) -», where + or - says whether more or less is better'),
-        item: z.string().trim().max(120).optional().describe('What each entry is called, such as Producto'), without: z.array(z.enum(VIEW_TYPES as [DatabaseView['type'], ...DatabaseView['type'][]])).optional().describe('Kinds of view it should not make'),
-      }).optional().describe('board or database put together from pieces, with the properties, formulas, views and charts they call for. You can add fields and views in the same call, or leave the kit out and build it all yourself'),
+      kit: kitShape.optional().describe('board or database put together from pieces, with the properties, formulas, views and charts they call for. You can add fields and views in the same call, or leave the kit out and build it all yourself'),
       columns: z.array(columnShape).min(2).max(30).optional().describe('Own statuses of the page, which are the columns of a board, in order'), choices: z.array(choicesChange).max(20).optional().describe('Own priorities, or any other list of choices'), labels: labels.optional(), views: z.array(viewShape).max(20).optional().describe('Saved views; the first one opens. Without them there is a board and a table'),
       view: z.enum(['board', 'table']).optional().describe('Which of the two default views opens'), shapes: z.array(shape).max(500).optional().describe('What to draw on a whiteboard'),
     })).min(1).max(50),
@@ -468,11 +475,7 @@ export function createServer(session: Session): McpServer {
       const table = ['board', 'database'].includes(input.type);
       if ((input.kit || input.columns || input.labels || input.views || input.view) && !table) throw new ToolError(`Solo las páginas board y database llevan kit, columnas o vistas, no ${input.type}.`);
       if (input.kit) {
-        const { base, pieces = [], names, ...rest } = input.kit;
-        const kit: Kit = { ...rest, pieces: [...new Set([...KIT_BASES.find((item) => item.id === base)?.pieces ?? [], ...pieces])], ...(names ? { choices: names } : {}) };
-        const problem = kitProblem(kit);
-        if (problem) throw new ToolError(problem);
-        applyKit(page, kit, randomUUID);
+        addKit(page, input.kit);
       }
       if (input.columns) setColumns(page, input.columns);
       if (input.labels) setLabels(page, input.labels);
@@ -489,7 +492,13 @@ export function createServer(session: Session): McpServer {
     await insertPages(session, created);
     const views = inputs.flatMap((input, index) => (input.view && ['board', 'database'].includes(input.type) ? [[created[index].id, input.view] as const] : []));
     if (views.length) await changeState(session, (state) => { for (const [pageId, view] of views) state.databaseViewStates[pageId] = { ...defaultView(view), ...state.databaseViewStates[pageId], view }; });
-    return { created: created.map(({ id: pageId, title: name, type, parentId }, index) => ({ id: pageId, title: name, type, parentId, ...(inputs[index].key ? { key: inputs[index].key } : {}) })) };
+    return { created: created.map((page, index) => {
+      const notes = page.views ? reviewViews(page, page.views) : [];
+      return {
+        id: page.id, title: page.title, type: page.type, parentId: page.parentId, ...(inputs[index].key ? { key: inputs[index].key } : {}), ...(page.entries.length ? { entries: page.entries.length } : {}),
+        ...(page.fields?.length ? { properties: page.fields.map((field) => field.name) } : {}), ...(page.views?.length ? { views: page.views.map((view) => `${view.name} (${view.type}${view.tucked ? ', sin pestaña' : ''})`) } : {}), ...(notes.length ? { notes } : {}),
+      };
+    }) };
   });
 
   tool('edit', 'update_pages', 'Organizar páginas', 'Rename, move, reorder, star or change the icon of one or many pages.', {
@@ -596,16 +605,40 @@ export function createServer(session: Session): McpServer {
 
   tool('edit', 'add_entries', 'Añadir tareas o filas', 'Add tasks, cards or rows to a board, table, calendar or task list, or subtasks to one of them.', {
     pageId: id, entries: z.array(newEntry).min(1).max(1_000), parentEntryId: id.optional().describe('Add them as subtasks of this one'), position: z.number().int().min(0).optional().describe('0 = first. Default: at the end'),
-  }, async ({ pageId, entries, parentEntryId, position }) => {
-    const { result } = await changePage(session, pageId, 'add_entries', (page) => addEntries(page, entries, parentEntryId, position).map(({ id: entryId, title: name }) => ({ id: entryId, title: name })));
-    return { added: result };
+    matchBy: z.string().max(160).optional().describe('A property, such as title or Referencia: rows that already have the same value are updated instead of repeated. Use it to import or measure again'),
+  }, async ({ pageId, entries, parentEntryId, position, matchBy }) => {
+    const { result, versionId } = await changePage(session, pageId, 'add_entries', (page) => {
+      requireEntries(page);
+      const before = choiceNames(page);
+      const { added, updated } = matchBy ? mergeEntries(page, entries, resolveProperty(page, matchBy), parentEntryId, position) : { added: addEntries(page, entries, parentEntryId, position), updated: [] };
+      const brief = (list: PageEntry[]) => list.map(({ id: entryId, title: name }) => ({ id: entryId, title: name }));
+      const notes = reviewChoices(page, before);
+      return { added: brief(added), ...(matchBy ? { updated: brief(updated) } : {}), ...(notes.length ? { notes } : {}) };
+    });
+    return { ...result, ...(matchBy && versionId ? { undoWith: versionId } : {}) };
   });
 
-  tool('edit', 'update_entries', 'Actualizar tareas o filas', 'Change any property of one or many tasks, cards, rows or subtasks. Only what you pass changes; null clears priority, due or a field. "content" replaces the whole description.', {
-    pageId: id, updates: z.array(z.strictObject({ ...entryShape, id, title: title.optional() })).min(1).max(500),
-  }, async ({ pageId, updates }) => {
-    const { result, versionId } = await changePage(session, pageId, 'update_entries', (page) => updates.map(({ id: entryId, ...input }) => describeEntry(page, updateEntry(page, entryId, input))).map(({ subtasks: _subtasks, ...entry }) => entry));
-    return { updated: result, ...(versionId ? { undoWith: versionId } : {}) };
+  tool('edit', 'update_entries', 'Actualizar tareas o filas', 'Change any property of one or many tasks, cards, rows or subtasks. Only what you pass changes; null clears priority, due or a field. "content" replaces the whole description. Pass "updates" to change each one in its own way, or "where" and "set" to change alike all those that match, without looking up their ids.', {
+    pageId: id, updates: z.array(z.strictObject({ ...entryShape, id, title: title.optional() })).min(1).max(500).optional(),
+    where: z.strictObject({ filters: z.array(filterShape).min(1).max(30), match: z.enum(['all', 'any']).default('all'), subtasks: z.boolean().default(false).describe('Also look at subtasks') }).optional().describe('As in query_database'),
+    set: z.strictObject({ ...entryShape, title: title.optional() }).omit({ title: true }).optional().describe('What all those found by where will have'),
+  }, async ({ pageId, updates, where, set }) => {
+    if (Boolean(updates) === Boolean(where && set) || Boolean(where) !== Boolean(set)) throw new ToolError('Pasa «updates», o bien «where» y «set» juntos.');
+    if (set && !Object.keys(set).length) throw new ToolError('«set» está vacío: di qué debe cambiar.');
+    const { result, versionId } = await changePage(session, pageId, 'update_entries', (page) => {
+      requireEntries(page);
+      const before = choiceNames(page);
+      let answer: Record<string, unknown>;
+      if (updates) answer = { updated: updates.map(({ id: entryId, ...input }) => describeEntry(page, updateEntry(page, entryId, input))).map(({ subtasks: _subtasks, ...entry }) => entry) };
+      else {
+        const found = query(page, { filters: where!.filters, match: where!.match, sorts: [], measures: [], text: '', subtasks: where!.subtasks }).entries;
+        for (const entry of found) updateEntry(page, entry.id, set!);
+        answer = { total: found.length, updated: found.slice(0, 100).map((entry) => ({ id: entry.id, title: entry.title })) };
+      }
+      const notes = [...reviewChoices(page, before), ...(where && !answer.total ? ['Ninguna fila cumple esos filtros: no ha cambiado nada.'] : [])];
+      return { ...answer, ...(notes.length ? { notes } : {}) };
+    });
+    return { ...result, ...(versionId ? { undoWith: versionId } : {}) };
   }, { idempotent: true });
 
   tool('edit', 'move_entries', 'Mover tareas o filas', 'Reorder entries, turn them into subtasks (or back), or take them to another page.', {
@@ -638,10 +671,11 @@ export function createServer(session: Session): McpServer {
     return { deleted: result, undoWith: versionId };
   }, { destructive: true });
 
-  tool('edit', 'update_database', 'Configurar tablas y tableros', 'Set up a board or table: custom properties (prices, choices, dates, ratings, images, formulas…), statuses, priorities and any other list of choices, tags, and saved views (table, board, gallery, list, calendar, chart, dashboard) with their filters, sorting, groups, colours, totals, order and tabs. Everything goes by name. Order: delete, rename and change properties, add them, choices, columns, tags, views. Read the tables topic of read_guide first.', {
+  tool('edit', 'update_database', 'Configurar tablas y tableros', 'Set up a board or table: custom properties (prices, choices, dates, ratings, images, formulas…), statuses, priorities and any other list of choices, tags, and saved views (table, board, gallery, list, calendar, chart, dashboard) with their filters, sorting, groups, colours, totals, order and tabs. Everything goes by name. Order: delete, rename and change properties, add them, kit, choices, columns, tags, views. Answers with how everything is set up, in full only for the views you touched, and with notes about what will not look as expected: read them and fix it. Read the tables topic of read_guide first.', {
     pageId: id, addFields: z.array(fieldShape).max(50).optional(), updateFields: z.array(fieldChange).max(50).optional().describe('Rename, change type, options, formula, format, unit or which end is better'),
     renameFields: z.array(z.strictObject({ name: z.string(), newName: z.string().trim().min(1).max(120) })).max(50).optional(),
     deleteFields: z.array(z.string()).max(50).optional().describe('Also deletes their values'), fieldOrder: z.array(z.string()).max(200).optional().describe('Custom properties in the order wanted; the rest follow'),
+    kit: kitShape.optional().describe('Adds pieces to the page, with the properties, formulas, views and charts they call for. What it already has stays'),
     choices: z.array(choicesChange).max(20).optional().describe('Add, rename, recolour, reorder or remove statuses, priorities or the options of a select, without repeating the rest'),
     columns: z.array(columnShape).min(2).max(30).optional().describe('Complete list of statuses (board columns), in order. Cards of one that is left out go to another with the same meaning'), labels: labels.optional(),
     addTags: z.array(z.string().trim().min(1).max(120)).max(100).optional(), renameTags: z.array(z.strictObject({ name: z.string(), newName: z.string().trim().min(1).max(120) })).max(100).optional(),
@@ -655,7 +689,7 @@ export function createServer(session: Session): McpServer {
     }).optional().describe('Short form for the view that is open'),
   }, async (input) => {
     const { pageId, renameTags = [], deleteTags = [], addTags = [], view } = input;
-    const shows = Boolean(view || input.columns || input.labels || input.tagColors || input.addViews || input.updateViews || input.deleteViews || input.viewOrder || input.activeView);
+    const shows = Boolean(view || input.kit || input.columns || input.labels || input.tagColors || input.addViews || input.updateViews || input.deleteViews || input.viewOrder || input.activeView);
     const former = shows ? (await readState(session)).databaseViewStates[pageId] ?? null : null;
     const { result, versionId } = await changePage(session, pageId, 'update_database', (current) => {
       requireEntries(current);
@@ -664,6 +698,8 @@ export function createServer(session: Session): McpServer {
       changeFields(current, [...input.renameFields ?? [], ...input.updateFields ?? []]);
       if (input.addFields) addFields(current, input.addFields);
       if (input.fieldOrder) { const first = input.fieldOrder.map((name) => findField(current, name)); current.fields = [...new Set([...first, ...current.fields ?? []])]; }
+      const [choicesBefore, statusesBefore] = [choiceNames(current), statusNames(current)];
+      const built = input.kit ? addKit(current, input.kit) : [];
       if (input.choices) changeChoices(current, input.choices);
       if (input.columns) setColumns(current, input.columns);
       if (input.labels) setLabels(current, input.labels);
@@ -678,7 +714,7 @@ export function createServer(session: Session): McpServer {
           if (entry.tags.length) entry.tag = entry.tags[0]; else delete entry.tag;
         }
         if (current.database?.tagColors) current.database.tagColors = current.database.tagColors.map((item) => ({ ...item, name: swap(item.name) })).filter((item) => item.name);
-        for (const item of current.views ?? []) item.filters = item.filters.map((rule) => (rule.property === 'tags' && rule.value ? { ...rule, value: swap(rule.value) } : rule)).filter((rule) => rule.property !== 'tags' || rule.value !== '');
+        for (const item of current.views ?? []) item.filters = item.filters.map((rule) => (rule.property === 'tags' && rule.value ? withValues(rule, ruleValues(rule).map(swap).filter(Boolean)) : rule)).filter((rule) => rule.property !== 'tags' || rule.value !== '');
       }
       if (input.tagColors) setTagColors(current, input.tagColors);
       input.addViews?.forEach((item) => addView(current, item, former));
@@ -700,7 +736,12 @@ export function createServer(session: Session): McpServer {
         if (hiddenFields) target.hidden = [...target.hidden.filter((item) => builtIn.includes(item)), ...hiddenFields];
         active = target.id;
       }
-      return { active, hiddenFields, setup: { ...describeSetup(current), tags: current.tagOptions ?? [] }, type: current.type };
+      const named = (list: readonly { name: string; newName?: string }[] = []) => list.map((item) => item.newName ?? item.name);
+      const mentioned = new Set([...named(input.addViews), ...named(input.updateViews)].map((name) => fold(name.trim())));
+      const touched = new Set([...built.map((item) => item.id), ...(current.views ?? []).filter((item) => mentioned.has(fold(item.name)) || mentioned.has(fold(item.id))).map((item) => item.id)]);
+      const kept = (current.views ?? []).filter((item) => touched.has(item.id));
+      const notes = [...(input.choices || input.columns ? reviewStatuses(current, statusesBefore) : []), ...(input.choices ? [] : reviewChoices(current, choicesBefore)), ...reviewViews(current, kept)];
+      return { active, hiddenFields, setup: { ...describeSetup(current, touched), tags: current.tagOptions ?? [], ...(notes.length ? { notes } : {}) }, type: current.type };
     });
     if (view || result.active) {
       await changeState(session, (state) => {

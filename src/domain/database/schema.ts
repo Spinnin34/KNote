@@ -1,8 +1,8 @@
 import type { BoardStage, BoardStatus, DatabaseField, DatabaseSettings, FieldOption, FieldType, Tone, WorkspacePage } from '../workspace/types';
 import { walkTasks } from '../workspace/task-tree.js';
 import { compileFormula, displayFormula } from './formula.js';
-import { BUILT_IN_IDS, FIELD_TYPES, fold, isNumericField, optionIds, pagePriorities, pageProperties, pageStages, parseNumber, readTone, STRONG_TONES, type Property } from './properties.js';
-import { forgetProperty } from './views.js';
+import { BUILT_IN_IDS, FIELD_TYPES, fold, isNumericField, optionIds, pagePriorities, pageProperties, pageStages, parseNumber, hexTone, PASTEL_TONES, readTone, STRONG_TONES, type Property } from './properties.js';
+import { forgetProperty, ruleValues, withValues } from './views.js';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const STATUSES: readonly BoardStatus[] = ['Por hacer', 'En curso', 'Hecho'];
@@ -84,9 +84,9 @@ export function choicesProblem(property: Property, items: readonly ChoiceItem[])
 function forgetChoices(page: WorkspacePage, property: string, kept: ReadonlySet<string>, moves: ReadonlyMap<string, string>): void {
   for (const view of page.views ?? []) {
     view.filters = view.filters.flatMap((rule) => {
-      if (rule.property !== property || !rule.value || kept.has(rule.value)) return [rule];
-      const next = moves.get(rule.value);
-      return next && kept.has(next) ? [{ ...rule, value: next }] : [];
+      if (rule.property !== property || !rule.value) return [rule];
+      const next = ruleValues(rule).flatMap((value) => { const place = kept.has(value) ? value : moves.get(value); return place && kept.has(place) ? [place] : []; });
+      return next.length ? [withValues(rule, next)] : [];
     });
   }
 }
@@ -117,7 +117,8 @@ export function setChoices(page: WorkspacePage, property: Property, items: Choic
 }
 
 export function nextTone(options: readonly { color?: Tone }[]): Tone {
-  return STRONG_TONES.find((color) => !options.some((option) => option.color === color)) ?? STRONG_TONES[options.length % STRONG_TONES.length];
+  const used = new Set(options.map((option) => option.color && hexTone(option.color)));
+  return [...STRONG_TONES, ...PASTEL_TONES].find((color) => !used.has(color)) ?? STRONG_TONES[options.length % STRONG_TONES.length];
 }
 /** Finds an option by id or name, and creates it when it is new. */
 export function ensureOption(field: DatabaseField, name: string, makeId: () => string): string {

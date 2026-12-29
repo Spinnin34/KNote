@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { BOARD_STATUSES } from '../../src/domain/workspace/constants.js';
 import { taskPath, walkTasks } from '../../src/domain/workspace/task-tree.js';
-import type { DatabaseField, PageEntry, PageSubtask, WorkspacePage } from '../../src/domain/workspace/types.js';
+import type { BoardStatus, DatabaseField, PageEntry, PageSubtask, WorkspacePage } from '../../src/domain/workspace/types.js';
 import { contentMarkdown, contentText, markdownToContent } from './markdown.js';
-import { applyStage, entryStage, fold, kindOfField, optionIds, pagePriorities, pageProperties, pageStages, parseNumber, propertyValue, safeLink } from '../../src/domain/database/properties.js';
+import { applyStage, entryStage, fold, kindOfField, optionIds, pagePriorities, pageProperties, pageStages, parseNumber, propertyText, propertyValue, safeLink, type Property } from '../../src/domain/database/properties.js';
 import { toDay } from '../../src/domain/database/schema.js';
-import { ensureOption, findField, resolveColumn, resolvePriority } from './database.js';
+import { ALIASES, ensureOption, findField, resolveColumn, resolvePriority } from './database.js';
 import { ToolError } from './store.js';
 
 export const ENTRY_PAGES: ReadonlySet<string> = new Set(['board', 'database', 'calendar', 'tasks']);
@@ -32,6 +32,33 @@ export function findEntry(page: WorkspacePage, id: string): { entry: PageEntry; 
   return { entry, path, siblings: path.length > 1 ? path.at(-2)!.subtasks! : page.entries };
 }
 
+/** What people and assistants also call each status and priority. */
+const STATUS_WORDS: Record<string, BoardStatus> = {
+  pendiente: 'Por hacer', todo: 'Por hacer', 'to do': 'Por hacer', 'not started': 'Por hacer', backlog: 'Por hacer', 'sin empezar': 'Por hacer',
+  'en progreso': 'En curso', 'en proceso': 'En curso', haciendo: 'En curso', 'in progress': 'En curso', doing: 'En curso',
+  completado: 'Hecho', completada: 'Hecho', terminado: 'Hecho', terminada: 'Hecho', finalizado: 'Hecho', hecha: 'Hecho', done: 'Hecho', completed: 'Hecho',
+};
+/** «120 ms» in a property in milliseconds is 120. Another unit is not guessed. */
+function withoutUnit(field: DatabaseField, text: string): string {
+  const units = [field.unit, field.currency, ...(field.type === 'currency' ? [{ EUR: 'euros', USD: 'US$', GBP: '£' }[field.currency ?? 'EUR']] : []), ...(field.type === 'rating' ? ['/ 5', '/5', 'estrellas'] : [])];
+  const unit = units.find((item) => item && text.length > item.length && fold(text).endsWith(fold(item)));
+  return unit ? text.slice(0, -unit.length).trim() : text;
+}
+/** Built-in properties are also understood among the custom ones, by any of their names. */
+function builtInInput(page: WorkspacePage, name: string, value: FieldInput): EntryInput | null {
+  const property = pageProperties(page).find((item) => !item.field && fold(item.name) === fold(name)) ?? pageProperties(page).find((item) => !item.field && item.id === (ALIASES[fold(name)] ?? name));
+  if (!property) return null;
+  const text = Array.isArray(value) ? value.join(', ') : value === null ? '' : String(value).trim();
+  switch (property.type) {
+    case 'title': return { title: text };
+    case 'content': return { content: text };
+    case 'status': return { status: text };
+    case 'priority': return { priority: text || null };
+    case 'tags': return { tags: Array.isArray(value) ? value : text.split(',') };
+    default: { const day = text ? toDay(text) : null; if (text && !day) throw new ToolError(`«${property.name}» es una fecha (AAAA-MM-DD), y «${text.slice(0, 80)}» no lo es.`); return { due: day }; }
+  }
+}
+
 /** Reads a value the way a person would write it, and says what is wrong instead of saving something the page cannot show. */
 function fieldValue(field: DatabaseField, value: Exclude<FieldInput, null>): string | boolean | null {
   const wrong = (reason: string) => new ToolError(`«${field.name}» ${reason}, y «${String(value).slice(0, 80)}» no lo es.`);
@@ -41,13 +68,17 @@ function fieldValue(field: DatabaseField, value: Exclude<FieldInput, null>): str
     return value;
   }
   if (field.type === 'multiselect') return [...new Set((Array.isArray(value) ? value : String(value).split(',')).map((item) => item.trim()).filter(Boolean).map((item) => ensureOption(field, item, randomUUID)))].join(',') || null;
+  if (Array.isArray(value) && value.length < 2) return value.length ? fieldValue(field, value[0]) : null;
   if (Array.isArray(value)) throw new ToolError(`«${field.name}» admite un solo valor.`);
   if (typeof value === 'boolean') throw new ToolError(`«${field.name}» no es una casilla.`);
   const text = String(value).trim();
   if (!text) return null;
   if (kindOfField(field.type) === 'number') {
-    const number = Number.isFinite(Number(text)) ? Number(text) : /^[-+\d.,\s€$£%]+$/.test(text) ? parseNumber(text) : null;
-    if (number === null) throw wrong('es un número');
+    const bare = withoutUnit(field, text);
+    // Written as a text, «1.200» is 1200 for some and 1,2 for others.
+    if (typeof value === 'string' && /^-?[1-9]\d{0,2}\.\d{3}$/.test(bare)) throw new ToolError(`«${field.name}»: «${bare}» puede ser ${bare.replace('.', '')} o ${Number(bare)}. Pásalo como número, sin comillas.`);
+    const number = Number.isFinite(Number(bare)) ? Number(bare) : /^[-+\d.,\s€$£%]+$/.test(bare) ? parseNumber(bare) : null;
+    if (number === null) throw wrong(field.unit ? `es un número en ${field.unit}` : 'es un número');
     if (field.type === 'rating' && (number < 0 || number > 5)) throw new ToolError(`«${field.name}» va de 0 a 5.`);
     if (field.type === 'progress' && (number < 0 || number > 100)) throw new ToolError(`«${field.name}» va de 0 a 100.`);
     return String(field.type === 'rating' ? Math.round(number) : number);
@@ -63,7 +94,7 @@ function applyInput(page: WorkspacePage, entry: PageEntry, input: EntryInput): v
   if (input.title !== undefined) entry.title = input.title.trim();
   // Checklists read `done` and boards read `status`; both describe the same thing.
   const named = input.status === undefined ? undefined : pageStages(page).find((stage) => fold(stage.name) === fold(input.status!));
-  const meant = named ? undefined : BOARD_STATUSES.find((item) => fold(item) === fold(input.status ?? ''));
+  const meant = named ? undefined : BOARD_STATUSES.find((item) => fold(item) === fold(input.status ?? '')) ?? STATUS_WORDS[fold(input.status ?? '')];
   if (input.status !== undefined && !named && !meant) throw new ToolError(`«${page.title}» no tiene el estado «${input.status}». Estados: ${pageStages(page).map((stage) => stage.name).join(', ')}. Cámbialos con update_database, en choices.`);
   if (named) applyStage(page, entry, named.id);
   const status = meant ?? (named || input.done === undefined ? undefined : input.done ? 'Hecho' : entry.status === 'Hecho' ? 'Por hacer' : entry.status);
@@ -79,6 +110,9 @@ function applyInput(page: WorkspacePage, entry: PageEntry, input: EntryInput): v
     if (entry.tags.length) entry.tag = entry.tags[0]; else delete entry.tag;
   }
   for (const [name, value] of Object.entries(input.fields ?? {})) {
+    const own = page.fields?.some((item) => item.id === name || fold(item.name) === fold(name));
+    const builtIn = own ? null : builtInInput(page, name, value);
+    if (builtIn) { applyInput(page, entry, builtIn); continue; }
     const field = findField(page, name);
     const values = { ...entry.fields };
     const stored = value === null || value === '' ? null : fieldValue(field, value);
@@ -106,6 +140,30 @@ export function addEntries(page: WorkspacePage, inputs: NewEntry[], parentId?: s
   if (parent) parent.subtasks ??= [];
   place(parent ? parent.subtasks! : page.entries, entries, position, Boolean(parent));
   return entries;
+}
+/** Adds what is new and updates what is already there, going by the value of one property. */
+export function mergeEntries(page: WorkspacePage, inputs: NewEntry[], property: Property, parentId?: string, position?: number): { added: PageEntry[]; updated: PageEntry[] } {
+  requireEntries(page);
+  const siblings = parentId === undefined ? page.entries : findEntry(page, parentId).entry.subtasks ?? [];
+  const keyOf = (entry: PageEntry) => fold(propertyText(page, entry, property));
+  const known = new Map(siblings.flatMap((entry) => { const key = keyOf(entry); return key ? [[key, entry] as const] : []; }));
+  const [fresh, updated]: [NewEntry[], Set<PageEntry>] = [[], new Set()];
+  const later = new Map<string, NewEntry>();
+  for (const input of inputs) {
+    const key = keyOf(buildEntry(page, { ...input, subtasks: undefined }));
+    const same = key ? known.get(key) : undefined;
+    if (!same) {
+      const twin = key ? later.get(key) : undefined;
+      if (twin) Object.assign(twin, input, { fields: { ...twin.fields, ...input.fields } }); else { const copy = { ...input }; fresh.push(copy); if (key) later.set(key, copy); }
+      continue;
+    }
+    const { subtasks, ...rest } = input;
+    applyInput(page, same, rest);
+    const inside = new Set((same.subtasks ?? []).map((item) => fold(item.title)));
+    for (const subtask of subtasks ?? []) if (!inside.has(fold(subtask.title))) (same.subtasks ??= []).push(buildEntry(page, subtask) as PageSubtask);
+    updated.add(same);
+  }
+  return { added: fresh.length ? addEntries(page, fresh, parentId, position) : [], updated: [...updated] };
 }
 export function updateEntry(page: WorkspacePage, id: string, input: EntryInput): PageEntry {
   requireEntries(page);

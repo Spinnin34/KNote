@@ -41,17 +41,25 @@ export interface DatabaseContext {
   editProperty: (id?: string) => void;
   /** Opens the list of statuses, of priorities or of the options of a select. */
   editChoices: (property: string) => void;
+  /** Adds a filter by a property and shows the filters. */
+  filterBy: (property: Property) => void;
   addView: (type: DatabaseViewType) => void;
   notify: (title: string, description: string, color?: 'info' | 'warning') => void;
 }
 export const databaseContextKey: InjectionKey<DatabaseContext> = Symbol('knote-database');
 /** For views that are only read, such as a published page. */
-export const READ_ONLY_CONTEXT = { setView: () => {}, setIcon: () => {}, setIconColor: () => {}, editProperty: () => {}, editChoices: () => {}, addView: () => {}, notify: () => {}, touch: () => {}, create: () => {} };
+export const READ_ONLY_CONTEXT = { setView: () => {}, setIcon: () => {}, setIconColor: () => {}, editProperty: () => {}, editChoices: () => {}, filterBy: () => {}, addView: () => {}, notify: () => {}, touch: () => {}, create: () => {} };
 export function useDatabase(): DatabaseContext {
   const context = inject(databaseContextKey);
   if (!context) throw new Error('A database view needs its context.');
   return context;
 }
+
+/** Those on screen first: they are the ones people look for in a list. */
+export const visibleFirst = (list: readonly Property[], visible: readonly Property[]): Property[] => {
+  const shown = new Set(['title', ...visible.map(({ id }) => id)]);
+  return [...list.filter(({ id }) => shown.has(id)), ...list.filter(({ id }) => !shown.has(id))];
+};
 
 export const VIEW_ICONS: Record<DatabaseViewType, LucideIcon> = { table: Table2, board: LayoutDashboard, gallery: LayoutGrid, list: List, calendar: CalendarDays, chart: ChartNoAxesColumn, dashboard: ChartNoAxesCombined };
 export const viewIcon = (view: Pick<DatabaseView, 'type' | 'icon'>): LucideIcon => pageIconOptions.find((option) => option.id === view.icon)?.icon ?? VIEW_ICONS[view.type];

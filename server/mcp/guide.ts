@@ -183,6 +183,18 @@ update_entries changes only what you pass; null clears priority, due or a field.
 { "pageId": "BOARD_ID", "updates": [{ "id": "ENTRY_ID", "status": "En curso", "due": null }] }
 \`\`\`
 
+To change many alike, say which ones with \`where\` and what they get with \`set\`, instead of looking up ids:
+
+\`\`\`json update_entries
+{ "pageId": "BOARD_ID", "where": { "filters": [{ "property": "status", "operator": "is", "value": ["Por hacer", "En curso"] }, { "property": "due", "operator": "past" }] }, "set": { "priority": "Urgente" } }
+\`\`\`
+
+To bring in a list again without repeating rows, \`matchBy\` names the property that tells them apart: those that exist are updated and the rest are added.
+
+\`\`\`json add_entries
+{ "pageId": "BOARD_ID", "matchBy": "title", "entries": [{ "title": "A", "status": "Hecho" }, { "title": "Nueva" }] }
+\`\`\`
+
 - Subtasks have their own id and are updated in the same way.
 - For a long description, use edit_content with \`entryId\` and the numbers of read_entry.
 - move_entries reorders, nests (\`parentEntryId\`, null = back to the top) or takes entries to another page (\`toPageId\`). Between pages, only the fields with the same name and type on both keep their value.
@@ -232,7 +244,13 @@ Pieces: ${KIT_PIECES.map((item) => `\`${item.id}\` ${item.description.toLowerCas
   "entries": [{ "title": "Café de Colombia", "fields": { "Precio": 11.5, "Coste": 6, "IVA": 10, "Categoría": "Café", "Origen": "Huila" } }] }] }
 \`\`\`
 
-read_page shows what it made. When the kit does not fit, leave it out and write \`fields\`, \`columns\` and \`views\` yourself: everything below works without it.
+The answer names the properties and views it made. A page that exists takes pieces too, and keeps what it has:
+
+\`\`\`json update_database
+{ "pageId": "BOARD_ID", "kit": { "pieces": ["precio", "cantidad"] } }
+\`\`\`
+
+When the kit does not fit, leave it out and write \`fields\`, \`columns\` and \`views\` yourself: everything below works without it.
 
 ## Property types
 
@@ -295,7 +313,7 @@ In a formula a percentage counts as a fraction: with IVA 21, \`{Precio} * (1 + {
 
 \`properties\` is what is shown, in that order: two to four on cards, more in tables. The first view is the one that opens; \`activeView\` opens another. Every view shares the same rows, so do not copy rows to see them in another way.
 
-Filters: ${FILTER_OPERATORS.join(', ')}. The date ones (today, this_week, this_month, next_7_days, past), empty and not_empty take no value. Text compares without accents. \`match: "any"\` is enough with one.
+Filters: ${FILTER_OPERATORS.join(', ')}. The date ones (today, this_week, this_month, next_7_days, past), empty and not_empty take no value. The value of a choice can be a list, and any of them counts: \`{ "property": "status", "operator": "is", "value": ["Por hacer", "En curso"] }\`. Text compares without accents. \`match: "any"\` is enough with one.
 
 Totals: ${SUMMARY_KINDS.join(', ')}.
 
@@ -329,7 +347,7 @@ Each view is a tab, and you decide which there are and in what order.
 
 ## Changing one that exists
 
-read_page gives fields, columns, priorities and views with the same words you write here.
+read_page gives fields, columns, priorities and views with the same words you write here. The answer of update_database has \`notes\` when something was saved but will not look as expected, such as a filter nothing meets or a chart without figures: put it right before telling the user it is done.
 
 \`\`\`json update_database
 { "pageId": "BOARD_ID",
@@ -623,6 +641,7 @@ duplicate_page, then replace_text steps on the copy for its placeholders.`,
 | No tiene la propiedad «…» | Create it first with update_database, or use the name in the message |
 | No tiene la opción / la columna / la vista «…» | The message lists the ones that exist. Use one of those names, or create it with update_database |
 | Fórmula de «…» | The message says which part is not understood. Properties go in braces and values are separated by ; |
+| Puede ser 1200 o 1.2 | A number written as a text is ambiguous. Pass it as a JSON number, without quotes or thousands separators |
 | Se calcula sola | A formula cannot be written: change the properties it uses |
 | No es una carpeta | Only folders contain pages. Create one and move both inside |
 | Está cambiando en este momento | Wait a moment and try once more |

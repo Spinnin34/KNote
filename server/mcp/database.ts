@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { hasFormulaCycle } from '../../src/domain/database/formula.js';
-import { BUILT_IN_LABELS, CURRENCIES, FIELD_TYPES, findProperty, fold, isTone, pageProperties, pageStages, pagePriorities, propertyChoices, type Property } from '../../src/domain/database/properties.js';
+import { BUILT_IN_LABELS, CURRENCIES, hexTone, FIELD_TYPES, findProperty, fold, isTone, entryStage, pageProperties, pageStages, pagePriorities, propertyChoices, propertyValue, type Property } from '../../src/domain/database/properties.js';
 import { buildChart, chartFigures } from '../../src/domain/database/charts.js';
 import { choiceItems, choicesProblem, convertField, ensureOption, formulaText, hasChoices, nextTone, readFormula, removeField, setChoices, setStages, stagesProblem, type ChoiceItem } from '../../src/domain/database/schema.js';
 import { visibleEntries } from '../../src/domain/database/entries.js';
 import {
-  CHART_ORDERS, CHART_PERIODS, CHART_STYLES, dashboardPanels, defaultViews, FILTER_OPERATORS, groupEntries, matchesView, newView, operatorNeedsValue, operatorsFor, sortEntries, SUMMARY_KINDS, summariesFor, summarize, VIEW_TYPES,
+  CHART_ORDERS, CHART_PERIODS, CHART_STYLES, dashboardPanels, defaultViews, FILTER_OPERATORS, groupEntries, matchesView, newView, operatorNeedsValue, operatorsFor, ruleValues, sortEntries, SUMMARY_KINDS, summariesFor, summarize, VIEW_TYPES, withValues,
 } from '../../src/domain/database/views.js';
 import { BOARD_STATUSES } from '../../src/domain/workspace/constants.js';
 import { PAGE_ICON_IDS } from '../../src/domain/workspace/page-icon-ids.js';
@@ -48,7 +48,7 @@ export const choicesChange = z.strictObject({
   remove: z.array(z.union([name, z.strictObject({ name, moveTo: name.optional().describe('Where the entries that have it go') })])).max(100).optional(),
   order: z.array(name).max(200).optional().describe('In this order; the rest follow. Priorities go from least to most urgent'),
 });
-export const filterShape = z.strictObject({ property, operator: z.enum(FILTER_OPERATORS as [FilterOperator, ...FilterOperator[]]).default('is'), value: z.union([z.string().max(500), z.number(), z.boolean()]).optional() });
+export const filterShape = z.strictObject({ property, operator: z.enum(FILTER_OPERATORS as [FilterOperator, ...FilterOperator[]]).default('is'), value: z.union([z.string().max(500), z.number(), z.boolean(), z.array(z.string().max(500)).min(1).max(100)]).optional().describe('Of a choice, one name or a list: any of them') });
 export const sortShape = z.strictObject({ property, direction: z.enum(['asc', 'desc']).default('asc') });
 export const measureShape = z.strictObject({ property, kind });
 const labelsShape = z.strictObject(Object.fromEntries(Object.keys(BUILT_IN_LABELS).map((id) => [id, name.nullable().optional()])) as Record<'title' | DatabaseProperty, z.ZodOptional<z.ZodNullable<z.ZodString>>>);
@@ -81,7 +81,7 @@ type ViewInput = Omit<z.infer<typeof viewChange>, 'name' | 'newName'>;
 
 // ---- Names
 
-const ALIASES: Record<string, string> = { name: 'title', nombre: 'title', titulo: 'title', column: 'status', columna: 'status', estado: 'status', prioridad: 'priority', date: 'due', fecha: 'due', etiquetas: 'tags', tag: 'tags', descripcion: 'content', description: 'content' };
+export const ALIASES: Record<string, string> = { name: 'title', nombre: 'title', titulo: 'title', column: 'status', columna: 'status', estado: 'status', prioridad: 'priority', date: 'due', fecha: 'due', etiquetas: 'tags', tag: 'tags', descripcion: 'content', description: 'content' };
 export function resolveProperty(page: WorkspacePage, wanted: string): Property {
   const all = pageProperties(page);
   const key = fold(wanted);
@@ -284,6 +284,10 @@ export function readFilters(page: WorkspacePage, inputs: readonly z.infer<typeof
       : target.kind === 'choice' ? operator === 'contains' ? 'is' : operator === 'not_contains' ? 'is_not' : operator : operator;
     if (!operatorsFor(target.kind).includes(real)) throw new ToolError(`«${target.name}» no admite «${operator}». Admite: ${operatorsFor(target.kind).join(', ')}.`);
     if (!operatorNeedsValue(real)) return { id: 'filter-' + randomUUID(), property: target.id, operator: real };
+    if (Array.isArray(value)) {
+      if (target.kind !== 'choice' && target.kind !== 'choices') throw new ToolError(`El filtro de «${target.name}» admite un solo valor. Para varios, un filtro por valor con match: any.`);
+      return withValues({ id: 'filter-' + randomUUID(), property: target.id, operator: real }, value.map((item) => resolveChoice(page, target, item)));
+    }
     if (value === undefined || value === '') throw new ToolError(`Al filtro de «${target.name}» le falta «value».`);
     let text = String(value);
     if (target.kind === 'number' && !Number.isFinite(Number(text))) throw new ToolError(`«${target.name}» es un número y «${text}» no lo es.`);
@@ -397,7 +401,7 @@ export function orderViews(page: WorkspacePage, names: readonly string[], state?
 const nameOf = (page: WorkspacePage, id: string) => findProperty(page, id)?.name ?? id;
 export function describeFields(page: WorkspacePage): Record<string, unknown>[] {
   return (page.fields ?? []).map((field) => ({
-    name: field.name, type: field.type, ...(field.options ? { options: field.options.map(({ name: label, color: tone }) => ({ name: label, color: tone })) } : {}),
+    name: field.name, type: field.type, ...(field.options ? { options: field.options.map(({ name: label, color: tone }) => ({ name: label, color: hexTone(tone) })) } : {}),
     ...(field.currency ? { currency: field.currency } : {}), ...(field.decimals === undefined ? {} : { decimals: field.decimals }), ...(field.unit ? { unit: field.unit } : {}), ...(field.better ? { better: field.better } : {}),
     ...(field.type === 'formula' ? { formula: formulaText(page, field), ...(field.format ? { format: field.format } : {}) } : {}),
   }));
@@ -405,8 +409,12 @@ export function describeFields(page: WorkspacePage): Record<string, unknown>[] {
 function describeView(page: WorkspacePage, view: DatabaseView): Record<string, unknown> {
   const choice = (rule: FilterRule) => {
     const target = findProperty(page, rule.property);
-    return target && (target.kind === 'choice' || target.kind === 'choices') ? propertyChoices(page, target).find((item) => item.id === rule.value)?.name ?? rule.value : rule.value;
+    if (!target || (target.kind !== 'choice' && target.kind !== 'choices')) return rule.value;
+    const names = ruleValues(rule).map((value) => propertyChoices(page, target).find((item) => item.id === value)?.name ?? value);
+    return names.length > 1 ? names : names[0];
   };
+  // Its axes say it all.
+  const scatter = view.chart?.style === 'scatter';
   const shown = pageProperties(page).filter((item) => item.id !== 'title' && !view.hidden.includes(item.id));
   const place = (id: string) => { const at = view.columnOrder?.indexOf(id) ?? -1; return at < 0 ? 999 : at; };
   return {
@@ -414,22 +422,61 @@ function describeView(page: WorkspacePage, view: DatabaseView): Record<string, u
     ...(['chart', 'dashboard'].includes(view.type) ? {} : { properties: shown.sort((left, right) => place(left.id) - place(right.id)).map((item) => item.name) }),
     ...(view.filters.length ? { filters: view.filters.map((rule) => ({ property: nameOf(page, rule.property), operator: rule.operator, ...(rule.value === undefined ? {} : { value: choice(rule) }) })), match: view.match } : {}),
     ...(view.sorts.length ? { sorts: view.sorts.map((rule) => ({ ...rule, property: nameOf(page, rule.property) })) } : {}),
-    ...Object.fromEntries((['groupBy', 'colorBy', 'dateBy', 'cover'] as const).flatMap((key) => view[key] ? [[key, nameOf(page, view[key])]] : [])),
-    ...(view.measure ? { measure: { ...view.measure, property: nameOf(page, view.measure.property) } } : {}),
+    ...Object.fromEntries((['groupBy', 'colorBy', 'dateBy', 'cover'] as const).flatMap((key) => view[key] && !(key === 'groupBy' && scatter) ? [[key, nameOf(page, view[key])]] : [])),
+    ...(view.measure && !scatter ? { measure: { ...view.measure, property: nameOf(page, view.measure.property) } } : {}),
     ...(view.chart ? { chart: { ...view.chart, ...(view.chart.measures ? { measures: view.chart.measures.map((measure) => ({ ...measure, property: nameOf(page, measure.property) })) } : {}), ...Object.fromEntries((['splitBy', 'x', 'y'] as const).flatMap((key) => view.chart![key] ? [[key, nameOf(page, view.chart![key])]] : [])) } } : {}),
     ...(view.type === 'dashboard' ? { charts: dashboardPanels(page, view).map((item) => item.name) } : {}),
     ...(view.summaries && Object.keys(view.summaries).length ? { summaries: Object.fromEntries(Object.entries(view.summaries).map(([id, value]) => [nameOf(page, id), value])) } : {}),
   };
 }
 /** How a board or table is set up, in the same words the tools accept. */
-export function describeSetup(page: WorkspacePage): Record<string, unknown> {
-  const { stages, priorities, labels: names, tagColors } = page.database ?? {};
+export function describeSetup(page: WorkspacePage, inFull?: ReadonlySet<string>): Record<string, unknown> {
+  const { labels: names, tagColors } = page.database ?? {};
+  const table = page.type === 'board' || page.type === 'database';
+  const own = (list: unknown[] | undefined) => table || Boolean(list?.length);
   return {
     ...(page.fields?.length ? { fields: describeFields(page) } : {}),
-    ...(stages?.length ? { columns: stages.map(({ id: _id, ...stage }) => stage) } : {}), ...(priorities?.length ? { priorities: priorities.map(({ name: label, color: tone }) => ({ name: label, color: tone })) } : {}), ...(names && Object.keys(names).length ? { labels: names } : {}),
-    ...(tagColors?.length ? { tagColors: Object.fromEntries(tagColors.map((item) => [item.name, item.color])) } : {}),
-    ...(page.views?.length ? { views: page.views.map((view) => describeView(page, view)) } : {}),
+    ...(own(page.database?.stages) ? { columns: pageStages(page).map(({ id: _id, color: tone, ...stage }) => ({ ...stage, color: hexTone(tone) })) } : {}), ...(own(page.database?.priorities) ? { priorities: pagePriorities(page).map(({ name: label, color: tone }) => ({ name: label, color: hexTone(tone) })) } : {}), ...(names && Object.keys(names).length ? { labels: names } : {}),
+    ...(tagColors?.length ? { tagColors: Object.fromEntries(tagColors.map((item) => [item.name, hexTone(item.color)])) } : {}),
+    ...(page.views?.length ? { views: page.views.map((view) => !inFull || inFull.has(view.id) ? describeView(page, view) : { name: view.name, type: view.type, ...(view.tucked ? { tab: false } : {}) }) } : {}),
   };
+}
+
+/** What was accepted but will not look as whoever asked for it expects. */
+export function reviewViews(page: WorkspacePage, views: readonly DatabaseView[]): string[] {
+  return views.flatMap((view) => {
+    const { entries } = visibleEntries(page, view, '');
+    const notes: string[] = [];
+    if (page.entries.length && view.filters.length && !entries.length) notes.push(`«${view.name}» no muestra nada: ninguna fila cumple sus filtros.`);
+    if (view.type === 'dashboard' && !dashboardPanels(page, view).length) notes.push(`«${view.name}» está vacío: la página no tiene gráficos. Añade vistas chart.`);
+    if (view.type === 'calendar' && entries.length && !entries.some((entry) => { const target = findProperty(page, view.dateBy ?? 'due'); return target && propertyValue(page, entry, target); })) notes.push(`«${view.name}» sale vacío: ninguna fila tiene esa fecha.`);
+    if (view.type !== 'chart' || !entries.length) return notes;
+    const chart = buildChart(page, view, entries);
+    if (chart.problem) notes.push(`El gráfico «${view.name}» no se puede dibujar: ${chart.problem}`);
+    else {
+      if (view.chart?.baseline && !chart.baseline) notes.push(`En «${view.name}», baseline «${view.chart.baseline}» no es ningún grupo ni serie. Hay: ${[...new Set([...chart.groups.map((group) => group.name), ...chart.panels.flatMap((panel) => panel.series.map((series) => series.name))])].slice(0, 12).join(', ')}.`);
+      if (view.chart?.target !== undefined && chart.target === undefined && !chart.dots) notes.push(`En «${view.name}», target no se ve: solo sale con una medida o medidas de la misma unidad.`);
+      if (chart.style !== (view.chart?.style ?? chart.style)) notes.push(`«${view.name}» se dibuja como ${chart.style}: con valores negativos no puede ser ${view.chart!.style}.`);
+    }
+    return notes;
+  });
+}
+/** The choices of every property, to tell which ones a call has brought. */
+export const choiceNames = (page: WorkspacePage) => new Map((page.fields ?? []).flatMap((field) => field.options ? [[field.id, new Set(field.options.map((item) => item.name))] as const] : []));
+export function reviewChoices(page: WorkspacePage, before: ReturnType<typeof choiceNames>): string[] {
+  return (page.fields ?? []).flatMap((field) => {
+    const former = before.get(field.id);
+    const fresh = former?.size ? (field.options ?? []).filter((item) => !former.has(item.name)).map((item) => item.name) : [];
+    return fresh.length ? [`Opciones nuevas en «${field.name}»: ${fresh.join(', ')}. Si alguna es una errata, corrígela con choices.`] : [];
+  });
+}
+/** Entries that lost their status because it was removed. */
+export const statusNames = (page: WorkspacePage) => new Map([...walkTasks(page.entries)].map((entry) => [entry.id, entryStage(page, entry).name]));
+export function reviewStatuses(page: WorkspacePage, before: ReturnType<typeof statusNames>): string[] {
+  const kept = new Set(pageStages(page).map((stage) => stage.name));
+  const moves = new Map<string, number>();
+  for (const [id, name] of statusNames(page)) { const former = before.get(id); if (former && former !== name && !kept.has(former)) { const key = `«${former}» a «${name}»`; moves.set(key, (moves.get(key) ?? 0) + 1); } }
+  return [...moves].map(([key, count]) => `${count} ${count === 1 ? 'elemento pasó' : 'elementos pasaron'} de ${key}.`);
 }
 
 export interface Query {

@@ -275,7 +275,9 @@ describe('MCP tools', () => {
     expect(changed.priorities.map((item: { name: string }) => item.name)).toEqual(['Normal', 'Alta', 'Ya mismo']);
     expect(changed.views.map((view: { name: string }) => view.name)).toEqual(['Datos', 'Resumen', 'Tiempos']);
     expect(changed.views[1]).toEqual({ name: 'Resumen', type: 'dashboard', icon: 'gauge', charts: ['Tiempos'] });
-    expect(changed.views[2]).toMatchObject({ tab: false, note: 'Medido en casa', chart: { style: 'columns', baseline: 'A', target: 300 } });
+    // In full only what was touched; the rest is in read_page.
+    expect(changed.views[2]).toEqual({ name: 'Tiempos', type: 'chart', tab: false });
+    expect((await call('read_page', { id })).data.views[2]).toMatchObject({ tab: false, note: 'Medido en casa', chart: { style: 'columns', baseline: 'A', target: 300 } });
     const { rows, charts } = (await call('query_database', { pageId: id, view: 'Resumen' })).data;
     expect(rows).toMatchObject([{ title: 'A', column: 'Bloqueado', priority: 'Normal' }, { title: 'B', column: 'Hecho', priority: 'Ya mismo' }]);
     expect(charts.Tiempos.panels[0].series[0].values).toEqual({ A: '200\u00a0ms ★', B: '500\u00a0ms (×2,5)' });
@@ -289,6 +291,44 @@ describe('MCP tools', () => {
     ]) expect((await call('update_database', { pageId: id, ...change })).error, JSON.stringify(change)).toBe(true);
     for (const wrong of [{ status: 'Nunca' }, { priority: 'Mínima' }]) expect((await call('add_entries', { pageId: id, entries: [{ title: 'x', ...wrong }] })).error).toBe(true);
     expect(await stored(id)).toEqual(before);
+  });
+
+  it('understands loose words, warns about what will not look right and changes many at once', async () => {
+    const { call } = await connect();
+    const made = (await call('create_pages', { pages: [{
+      type: 'database', title: 'Bench', kit: { base: 'comparativa', item: 'Modelo', names: { metricas: ['Precisión (%) +', 'Latencia (ms) -'], categoria: ['Abierto', 'Cerrado'] } },
+      entries: [{ title: 'A', fields: { Precisión: '91,5 %', Latencia: '300 ms', Categoría: ['Abierto'], Estado: 'en progreso', Prioridad: 'Alta', Fecha: '2/1/2027', Etiquetas: 'x, y' } }, { title: 'B', fields: { Latencia: 120, Categoría: 'cerrado' } }],
+    }] })).data.created[0];
+    expect(made).toMatchObject({ entries: 2, properties: ['Categoría', 'Precisión', 'Latencia'] });
+    expect(made.views).toContain('Clasificación (chart, sin pestaña)');
+    const id = made.id as string;
+    const [first] = (await call('query_database', { pageId: id })).data.rows;
+    expect(first).toMatchObject({ title: 'A', status: 'En curso', priority: 'Alta', due: '2027-01-02', tags: ['x', 'y'], fields: { Precisión: 91.5, Latencia: 300, Categoría: 'Abierto' } });
+    for (const [value, words] of [['1.200', '1200'], ['3 s', 'en ms']]) expect((await call('add_entries', { pageId: id, entries: [{ title: 'C', fields: { Latencia: value } }] })).text).toContain(words);
+
+    const merged = (await call('add_entries', { pageId: id, matchBy: 'Modelo', entries: [{ title: 'a', fields: { Latencia: 250 } }, { title: 'C', fields: { Categoría: 'Abirto' } }, { title: 'c', fields: { Latencia: 90 } }] })).data;
+    expect([merged.added.length, merged.updated.length]).toEqual([1, 1]);
+    expect(merged.notes[0]).toContain('Abirto');
+    expect((await stored(id)).entries).toHaveLength(3);
+
+    const several = [{ property: 'Categoría', operator: 'is', value: ['Abierto', 'Cerrado'] }];
+    expect((await call('query_database', { pageId: id, filters: several })).data.total).toBe(2);
+    expect((await call('update_entries', { pageId: id, where: { filters: several }, set: { status: 'Hecho' } })).data.total).toBe(2);
+    expect((await stored(id)).entries.map((entry) => entry.done)).toEqual([true, true, false]);
+    for (const wrong of [{}, { set: { status: 'Hecho' } }, { where: { filters: several }, set: {} }]) expect((await call('update_entries', { pageId: id, ...wrong })).error).toBe(true);
+
+    const { views, notes } = (await call('update_database', { pageId: id, kit: { pieces: ['precio', 'prioridad'] }, addViews: [
+      { name: 'Dos', type: 'table', filters: several }, { name: 'Nada', type: 'table', filters: [{ property: 'Latencia', operator: 'gt', value: 9999 }] },
+      { name: 'Contra Z', type: 'chart', groupBy: 'title', measure: { property: 'Latencia', kind: 'average' }, chart: { baseline: 'Z' } },
+    ] })).data;
+    expect(views.find((view: { name: string }) => view.name === 'Dos').filters[0].value).toEqual(['Abierto', 'Cerrado']);
+    expect(notes.join(' ')).toMatch(/«Nada» no muestra nada.*baseline «Z»/);
+    // A piece the page had put away comes back into view.
+    expect((await stored(id)).views![0].hidden).not.toContain('priority');
+    const moved = (await call('update_database', { pageId: id, choices: [{ property: 'status', add: [{ name: 'Listo', meaning: 'Hecho' }, 'Bloqueado'], remove: [{ name: 'Hecho', moveTo: 'Listo' }] }] })).data;
+    expect(moved.notes[0]).toContain('2 elementos pasaron de «Hecho» a «Listo»');
+    // A new choice does not repeat a colour that is already there, whatever it was called.
+    expect(new Set(moved.columns.map((column: { color: string }) => column.color)).size).toBe(moved.columns.length);
   });
 
   it('organises, duplicates, deletes and brings back pages', async () => {
