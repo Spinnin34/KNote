@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { pageToResume, saveLastPage } from './last-page';
 
-const installed = (matches: boolean) => vi.stubGlobal('matchMedia', () => ({ matches }));
-beforeEach(() => { localStorage.clear(); window.history.replaceState(null, '', '/'); installed(false); });
-afterEach(() => { vi.unstubAllGlobals(); window.history.replaceState(null, '', '/'); });
+beforeEach(() => { localStorage.clear(); window.history.replaceState(null, '', '/'); });
+afterEach(() => { vi.unstubAllGlobals(); Reflect.deleteProperty(navigator, 'standalone'); window.history.replaceState(null, '', '/'); });
 
 it('goes back to the last page when the address asks for none', () => {
   expect(pageToResume()).toBeNull();
@@ -15,9 +14,15 @@ it('respects a link to a page', () => {
   window.history.replaceState(null, '', '/#otra');
   expect(pageToResume()).toBeNull();
 });
+it('respects a link opened by the installed application', () => {
+  saveLastPage('notas');
+  window.history.replaceState(null, '', '/#otra');
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  expect(pageToResume()).toBeNull();
+});
 it('ignores the address an icon of the home screen was saved with', () => {
   saveLastPage('notas');
   window.history.replaceState(null, '', '/#otra');
-  installed(true);
+  Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
   expect(pageToResume()).toBe('notas');
 });

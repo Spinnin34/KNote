@@ -1,5 +1,6 @@
 import { computed, readonly, ref, shallowRef } from 'vue';
 import { isDesktopRuntime } from '@/lib/desktop-vault';
+import { isIosHomeScreenApp } from '@/lib/install-app';
 
 export interface KarmancosProfile {
   subject: string;
@@ -122,7 +123,8 @@ let channel: BroadcastChannel | null = null;
 let chooseAccount = false;
 
 function openSignInWindow(url: string): boolean {
-  if (typeof BroadcastChannel !== 'function') return false;
+  // From the home screen of an iPhone, another window is a separate browser that may not be able to answer.
+  if (typeof BroadcastChannel !== 'function' || isIosHomeScreenApp()) return false;
   const left = Math.round(window.screenX + Math.max(0, (window.outerWidth - POPUP_WIDTH) / 2));
   const top = Math.round(window.screenY + Math.max(0, (window.outerHeight - POPUP_HEIGHT) / 2.5));
   if (!window.open(url, 'knote-auth', `popup,width=${POPUP_WIDTH},height=${POPUP_HEIGHT},left=${left},top=${top}`)) return false;

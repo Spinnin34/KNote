@@ -83,6 +83,17 @@ KNote también crea estas colecciones e índices al conectarse por primera vez.
 
 El inicio de sesión de escritorio no está habilitado. La aplicación de Windows conserva el resto de sus funciones locales.
 
+## Instalar desde el navegador
+
+La versión web se puede añadir como aplicación, con su icono y su propia ventana:
+
+- **Chrome, Edge y otros navegadores Chromium:** botón de instalar de la barra de direcciones, o **Ajustes → Aplicación → Instalar**.
+- **iPhone y iPad:** **Compartir → Añadir a pantalla de inicio**.
+- **Safari en Mac:** **Archivo → Añadir al Dock**.
+- **Firefox en Android:** menú del navegador → **Añadir a pantalla de inicio**.
+
+La describe `public/manifest.webmanifest`. No usa service worker: para abrirla hace falta conexión.
+
 ## Aplicación de Windows
 
 KNote también se puede ejecutar como aplicación de escritorio con Tauri y el WebView2 que ya usa Windows:

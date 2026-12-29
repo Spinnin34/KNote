@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { ref } from 'vue';
 import { applyAccessibility, contrastOptions, defaultAccessibility, motionOptions, readAccessibility, readingOptions, type AccessibilitySettings } from '@/lib/accessibility';
+import { canInstall, installApp, installSteps } from '@/lib/install-app';
 import { applyTextSize, readTextSize, textSizeOptions, type TextSize } from '@/lib/text-size';
 import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
 import SegmentedChoice from '@/components/workspace/SegmentedChoice.vue';
 import { densityOptions, glassOptions, widthOptions } from '@/domain/workspace/constants';
 import type { CanvasWidth, GlassStrength, ReadingDensity, SidebarMode, WorkspacePreferences } from '@/domain/workspace/types';
-import { Keyboard, LockKeyhole } from '@lucide/vue';
+import { Download, Keyboard, LockKeyhole } from '@lucide/vue';
 
 defineProps<{ preferences: WorkspacePreferences; sidebarMode: SidebarMode }>();
 const sidebarOptions: { id: SidebarMode; label: string; description: string }[] = [
@@ -87,6 +88,15 @@ const emit = defineEmits<{
           <div class="knote-settings-row knote-settings-row--shortcuts">
             <div><strong>Atajos de teclado</strong><small>Todo lo que se puede hacer sin ratón.</small></div>
             <Button variant="soft" color="neutral" size="sm" :prefix-icon="Keyboard" aria-label="Ver atajos de teclado" @click="emit('open-shortcuts')">Ver atajos</Button>
+          </div>
+        </div>
+      </section>
+      <section v-if="canInstall || installSteps" aria-labelledby="settings-app">
+        <h4 id="settings-app">Aplicación</h4>
+        <div class="knote-settings-list">
+          <div class="knote-settings-row">
+            <div><strong>Instalar KNote</strong><small>{{ canInstall ? 'Ábrelo desde su propio icono, en una ventana aparte.' : installSteps }}</small></div>
+            <Button v-if="canInstall" variant="soft" color="neutral" size="sm" :prefix-icon="Download" aria-label="Instalar KNote" @click="installApp">Instalar</Button>
           </div>
         </div>
       </section>
