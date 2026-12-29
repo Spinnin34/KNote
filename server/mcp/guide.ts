@@ -1,0 +1,429 @@
+import { BOARD_STATUSES, TASK_PRIORITIES } from '../../src/domain/workspace/constants.js';
+import { PAGE_ICON_IDS } from '../../src/domain/workspace/page-icon-ids.js';
+import { CALLOUT_ICONS } from './markdown.js';
+import type { Access } from './store.js';
+
+/**
+ * The manual agents read before doing something they are not sure about.
+ * Every block marked «json tool_name» is a real call: guide.spec.ts runs them all, so an example that stops working fails the tests.
+ */
+export interface GuideTopic { title: string; about: string; access: Access; text: string }
+
+const topics = {
+  start: {
+    title: 'How KNote works', about: 'Page types and which one to choose, ids, revisions, permissions and the usual way of working. Read it first.', access: 'read',
+    text: `
+## What a workspace is
+
+A tree of pages. Only folders contain other pages. Apart from the tree there is a short "Today" list on the home page, and pages that other people share with the user.
+
+| type | What it is | Filled with |
+| --- | --- | --- |
+| folder | Groups pages | other pages |
+| doc | Rich document: notes, minutes, plans, wikis | \`content\` in Markdown |
+| tasks | Simple checklist | \`entries\` |
+| board | Kanban with a column per status | \`entries\` |
+| database | Table with custom columns | \`fields\` and \`entries\` |
+| calendar | Entries placed by their due date | \`entries\` with \`due\` |
+| whiteboard | Free drawing and diagrams | \`shapes\` |
+| code | One Python script the user can run | \`content\` with the source |
+
+How to choose: text to read → doc. Things to do → tasks, or board if they go through stages. Many items with the same data → database. Things that happen on a day → calendar. Relations between things → whiteboard. A few checkboxes inside a text → a doc with \`- [ ]\`.
+
+## The usual way of working
+
+1. Find out what exists: get_workspace for the whole tree, search for words anywhere, list_pages to filter, query_tasks for tasks of any page.
+2. Read before changing: read_page gives the content and its \`revision\`. If \`next\` is not null there is more: call again with that number as \`offset\`.
+3. Change only what is needed. Prefer editing an existing page to creating a similar one.
+4. Tell the user what changed and where. Edits return \`undoWith\`, which restore_version accepts.
+
+Do related things in one call: create_pages takes 50 pages with their contents, and most tools accept lists.
+
+## Ids and revisions
+
+- Ids are opaque: take them from an answer, never build them. Pages shared by others start with "shared-".
+- \`revision\` counts the changes of a page. Passing it makes the edit fail if someone changed the page meanwhile, instead of overwriting them. Block numbers only mean something for the revision they were read with.
+
+## What a key may do
+
+get_workspace says it in \`access\`: "read" looks, "edit" also creates, changes and deletes, "full" also publishes and invites. "create" is an old key that only creates pages at the root. If a tool is missing, the user can issue another key in Mi espacio → Tu cuenta → Conexiones MCP.
+
+Nobody can reach the desktop vault, guest notes that were never synchronised, or run Python through this connection.`,
+  },
+  documents: {
+    title: 'Writing and editing documents', about: 'All the Markdown KNote understands, and how to edit by blocks without touching the rest.', access: 'read',
+    text: `
+## Markdown
+
+Usual: \`#\` to \`####\` headings, **bold**, *italic*, ~~strike~~, \`code\`, [links](https://example.com), lists (also nested), \`- [ ]\` and \`- [x]\` tasks, > quotes, --- lines, tables, and code blocks with their language. The title is a field of the page: do not repeat it as a first heading.
+
+Only in KNote:
+
+| Write | To get |
+| --- | --- |
+| ==text== | highlight; <mark color="#ffec99">text</mark> picks the colour |
+| ++text++ | underline |
+| <span style="font-size:18pt;color:#e03131">text</span> | size and colour of the text |
+
+An image at half the width, with a caption: \`![description|50](https://… "caption")\`.
+
+Blocks open with ::: and always close with a line that is only \`:::\`, except the last two:
+
+\`\`\`markdown
+:::callout idea #ffec99
+A notice. Icon and colour are optional; "plain" leaves the icon out.
+:::
+
+:::toggle Title of a section that opens and closes
+Any block inside. Write "+ Title" to leave it open.
+:::
+
+:::columns 2
+:::column
+Left
+:::column
+Right
+:::
+
+:::definition Term
+What it means.
+:::
+
+:::table Name of the table
+| A | B |
+| --- | --- |
+| 1 | 2 |
+:::
+
+$$
+E = mc^2
+$$
+
+:::toc
+:::page-break
+\`\`\`
+
+- Callout icons: ${CALLOUT_ICONS.join(', ')}. Colours are always #rrggbb.
+- \`> [!NOTE]\`, TIP, IMPORTANT, WARNING and CAUTION also become callouts.
+- Callouts, quotes and definitions hold lines of text, not other blocks. Toggles and columns (2 to 5) hold anything.
+- A table inside a document takes up to 16 columns and 200 rows. For more, or to sort and filter, create a database page.
+
+## Creating
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "doc", "title": "Reunión del lunes", "icon": "people", "content": "**Asisten:** Ana y Leo\\n\\n:::callout check #b2f2bb\\nSe aprueba el presupuesto.\\n:::\\n\\n## Pendiente\\n\\n- [ ] Enviar el acta" }] }
+\`\`\`
+
+## Editing by blocks
+
+read_page numbers the top-level blocks: a paragraph, a whole list, a table or a callout is one block each. Steps run in order and the numbers are always those of read_page, also after inserting or deleting in the same call.
+
+| op | Needs | Does |
+| --- | --- | --- |
+| append, prepend | markdown | adds at the end or the beginning |
+| insert_after | after, markdown | adds below block \`after\` |
+| replace | from, to?, markdown | swaps those blocks for new ones |
+| delete | from, to? | removes them |
+| move | from, to?, after | takes them below \`after\` (0 = beginning) |
+| replace_text | find, replacement, all? | changes words and keeps their formatting |
+| set | markdown | rewrites everything: only when asked to |
+
+insert_after, replace, delete and move also need \`revision\`.
+
+\`\`\`json edit_content
+{ "id": "DOC_ID", "revision": 1, "steps": [
+  { "op": "replace", "from": 2, "markdown": "Un párrafo **nuevo**." },
+  { "op": "insert_after", "after": 3, "markdown": "## Siguiente\\n\\n- [ ] Revisar" },
+  { "op": "delete", "from": 1 }
+] }
+\`\`\`
+
+To fix a word, or to add at the end, you need neither numbers nor revision:
+
+\`\`\`json edit_content
+{ "id": "DOC_ID", "steps": [{ "op": "replace_text", "find": "Tercero", "replacement": "Último", "all": true }, { "op": "append", "markdown": "Añadido al final." }] }
+\`\`\`
+
+- replace_text looks for visible text, without Markdown marks, inside a single block.
+- To tick a checkbox, replace the block of its list with the same list and \`[x]\`.
+- Replacing a block loses formatting you do not write again. Copy it from read_page and change only what you need.`,
+  },
+  tasks: {
+    title: 'Tasks, boards, tables and calendars', about: 'Entries and their properties, custom fields, subtasks, views, filters and the Today list.', access: 'read',
+    text: `
+tasks, board, database and calendar pages hold the same thing: entries. Everything here works on the four of them, except \`view\`, which is only for board and database.
+
+## An entry
+
+- \`title\`: the only one required.
+- \`status\`: ${BOARD_STATUSES.join(', ')}. \`done: true\` is the same as Hecho. These are always written in Spanish; there are no other statuses, so use a tag for more stages.
+- \`priority\`: ${TASK_PRIORITIES.join(', ')}. \`due\`: YYYY-MM-DD, without a time (write the time in the title or a field).
+- \`tags\`: up to 12. New ones are created by using them.
+- \`fields\`: values of the custom properties by name. They must exist in the page: text, number or checkbox.
+- \`content\`: a description with the same Markdown as documents. \`subtasks\`: entries inside, up to 100.
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "database", "title": "Gastos", "icon": "wallet",
+  "fields": [{ "name": "Importe", "type": "number" }, { "name": "Pagado", "type": "checkbox" }],
+  "entries": [{ "title": "Hotel", "due": "2027-03-01", "tags": ["Viaje"], "fields": { "Importe": 320.5, "Pagado": true } }] }] }
+\`\`\`
+
+## Changing them
+
+\`\`\`json add_entries
+{ "pageId": "BOARD_ID", "entries": [{ "title": "Preparar la demo", "priority": "Alta", "due": "2027-01-15", "subtasks": [{ "title": "Guion" }, { "title": "Datos de prueba" }] }] }
+\`\`\`
+
+update_entries changes only what you pass; null clears priority, due or a field. \`tags\` and \`content\` replace what was there.
+
+\`\`\`json update_entries
+{ "pageId": "BOARD_ID", "updates": [{ "id": "ENTRY_ID", "status": "En curso", "due": null }] }
+\`\`\`
+
+- Subtasks have their own id and are updated in the same way.
+- For a long description, use edit_content with \`entryId\` and the numbers of read_entry.
+- move_entries reorders, nests (\`parentEntryId\`, null = back to the top) or takes entries to another page (\`toPageId\`). Between pages, only the fields with the same name and type on both keep their value.
+- delete_entries removes entries with their subtasks. It can be undone.
+
+## Columns, tags and view
+
+\`\`\`json update_database
+{ "pageId": "BOARD_ID", "addFields": [{ "name": "Horas", "type": "number" }], "addTags": ["Diseño"], "view": { "view": "table", "sort": "due", "properties": ["status", "due", "tags"] } }
+\`\`\`
+
+- Create the fields before using them in entries.
+- renameFields and renameTags keep the data. deleteFields deletes its values too.
+- \`view\` changes what the user sees in that page, not the data. A \`filter\` or \`query\` hides entries: set them to "Todas" and "" to show everything.
+
+## Finding tasks
+
+\`\`\`json query_tasks
+{ "open": true, "dueTo": "2027-01-31", "priority": ["Alta", "Urgente"], "sort": "priority" }
+\`\`\`
+
+For overdue tasks, pass \`open\` and yesterday as \`dueTo\`. get_workspace gives today's date as \`serverDate\`.
+
+## Today
+
+A separate list on the home page, for the day. It is not linked to the entries of any page: completing one does not complete the other.
+
+\`\`\`json update_today
+{ "add": [{ "title": "Llamar al hotel", "group": "Viaje" }] }
+\`\`\``,
+  },
+  whiteboards: {
+    title: 'Whiteboards and diagrams', about: 'Flowcharts, mind maps, sticky notes and architecture diagrams, with automatic layout.', access: 'read',
+    text: `
+## Let it do the layout
+
+Give each shape an \`id\`, connect them with arrows by \`from\` and \`to\`, and leave out x and y: every shape goes after those that lead to it, and arrows go around what is in their way. Put everything connected in the same call, because what is already drawn does not move.
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "whiteboard", "title": "Alta de usuario", "shapes": [
+  { "id": "inicio", "type": "ellipse", "text": "Inicio", "color": "green" },
+  { "id": "datos", "type": "rectangle", "text": "Pedir los datos", "color": "blue" },
+  { "id": "ok", "type": "diamond", "text": "¿Son válidos?", "color": "yellow" },
+  { "id": "fin", "type": "ellipse", "text": "Cuenta creada", "color": "green" },
+  { "type": "arrow", "from": "inicio", "to": "datos" },
+  { "type": "arrow", "from": "datos", "to": "ok" },
+  { "type": "arrow", "from": "ok", "to": "fin", "text": "Sí" },
+  { "type": "arrow", "from": "ok", "to": "datos", "text": "No", "dashed": true }
+] }] }
+\`\`\`
+
+- Types: rectangle, ellipse, diamond, note (sticky note), text (without a box), arrow and line.
+- \`color\` fills: yellow, blue, red, green, purple, orange, gray, none or #rrggbb. \`stroke\` is the outline. Use few colours, each with a meaning.
+- Boxes grow to fit their text. Keep it to a few words, and put explanations in a document.
+- Flowchart: ellipse for start and end, rectangle for steps, diamond for questions, text on the arrows that leave them.
+- Mind map or left-to-right process: draw_whiteboard with \`direction: "right"\` on an empty whiteboard.
+- Shapes without arrows are placed in rows of four: good for sticky notes.
+
+## Placing things yourself
+
+x grows to the right and y down; they are the top left corner. A normal box is about 160 × 70. Leave at least 60 between shapes. An arrow can also go through \`points\`, with absolute coordinates.
+
+## Changing a whiteboard
+
+read_page returns its shapes with id, position and text. Moving a shape takes its text and its arrows with it.
+
+\`\`\`json draw_whiteboard
+{ "id": "WHITEBOARD_ID", "update": [{ "id": "a", "text": "Nuevo texto", "color": "orange" }], "add": [{ "id": "nota", "type": "note", "text": "Revisar con Ana" }, { "type": "arrow", "from": "nota", "to": "a" }] }
+\`\`\`
+
+New shapes go below what is there. To rearrange a whole diagram, draw it again with \`clear: true\`. Do not do that to a drawing made by the user unless they ask for it.`,
+  },
+  code: {
+    title: 'Python pages', about: 'What a code page can run and how to edit it by lines.', access: 'read',
+    text: `
+A code page is one Python script. The user runs it in the browser with Ctrl/Cmd + Enter and sees the console below. You can write it but not run it: say that you have not tested it.
+
+- The standard library is available. Packages from PyPI (numpy, pandas, requests…) are not.
+- input() works: it asks the user in the console. Output is text through print(): there are no windows or charts.
+- To show code inside an explanation, use a document with a \`\`\`python block instead.
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "code", "title": "Propina", "content": "total = float(input(\\"Total: \\"))\\nprint(f\\"Propina: {total * 0.1:.2f} €\\")" }] }
+\`\`\`
+
+read_page numbers the lines, and edit_content uses those numbers. \`markdown\` holds plain source, without a fence and with its indentation.
+
+\`\`\`json edit_content
+{ "id": "CODE_ID", "revision": 1, "steps": [{ "op": "replace", "from": 2, "markdown": "for numero in range(3):\\n    print(numero)" }] }
+\`\`\`
+
+replace_text can span several lines here, if every step of the call is a replace_text.`,
+  },
+  images: {
+    title: 'Images and covers', about: 'Images from the web, uploads, covers and looking at stored images.', access: 'read',
+    text: `
+- **On the web:** nothing to upload. Write \`![description|60](https://… "caption")\` in the document. The number is the width in percent.
+- **A file you have:** upload_image with its base64 data (PNG, JPEG, GIF or WebP, up to 8 MB). \`placement\`: "end" adds it to the end of a document, "cover" makes it the cover of the page, "none" only stores it.
+- **In an exact place:** upload with "none" and put the \`image\` it returns in the text with edit_content: \`![description](knote-asset:…)\`. An image belongs to the page it was uploaded for.
+- **Looking at one:** images appear in pages as \`knote-asset:<id>\`. read_image shows them, up to 4 MB.
+- **Removing a cover:** update_pages with \`banner: null\`.
+
+\`\`\`json upload_image
+{ "pageId": "DOC_ID", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "mimeType": "image/png", "alt": "Croquis", "width": 50 }
+\`\`\``,
+  },
+  organize: {
+    title: 'Organising, deleting and undoing', about: 'Folders, order, icons and colours, copies, deleting and the history.', access: 'read',
+    text: `
+## Building a structure
+
+In create_pages, give the folder a \`key\` and use it as \`parentKey\` of what goes inside. The folder must come first. For a folder that exists, use \`parentId\`.
+
+\`\`\`json create_pages
+{ "pages": [
+  { "type": "folder", "title": "Viaje a Lisboa", "key": "viaje", "icon": "plane", "iconColor": "#e03131" },
+  { "type": "doc", "title": "Itinerario", "parentKey": "viaje", "content": "## Día 1" },
+  { "type": "tasks", "title": "Preparativos", "parentKey": "viaje", "entries": [{ "title": "Reservar el hotel" }] }
+] }
+\`\`\`
+
+## Moving, renaming and starring
+
+\`\`\`json update_pages
+{ "changes": [{ "id": "DOC_ID", "title": "Notas", "parentId": "FOLDER_ID", "favorite": true }, { "id": "BOARD_ID", "after": "WHITEBOARD_ID" }] }
+\`\`\`
+
+- \`parentId: null\` takes a page to the root. \`before\` and \`after\` place it next to another one, in its folder. Use only one of the three per page.
+- A page without an icon shows that of its folder: set the icon on the folder and leave the pages without one, unless they need their own.
+- Icons: ${PAGE_ICON_IDS.join(', ')}.
+
+update_preferences changes the look of the whole workspace: glass, page width and density.
+
+duplicate_page copies a page or a whole folder. It is the way to use a page as a template.
+
+## Deleting
+
+delete_pages needs \`includeChildren: true\` for a folder that is not empty. Check with read_page what is inside and tell the user. Deleting also ends its public link and its invitations, and restoring the page does not bring them back.
+
+## Undoing
+
+Before each change by an agent, the previous version is kept for 30 days (the last 20 of each page). Changes the user makes by hand are not there.
+
+\`\`\`json get_history
+{ "id": "DOC_ID", "limit": 5 }
+\`\`\`
+
+- restore_version with a \`versionId\` (or the \`undoWith\` of an edit) puts the page back as it was before that change, and loses what was done after it. Undoing can be undone too.
+- get_history without \`id\` also lists deleted pages. A folder deleted with its contents comes back page by page: restore the folder first.
+- Today and the appearance have no history.`,
+  },
+  sharing: {
+    title: 'Publishing and working with others', about: 'Public links, invitations and pages shared with the user.', access: 'full',
+    text: `
+Both expose private content. Do them only when the user asks, for the page the user names, and say who will be able to see it.
+
+- **publish_page:** a link anyone can open without an account, read-only. It always shows the current page, so later changes are visible too. unpublish_page ends it.
+- **invite_to_page:** another KNote user, by username, edits the page at the same time. Inviting to a folder gives access to everything inside, also to what is added later. The person must accept, and must have opened KNote at least once.
+- **get_sharing:** the link and the people of a page. remove_from_page takes the \`id\` of a person from there.
+- **Pages from others:** their ids start with "shared-". You can read and edit them. You cannot move, star, delete or publish them.
+- **Invitations for the user:** get_workspace lists them with their id. answer_invitation accepts or declines.
+
+\`\`\`json publish_page
+{ "id": "DOC_ID" }
+\`\`\``,
+  },
+  recipes: {
+    title: 'Recipes', about: 'Complete ways of doing common requests: projects, minutes, weekly review, importing and cleaning up.', access: 'read',
+    text: `
+## A project from an idea
+
+One create_pages call: a folder with an icon, a doc with the goal and the decisions, a board with the tasks, and a whiteboard if there is a process to explain.
+
+\`\`\`json create_pages
+{ "pages": [
+  { "type": "folder", "title": "Lanzamiento", "key": "p", "icon": "rocket" },
+  { "type": "doc", "title": "Resumen", "parentKey": "p", "content": ":::callout target #a5d8ff\\n**Objetivo:** publicar la beta en marzo.\\n:::\\n\\n## Decisiones\\n\\n- Primero la web" },
+  { "type": "board", "title": "Tareas", "parentKey": "p", "entries": [{ "title": "Definir el alcance", "status": "En curso", "priority": "Alta" }, { "title": "Preparar la demo", "due": "2027-02-20" }] }
+] }
+\`\`\`
+
+## Minutes with tasks
+
+1. A doc with who attended, what was decided (callout) and what was discussed.
+2. search or list_pages to find the board or list the user already has for that subject.
+3. add_entries there, one per commitment, with \`due\` and the person as a tag. Say where you put them.
+
+## Review of the week
+
+1. query_tasks with \`open: true\`. Separate overdue, this week and without a date.
+2. Propose a plan in the chat. Do not change dates before the user agrees.
+3. update_entries per page, and update_today for what goes today.
+
+## Bringing in notes from elsewhere
+
+1. Turn each note into Markdown and keep its headings, lists and tables.
+2. Tables with more than a few rows become a database: columns to \`fields\`, rows to \`entries\`. status, priority, due and tags already exist, so do not create fields for them.
+3. Create in calls of up to 50 pages. For more than 1000 rows, create the page and continue with add_entries.
+4. Compare the counts with the original and tell the user what could not be kept.
+
+## Summary of many pages
+
+read_page each one completely (follow \`next\`) before writing. Put the result in a new doc with the names of the pages it comes from.
+
+## Tidying up
+
+1. get_workspace, and read_page on what looks repeated or empty.
+2. Show the plan: which folders, what moves, what would be deleted.
+3. When the user agrees: create_pages for the folders, then a single update_pages with all the moves. Delete last, and only what they approved.
+
+## Filling in a template
+
+duplicate_page, then replace_text steps on the copy for its placeholders.`,
+  },
+  problems: {
+    title: 'When something fails', about: 'What the errors mean, how to recover, and the limits.', access: 'read',
+    text: `
+| Message | What to do |
+| --- | --- |
+| La página cambió desde que la leíste | Someone edited it. read_page again and redo the edit with the new numbers and revision. Do not drop \`revision\` to force it |
+| Pasa también la «revision» | Block numbers need the revision of the read_page they come from |
+| No existe la página / No tienes acceso | Wrong id, deleted, or no longer shared. Look for it with search or get_history |
+| No aparece «…» dentro de un mismo bloque | \`find\` must be the exact visible text, without marks and within one block. Copy it from read_page, or use replace |
+| Falta cerrar el bloque ::: | A line that is only \`:::\` is missing |
+| No tiene la propiedad «…» | Create it first with update_database, or use the name in the message |
+| No es una carpeta | Only folders contain pages. Create one and move both inside |
+| Está cambiando en este momento | Wait a moment and try once more |
+| Acceso MCP no válido o caducado | Keys last 30 days. The user issues another in Mi espacio → Tu cuenta → Conexiones MCP |
+| A tool does not exist | The key has fewer permissions: see \`access\` in get_workspace |
+
+A call that fails changes nothing in that page. In calls about several pages, the ones before the failure may be done: read before repeating, so as not to duplicate.
+
+## Limits
+
+- Title: 500 characters. Page: 2 MB. Markdown in one call: 500,000 characters.
+- create_pages: 50 pages, with 1000 entries and 500 shapes each. add_entries: 1000. update_entries: 500.
+- read_page answers in parts of about 24,000 characters.
+- Today: 500 tasks. Subtasks: 100 per entry. Tags: 12 per entry.`,
+  },
+} satisfies Record<string, GuideTopic>;
+
+export type GuideId = keyof typeof topics;
+export const GUIDE: Record<GuideId, GuideTopic> = topics;
+export const GUIDE_IDS = Object.keys(topics) as [GuideId, ...GuideId[]];
+
+export const guideText = (id: GuideId) => `# ${GUIDE[id].title}\n\n${GUIDE[id].text.trim()}`;
+export const guideIndex = () => `# KNote guide\n\nCall read_guide with the topics you need:\n\n${GUIDE_IDS.map((id) => `- ${id}: ${GUIDE[id].about}`).join('\n')}`;

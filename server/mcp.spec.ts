@@ -20,6 +20,7 @@ vi.mock('./asset-store.js', async (importOriginal) => ({
 }));
 const { handleCloudRequest } = await import('./cloud-router');
 const { personId } = await import('./live');
+const { GUIDE_IDS } = await import('./mcp/guide');
 
 const origin = 'https://knote.example';
 const db = () => state.database as Db;
@@ -270,6 +271,31 @@ describe('MCP tools', () => {
     expect((await stored(id)).entries).toHaveLength(12);
   });
 
+  it('teaches with examples that work', async () => {
+    const { client, call, names } = await connect();
+    expect((await call('read_guide')).text).toContain('- whiteboards:');
+    const guide = (await call('read_guide', { topics: GUIDE_IDS })).text;
+    const examples = [...guide.matchAll(/```json (\w+)\n([\s\S]*?)\n```/g)];
+    expect(examples.length).toBeGreaterThan(15);
+    for (const [, name, source] of examples) {
+      // Each one starts from fresh pages, so that their numbers and revisions are those of the example.
+      const { created } = (await call('create_pages', { pages: [
+        { title: 'Doc', content: 'Primero\n\nSegundo\n\nTercero' }, { type: 'board', title: 'Tablero', entries: [{ title: 'A', due: '2027-01-01' }] },
+        { type: 'whiteboard', title: 'Pizarra', shapes: [{ id: 'a', type: 'rectangle', text: 'A' }] }, { type: 'code', title: 'Código', content: 'a = 1\nprint(a)' }, { type: 'folder', title: 'Carpeta' },
+      ] })).data;
+      const [doc, board, whiteboard, code, folder] = created.map((page: { id: string }) => page.id);
+      const ids: Record<string, string> = { DOC_ID: doc, BOARD_ID: board, WHITEBOARD_ID: whiteboard, CODE_ID: code, FOLDER_ID: folder, ENTRY_ID: (await stored(board)).entries[0].id };
+      const reply = await call(name, JSON.parse(source.replace(/\b[A-Z]+_ID\b/g, (key) => ids[key])));
+      expect(reply.error, `${name}: ${reply.text}\n${source}`).toBe(false);
+    }
+    // Every tool it talks about exists, and it leaves none of them out.
+    const mentioned = new Set(guide.match(/\b(?:read|get|list|query|create|update|edit|duplicate|delete|restore|add|move|draw|upload|publish|unpublish|invite|remove|answer)_[a-z_]+\b/g));
+    expect([...mentioned].filter((name) => !names.includes(name))).toEqual([]);
+    expect(names.filter((name) => name !== 'read_guide' && !mentioned.has(name) && !guide.includes(name))).toEqual([]);
+    expect(JSON.stringify(await client.readResource({ uri: 'knote://guide/tasks' }))).toContain('Por hacer');
+    expect((await (await connect('ana', { access: 'read' })).call('read_guide', { topics: ['sharing'] })).text).toContain('this key cannot');
+  });
+
   it('describes itself in a way every client understands', async () => {
     const { client, call } = await connect();
     const id = await create(call, { title: 'Doc', content: '**hola**' });
@@ -280,7 +306,7 @@ describe('MCP tools', () => {
       expect(JSON.stringify(inputSchema), name).not.toContain('$ref');
     }
     expect(client.getInstructions()).toContain('get_workspace');
-    expect((await client.listResources()).resources).toMatchObject([{ uri: `knote://page/${id}`, name: 'Doc' }]);
+    expect((await client.listResources()).resources).toEqual(expect.arrayContaining([expect.objectContaining({ uri: `knote://page/${id}`, name: 'Doc' }), expect.objectContaining({ uri: 'knote://guide/start' })]));
     expect((await client.readResource({ uri: `knote://page/${id}` })).contents[0]).toMatchObject({ text: '# Doc\n\n**hola**' });
     expect((await client.listPrompts()).prompts).toHaveLength(3);
     expect(JSON.stringify(await client.getPrompt({ name: 'planificar_semana', arguments: { tema: 'el viaje' } }))).toContain('el viaje');

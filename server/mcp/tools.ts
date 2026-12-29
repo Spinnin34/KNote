@@ -12,6 +12,7 @@ import { answer, invite, remove } from '../live.js';
 import { sharedPageRef } from '../../src/domain/live/shared-pages.js';
 import { addShapes, changeShapes, describeScene, readScene, removeShapes, sceneText } from './board.js';
 import { addEntries, adoptEntry, buildEntry, describeEntry, ENTRY_PAGES, entryTags, findEntry, findField, moveEntry, removeEntry, requireEntries, updateEntry } from './entries.js';
+import { GUIDE, GUIDE_IDS, guideIndex, guideText } from './guide.js';
 import { readImage, saveImage } from './images.js';
 import { blocksContent, contentBlocks, contentMarkdown, contentText, markdownToContent, markdownToHtml, replaceInHtml } from './markdown.js';
 import {
@@ -24,6 +25,7 @@ const LEVEL: Record<Access, number> = { read: 0, create: 1, edit: 2, full: 3 };
 
 export const INSTRUCTIONS = `KNote is the user's personal workspace: folders, documents, tables, boards, calendars, task lists, Python scripts and whiteboards. Changes appear at once in the user's open KNote.
 
+- read_guide is the manual, with the exact syntax and tested examples. Read the topic before the first time you write a document, a table or a whiteboard, and whenever something fails or you are not sure.
 - Start with get_workspace, list_pages or search to find page ids. Never guess an id. Pages others share with the user have ids starting with "shared-".
 - read_page numbers the blocks of a document (lines, in a code page). edit_content changes only the blocks you name and keeps the rest intact: prefer it to rewriting the page.
 - Documents and task descriptions use Markdown plus: ==highlight==, ++underline++, :::callout idea #ffec99 … :::, :::toggle Title … :::, :::columns 2 / :::column … :::, :::definition Term … :::, $$ … $$, :::toc, :::page-break, ![alt|50](url "caption") for an image at 50 % width.
@@ -236,6 +238,13 @@ export function createServer(session: Session): McpServer {
   };
 
   // ---- Reading
+
+  tool('read', 'read_guide', 'Consultar la guía', `How to do things in KNote: syntax, examples ready to copy, recipes, errors and limits. Without topics, the index. Topics: ${GUIDE_IDS.map((topic) => `${topic} (${GUIDE[topic].title})`).join(', ')}.`, {
+    topics: z.array(z.enum(GUIDE_IDS)).max(GUIDE_IDS.length).optional().describe('One or several'),
+  }, async ({ topics }) => {
+    if (!topics?.length) return guideIndex();
+    return [...new Set(topics)].map((topic) => guideText(topic) + (allowed(GUIDE[topic].access) ? '' : '\n\nNote: this key cannot do this. The user can issue one with more permissions in Mi espacio → Tu cuenta → Conexiones MCP.')).join('\n\n---\n\n');
+  });
 
   tool('read', 'get_workspace', 'Ver el espacio', 'Overview of the whole workspace: page tree with ids, today\'s list, preferences, pending invitations and what this key may do. A good first call.', {}, async () => {
     const [own, state, live] = await Promise.all([ownPages(session), readState(session), session.access === 'create' ? null : liveLibrary(session)]);
@@ -660,6 +669,9 @@ export function createServer(session: Session): McpServer {
   }, { open: true });
 
   // ---- Pages to mention and ready-made requests
+
+  for (const topic of GUIDE_IDS) server.registerResource(`guide-${topic}`, `knote://guide/${topic}`, { title: `Guía: ${GUIDE[topic].title}`, description: GUIDE[topic].about, mimeType: 'text/markdown' },
+    async (uri) => ({ contents: [{ uri: uri.href, mimeType: 'text/markdown', text: guideText(topic) }] }));
 
   server.registerResource('page', new ResourceTemplate('knote://page/{id}', {
     list: async () => ({ resources: (await ownPages(session)).filter((page) => page.type !== 'folder').sort((left, right) => right.updatedAt - left.updatedAt).slice(0, 200).map((page) => ({ uri: `knote://page/${page.id}`, name: plainTitle(page), mimeType: 'text/markdown' })) }),

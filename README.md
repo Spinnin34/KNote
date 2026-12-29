@@ -144,6 +144,7 @@ La clave dura 30 días y sigue activa al cerrar sesión. **Revocar acceso** la r
 
 ### Herramientas
 
+- **Aprender:** `read_guide`, el manual que la IA consulta por temas antes de hacer algo. También está en los recursos `knote://guide/{tema}`. Vive en `server/mcp/guide.ts` y las pruebas ejecutan todos sus ejemplos.
 - **Consultar:** `get_workspace`, `list_pages`, `search`, `read_page`, `read_entry`, `query_tasks`, `read_image`, `get_history`, `get_sharing`.
 - **Páginas:** `create_pages` (estructuras completas de una vez), `update_pages`, `edit_content` (por bloques, o por líneas en las páginas de código), `duplicate_page`, `delete_pages`, `restore_version`.
 - **Tareas y tablas:** `add_entries`, `update_entries`, `move_entries`, `delete_entries`, `update_database` (propiedades, etiquetas y vista).
