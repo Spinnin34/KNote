@@ -109,7 +109,7 @@ function todayTaskChanged(id: string, done: boolean): void { emit('today-task-ch
           <Button v-if="!firstTime" variant="glass" color="neutral" size="md" :prefix-icon="LayoutTemplate" aria-haspopup="dialog" @click="templatesOpen = true">Plantillas</Button>
         </div>
       </header>
-      <HomeFilm class="knote-home-film" src="/media/portada.mp4" loop="/media/portada-720.mp4" poster="/media/portada.webp" title="Esto es KNote" duration="0:20" />
+      <HomeFilm class="knote-home-film" src="/media/portada.mp4" loop="/media/portada-bucle.mp4" poster="/media/portada.webp" title="Esto es KNote" duration="0:20" />
       <Card variant="glass" padding="sm" class="knote-quick-capture">
         <Icon :icon="StickyNote" size="md" />
         <Input id="quick-capture" v-model="quickCapture" label="Captura rápida" placeholder="Escribe una idea…" size="sm" variant="surface" @keydown.enter="onCaptureEnter" />
