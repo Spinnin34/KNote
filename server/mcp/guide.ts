@@ -32,7 +32,7 @@ How to choose: text to read → doc. Things to do → tasks, or board if they go
 
 ## The usual way of working
 
-1. Find out what exists: get_workspace for the whole tree, search for words anywhere, list_pages to filter, query_tasks for tasks of any page.
+1. Find out what exists: get_workspace for the whole tree, search for words anywhere (fetch returns a result complete, with its address to cite it), list_pages to filter, query_tasks for tasks of any page.
 2. Read before changing: read_page gives the content and its \`revision\`. If \`next\` is not null there is more: call again with that number as \`offset\`.
 3. Change only what is needed. Prefer editing an existing page to creating a similar one.
 4. Tell the user what changed and where. Edits return \`undoWith\`, which restore_version accepts.
@@ -44,9 +44,9 @@ Do related things in one call: create_pages takes 50 pages with their contents, 
 - Ids are opaque: take them from an answer, never build them. Pages shared by others start with "shared-".
 - \`revision\` counts the changes of a page. Passing it makes the edit fail if someone changed the page meanwhile, instead of overwriting them. Block numbers only mean something for the revision they were read with.
 
-## What a key may do
+## What this connection may do
 
-get_workspace says it in \`access\`: "read" looks, "edit" also creates, changes and deletes, "full" also publishes and invites. "create" is an old key that only creates pages at the root. If a tool is missing, the user can issue another key in Mi espacio → Tu cuenta → Conexiones MCP.
+get_workspace says it in \`access\`: "read" looks, "edit" also creates, changes and deletes, "full" also publishes and invites. "create" is an old key that only creates pages at the root. If a tool is missing, the user can connect the application again choosing more, or issue another key in Mi espacio → Tu cuenta → Conexiones MCP. get_profile says whose account it is.
 
 Nobody can reach the desktop vault, guest notes that were never synchronised, or run Python through this connection.`,
   },
@@ -407,7 +407,7 @@ duplicate_page, then replace_text steps on the copy for its placeholders.`,
 | No tiene la propiedad «…» | Create it first with update_database, or use the name in the message |
 | No es una carpeta | Only folders contain pages. Create one and move both inside |
 | Está cambiando en este momento | Wait a moment and try once more |
-| Acceso MCP no válido o caducado | Keys last 30 days. The user issues another in Mi espacio → Tu cuenta → Conexiones MCP |
+| Acceso MCP no válido o caducado | The key expired (they last 30 days) or the user disconnected the application. They can issue another key in Mi espacio → Tu cuenta → Conexiones MCP, or connect the application again |
 | A tool does not exist | The key has fewer permissions: see \`access\` in get_workspace |
 
 A call that fails changes nothing in that page. In calls about several pages, the ones before the failure may be done: read before repeating, so as not to duplicate.

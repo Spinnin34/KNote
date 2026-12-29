@@ -12,7 +12,7 @@ if (!await index.exists()) throw Error('Run bun run build before starting KNote.
 async function respond(request: Request) {
   const url = new URL(request.url);
   const path = url.pathname;
-  if (path.startsWith('/api/') || path.startsWith('/auth/')) {
+  if (path.startsWith('/api/') || path.startsWith('/auth/') || path.startsWith('/.well-known/oauth-')) {
     // The proxy terminates TLS. Use the configured origin for cookies and CSRF checks.
     return dispatchApiRequest(new Request(origin + path + url.search, request));
   }
@@ -25,7 +25,8 @@ async function respond(request: Request) {
   }
   const absolute = resolve(root, '.' + decoded);
   const shared = /^\/p\/[^/]+$/.test(path);
-  const spa = path === '/' || /^\/carga\/?$/.test(path) || shared;
+  const connecting = path === '/conectar';
+  const spa = path === '/' || /^\/carga\/?$/.test(path) || shared || connecting;
   if (!spa && !absolute.startsWith(root + sep)) return new Response(null, { status: 404 });
   const asset = spa ? index : file(absolute);
   if (!await asset.exists()) return new Response(null, { status: 404 });
@@ -38,6 +39,13 @@ async function respond(request: Request) {
   if (shared) {
     headers.set('Referrer-Policy', 'no-referrer');
     headers.set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  }
+  if (connecting) {
+    // Nobody may draw this screen inside their own to obtain a click.
+    headers.set('Content-Security-Policy', "frame-ancestors 'none'");
+    headers.set('X-Frame-Options', 'DENY');
+    headers.set('Referrer-Policy', 'no-referrer');
+    headers.set('Cache-Control', 'private, no-store');
   }
   return new Response(request.method === 'HEAD' ? null : asset, { headers });
 }
@@ -58,7 +66,10 @@ const server = serve({
     const response = await respond(request);
     const document = response.headers.get('content-type')?.startsWith('text/html') ?? false;
     for (const [name, value] of Object.entries(crossOriginIsolationHeaders(request.headers.get('user-agent'), { document }))) {
+      // An application may open the connection in a window and wait for it: isolating it, or the sign-in on the way, would cut them off.
+      if (name === 'Cross-Origin-Opener-Policy' && (pathname === '/conectar' || pathname.startsWith('/auth/'))) continue;
       if (name === 'Vary') response.headers.append(name, value);
+      else if (name === 'Cross-Origin-Resource-Policy' && response.headers.has(name)) continue;
       else response.headers.set(name, value);
     }
     response.headers.set('X-Content-Type-Options', 'nosniff');

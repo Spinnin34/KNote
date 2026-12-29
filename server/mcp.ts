@@ -4,6 +4,8 @@ import { authenticatedProfile, cloudError, cloudResponse, isRecord, readJson, re
 import type { Access, Session } from './mcp/store.js';
 import { createServer } from './mcp/tools.js';
 import { getDatabase } from './mongodb.js';
+import { challenge } from './oauth.js';
+import { grantOf } from './oauth/grants.js';
 
 type Grant = { _id: string; owner: string; client: string; write: boolean; access?: Access; hash: string; expires: number };
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
@@ -42,6 +44,17 @@ async function manage(request: Request) {
   return cloudResponse({ token, expires, access: accessOf(grant), write: grant.write });
 }
 
+/** Keys created in the panel, or tokens of applications connected by signing in. */
+async function identify(token: string): Promise<Pick<Session, 'owner' | 'access'> | null> {
+  const key = /^kn_([a-f0-9]{64})\.[a-f0-9]{64}$/i.exec(token);
+  if (key) {
+    const grant = await (await getDatabase()).collection<Grant>('mcp_grants').findOne({ _id: key[1], hash: digest(token), expires: { $gt: Date.now() } });
+    return grant && { owner: grant.owner, access: accessOf(grant) };
+  }
+  const grant = token.startsWith('kn_at_') ? await grantOf(token) : null;
+  return grant && { owner: grant.owner, access: grant.access };
+}
+
 export async function serveNotes(request: Request, session: Session) {
   const server = createServer(session);
   const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
@@ -56,11 +69,10 @@ export async function serveNotes(request: Request, session: Session) {
 export async function handleMcp(request: Request, path: string) {
   if (request.method !== 'POST') return cloudError('Usa POST', 405);
   if (path === '/api/mcp/access') return manage(request);
-  if (request.headers.has('origin') && requireSameOrigin(request)) return cloudError('Origen no permitido', 403);
-  const token = request.headers.get('authorization')?.match(/^Bearer (kn_([a-f0-9]{64})\.[a-f0-9]{64})$/i);
-  const grant = token && await (await getDatabase()).collection<Grant>('mcp_grants').findOne({
-    _id: token[2], hash: digest(token[1]), expires: { $gt: Date.now() },
-  });
-  if (!grant) return cloudResponse({ error: 'Acceso MCP no válido o caducado' }, 401, { 'WWW-Authenticate': 'Bearer realm="KNote"' });
-  return serveNotes(request, { owner: grant.owner, access: accessOf(grant), origin: new URL(request.url).origin });
+  // Only the Authorization header counts here, never the cookies, so it does not matter which site a request comes from.
+  const { origin } = new URL(request.url);
+  const token = request.headers.get('authorization')?.match(/^Bearer +([\w.-]{1,300})$/i)?.[1];
+  const allowed = token ? await identify(token) : null;
+  if (!allowed) return cloudResponse({ error: 'Acceso MCP no válido o caducado' }, 401, { 'WWW-Authenticate': challenge(origin, Boolean(token)) });
+  return serveNotes(request, { ...allowed, origin });
 }

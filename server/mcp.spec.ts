@@ -132,8 +132,9 @@ describe('MCP tools', () => {
     expect((await call('get_workspace')).text).toContain(`- [folder] Viaje (${folder.id})\n  - [doc] Itinerario`);
     expect((await call('read_page', { id: folder.id })).text).toContain('[database] Gastos');
     expect((await call('read_page', { id: table.id })).text).toContain('"fields":{"Importe":320.5,"Pagado":true}');
-    expect((await call('search', { query: 'kióto LLEGADA' })).data.results).toMatchObject([{ pageId: doc.id, match: 'content' }]);
-    expect((await call('search', { query: 'estacion' })).data.results).toMatchObject([{ pageId: table.id, match: 'entry', entry: 'Hotel' }]);
+    expect((await call('search', { query: 'kióto LLEGADA' })).data.results).toMatchObject([{ id: doc.id, title: 'Itinerario', url: `${origin}/#${doc.id}`, match: 'content' }]);
+    expect((await call('search', { query: 'estacion' })).data.results).toMatchObject([{ id: table.id, match: 'entry', title: 'Hotel · Gastos' }]);
+    expect((await call('fetch', { id: doc.id })).data).toMatchObject({ id: doc.id, text: '# Día 1\n\nLlegada a **Kioto**', url: `${origin}/#${doc.id}` });
     expect((await call('query_tasks', { open: true, dueTo: '2027-01-05', tag: 'alojamiento' })).data.tasks).toMatchObject([{ title: 'Hotel', page: 'Gastos', subtasks: 1 }]);
     expect((await db().collection('user_state').findOne({ owner: 'ana' }))?.databaseViewStates[table.id].view).toBe('board');
     expect((await call('create_pages', { pages: [{ title: 'x', content: ':::callout idea\nsin fin' }, { title: 'y' }] })).text).toContain('cerrar');
@@ -293,7 +294,7 @@ describe('MCP tools', () => {
     expect([...mentioned].filter((name) => !names.includes(name))).toEqual([]);
     expect(names.filter((name) => name !== 'read_guide' && !mentioned.has(name) && !guide.includes(name))).toEqual([]);
     expect(JSON.stringify(await client.readResource({ uri: 'knote://guide/tasks' }))).toContain('Por hacer');
-    expect((await (await connect('ana', { access: 'read' })).call('read_guide', { topics: ['sharing'] })).text).toContain('this key cannot');
+    expect((await (await connect('ana', { access: 'read' })).call('read_guide', { topics: ['sharing'] })).text).toContain('this connection cannot');
   });
 
   it('describes itself in a way every client understands', async () => {

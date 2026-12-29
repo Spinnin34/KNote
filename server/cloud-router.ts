@@ -8,6 +8,9 @@ export async function handleCloudRequest(request: Request, path = new URL(reques
     if (path === '/api/mcp' || path === '/api/mcp/access') {
       return await (await import('./mcp.js')).handleMcp(request, path);
     }
+    if (path.startsWith('/api/oauth/') || path.startsWith('/.well-known/')) {
+      return await (await import('./oauth.js')).handleOAuth(request, path);
+    }
     const liveResponse = await handleLiveRoute(request, path);
     if (liveResponse) return liveResponse;
     const workspaceResponse = await handleWorkspaceRoute(request, path);

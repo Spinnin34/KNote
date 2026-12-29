@@ -1,5 +1,6 @@
 import { createApp } from 'vue';
 import App from './App.vue';
+import ConnectPage from './components/workspace/ConnectPage.vue';
 import '@fontsource-variable/inter/wght.css';
 import '@fontsource-variable/inter/wght-italic.css';
 import './style.css';
@@ -34,5 +35,6 @@ if (window.location.pathname.replace(/\/$/, '') === '/carga') {
   applyTextSize(readTextSize());
   watchAccessibility();
   watchVisibleArea();
-  createApp(App).mount('#app');
+  // /conectar is where other applications ask for access. It needs the look of KNote, not the workspace.
+  createApp(window.location.pathname === '/conectar' ? ConnectPage : App).mount('#app');
 }

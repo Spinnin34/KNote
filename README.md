@@ -74,7 +74,7 @@ Dentro de `mongosh`:
 
 ```javascript
 const knote = db.getSiblingDB('knote');
-for (const name of ['pages', 'user_state', 'conflicts', 'shares', 'assets', 'people', 'collaborators', 'mcp_grants', 'page_history']) {
+for (const name of ['pages', 'user_state', 'conflicts', 'shares', 'assets', 'people', 'collaborators', 'mcp_grants', 'page_history', 'oauth_clients', 'oauth_codes', 'oauth_grants', 'oauth_tokens']) {
   if (!knote.getCollectionNames().includes(name)) knote.createCollection(name);
 }
 ```
@@ -134,6 +134,18 @@ KNote usa la paleta `karmancos` y la receta `modern-flat` de Balsa UI. La paleta
 
 En la web, inicia sesión con Karmancos ID y abre **Mi espacio → Tu cuenta → Conexiones MCP**. Elige el cliente (Claude Code, Codex, Cursor, VS Code u otro), el permiso y autoriza. KNote prepara el comando o la configuración exactos con la clave incluida: cópialos en ese momento, porque la clave no se vuelve a mostrar. No la pegues en chats ni la guardes en un repositorio.
 
+### ChatGPT y otras aplicaciones con inicio de sesión
+
+No necesitan clave: basta la dirección `https://knote.karmancos.space/api/mcp`.
+
+1. En [ChatGPT → Plugins](https://chatgpt.com/plugins), pulsa **+** y elige **Add custom MCP server**. Según el plan o el espacio de trabajo, puede que la opción no aparezca.
+2. Pega la dirección, deja OAuth como autenticación y crea el plugin.
+3. Al conectarlo se abre KNote: inicia sesión, revisa qué aplicación lo pide y a dónde vuelves, elige el permiso y autoriza.
+
+La conexión se renueva sola y termina tras 90 días sin uso. Se quita en **Conexiones MCP → Aplicaciones conectadas**.
+
+### Permisos y claves
+
 | Permiso | Qué permite |
 | --- | --- |
 | Leer | Ver, buscar y consultar todo el espacio, las imágenes y las páginas compartidas contigo |
@@ -145,7 +157,7 @@ La clave dura 30 días y sigue activa al cerrar sesión. **Revocar acceso** la r
 ### Herramientas
 
 - **Aprender:** `read_guide`, el manual que la IA consulta por temas antes de hacer algo. También está en los recursos `knote://guide/{tema}`. Vive en `server/mcp/guide.ts` y las pruebas ejecutan todos sus ejemplos.
-- **Consultar:** `get_workspace`, `list_pages`, `search`, `read_page`, `read_entry`, `query_tasks`, `read_image`, `get_history`, `get_sharing`.
+- **Consultar:** `get_profile`, `fetch` (con `search`, el formato que usa ChatGPT para citar), `get_workspace`, `list_pages`, `search`, `read_page`, `read_entry`, `query_tasks`, `read_image`, `get_history`, `get_sharing`.
 - **Páginas:** `create_pages` (estructuras completas de una vez), `update_pages`, `edit_content` (por bloques, o por líneas en las páginas de código), `duplicate_page`, `delete_pages`, `restore_version`.
 - **Tareas y tablas:** `add_entries`, `update_entries`, `move_entries`, `delete_entries`, `update_database` (propiedades, etiquetas y vista).
 - **Pizarras e imágenes:** `draw_whiteboard` (coloca los diagramas a partir de sus flechas) y `upload_image`.
@@ -160,4 +172,8 @@ No se incluyen la bóveda de escritorio ni las notas locales de invitado. Manté
 
 ### Servidor
 
-El servidor Bun ofrece Streamable HTTP sin estado en `/api/mcp`. Utiliza la sesión OIDC existente para administrar claves y guarda solo sus hashes y metadatos en `mcp_grants`. El usuario de MongoDB necesita lectura y escritura en `mcp_grants` y `page_history`. Usa otro dominio, base y claves para pruebas.
+El servidor Bun ofrece Streamable HTTP sin estado en `/api/mcp`. Utiliza la sesión OIDC existente para administrar claves y guarda solo sus hashes y metadatos en `mcp_grants`. El usuario de MongoDB necesita lectura y escritura en `mcp_grants`, `page_history` y las colecciones `oauth_*`.
+
+Para las aplicaciones que inician sesión, KNote es también su servidor OAuth 2.1 (`server/oauth.ts`): publica sus metadatos en `/.well-known/oauth-protected-resource` y `/.well-known/oauth-authorization-server`, admite documentos de cliente (CIMD) y registro dinámico, exige PKCE S256 y rota los tokens de renovación. La identidad sigue siendo la de Karmancos ID; el permiso se pide en `/conectar`. Solo se guardan los hashes de códigos y tokens.
+
+ Usa otro dominio, base y claves para pruebas.

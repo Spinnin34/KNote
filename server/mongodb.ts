@@ -68,6 +68,13 @@ export async function getDatabase(): Promise<Db> {
       db.collection('page_history').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection('page_history').createIndex({ owner: 1, pageId: 1, createdAt: -1 }),
       db.collection('page_history').createIndex({ owner: 1, createdAt: -1 }),
+      // Applications connected by signing in. Everything about them ends by itself when it is no longer used.
+      db.collection('oauth_clients').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection('oauth_codes').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection('oauth_grants').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection('oauth_grants').createIndex({ owner: 1, createdAt: -1 }),
+      db.collection('oauth_tokens').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection('oauth_tokens').createIndex({ grant: 1 }),
       db.collection('collaborators').createIndex({ owner: 1, pageId: 1, member: 1 }, { unique: true }),
       db.collection('collaborators').createIndex({ member: 1 }),
     ]);

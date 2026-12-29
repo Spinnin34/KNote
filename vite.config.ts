@@ -48,6 +48,7 @@ function localKarmancosAuth(): Plugin {
         const cloudRoute = requestUrl.pathname.startsWith('/api/workspace')
           || requestUrl.pathname === '/api/live' || requestUrl.pathname.startsWith('/api/live/')
           || requestUrl.pathname.startsWith('/api/mcp')
+          || requestUrl.pathname.startsWith('/api/oauth/') || requestUrl.pathname.startsWith('/.well-known/oauth-')
           || requestUrl.pathname.startsWith('/api/conflicts/')
           || requestUrl.pathname.startsWith('/api/shares/')
           || requestUrl.pathname.startsWith('/api/public/')

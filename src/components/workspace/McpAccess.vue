@@ -1,18 +1,20 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import Select from '@/components/ui/Select.vue';
 import SegmentedChoice from '@/components/workspace/SegmentedChoice.vue';
+import { mcpLevels, type McpLevel } from '@/domain/live/mcp-access';
 
-type Level = 'read' | 'edit' | 'full';
-const levels: { id: Level; label: string; hint: string }[] = [
-  { id: 'read', label: 'Leer', hint: 'Busca y lee todas tus páginas y las que comparten contigo. No cambia nada.' },
-  { id: 'edit', label: 'Editar', hint: 'Además crea, edita, mueve y elimina páginas, tareas, tablas, pizarras e imágenes. Cada cambio se puede deshacer durante 30 días.' },
-  { id: 'full', label: 'Control total', hint: 'Además publica páginas con un enlace, invita a personas y gestiona quién tiene acceso.' },
-];
-const options = ['Claude Code', 'Codex', 'Cursor', 'VS Code', 'Otro cliente'].map(value => ({ value, label: value }));
-const client = ref('Claude Code');
-const level = ref<Level>('edit');
+const levels = mcpLevels;
+/** These sign in by themselves: they only need the address. */
+const signsIn: Record<string, string> = {
+  ChatGPT: 'En ChatGPT, abre Plugins, pulsa + y elige «Add custom MCP server». Pega la dirección, deja OAuth como autenticación y crea el plugin. Al conectarlo volverás aquí para elegir qué puede hacer.',
+  Claude: 'En Claude, abre Ajustes → Conectores y añade un conector personalizado con esta dirección. Al conectarlo volverás aquí para elegir qué puede hacer.',
+};
+const options = ['ChatGPT', 'Claude', 'Claude Code', 'Codex', 'Cursor', 'VS Code', 'Otro cliente'].map(value => ({ value, label: value }));
+const client = ref('ChatGPT');
+const level = ref<McpLevel>('edit');
+const apps = ref<ConnectedApp[]>([]);
 const busy = ref(false);
 const expires = ref(0);
 const granted = ref('');
@@ -22,6 +24,20 @@ const endpoint = location.origin + '/api/mcp';
 
 const hint = computed(() => levels.find(item => item.id === level.value)!.hint);
 const grantedLabel = computed(() => levels.find(item => item.id === granted.value)?.label ?? 'Leer y crear notas');
+interface ConnectedApp { id: string; name: string; place: string; access: McpLevel; createdAt: number; usedAt: number }
+const day = (time: number) => new Date(time).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' });
+/** Applications connected by signing in. With an id, disconnects that one. */
+async function loadApps(remove?: ConnectedApp) {
+  busy.value = Boolean(remove);
+  try {
+    const response = await fetch('/api/oauth/apps', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(remove ? { remove: remove.id } : {}) });
+    if (!response.ok) throw Error();
+    apps.value = (await response.json()).apps;
+    if (remove) message.value = remove.name + ' ya no tiene acceso.';
+  } catch {
+    message.value = 'No se pudieron consultar las aplicaciones conectadas. Comprueba tu conexión y tu sesión.';
+  } finally { busy.value = false; }
+}
 /** What each client needs to connect, key included. */
 const setup = computed(() => {
   const authorization = 'Bearer ' + token.value;
@@ -56,8 +72,15 @@ async function access(action: 'status' | 'issue' | 'revoke') {
 }
 watch(client, () => {
   expires.value = 0;
-  void access('status');
-}, { immediate: true });
+  token.value = '';
+  message.value = '';
+  if (!signsIn[client.value]) void access('status');
+});
+onMounted(() => loadApps());
+// The connection is made in another window.
+const refresh = () => { if (!document.hidden) void loadApps(); };
+document.addEventListener('visibilitychange', refresh);
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', refresh));
 
 async function copy(text: string, done: string) {
   try {
@@ -72,7 +95,11 @@ async function copy(text: string, done: string) {
     <strong>Conexiones MCP</strong>
     <p>Conecta una IA para que trabaje en tu KNote. Verás sus cambios al momento.</p>
     <Select id="mcp-client" v-model="client" label="Cliente" :options="options" :disabled="busy" size="sm" />
-    <template v-if="token">
+    <template v-if="signsIn[client]">
+      <p>{{ signsIn[client] }}</p>
+      <div><Button size="sm" @click="copy(endpoint, 'Dirección copiada.')">Copiar dirección</Button></div>
+    </template>
+    <template v-else-if="token">
       <p>La clave está lista y solo se muestra ahora. {{ setup.where }}</p>
       <div>
         <Button size="sm" @click="copy(setup.text, 'Copiado. Contiene tu clave: no lo compartas.')">{{ setup.label }}</Button>
@@ -87,12 +114,21 @@ async function copy(text: string, done: string) {
       <SegmentedChoice label="Permiso" :options="levels" :value="level" @change="level = $event" />
       <p>{{ hint }}</p>
     </template>
-    <div>
+    <div v-if="!signsIn[client]">
       <Button v-if="!token" size="sm" :color="expires ? 'neutral' : undefined" :variant="expires ? 'soft' : undefined" :disabled="busy" @click="access('issue')">{{ expires ? 'Crear clave nueva' : 'Autorizar ' + client }}</Button>
       <Button v-if="expires" size="sm" color="destructive" variant="soft" :disabled="busy" @click="access('revoke')">Revocar acceso</Button>
     </div>
-    <p v-if="!token">{{ expires ? 'Una clave nueva sustituye a la anterior.' : 'La clave dura 30 días y puedes revocarla cuando quieras. Cualquiera que la tenga podrá usarla.' }}</p>
+    <p v-if="!token && !signsIn[client]">{{ expires ? 'Una clave nueva sustituye a la anterior.' : 'La clave dura 30 días y puedes revocarla cuando quieras. Cualquiera que la tenga podrá usarla.' }}</p>
     <code>{{ endpoint }}</code>
+    <template v-if="apps.length">
+      <strong>Aplicaciones conectadas</strong>
+      <ul>
+        <li v-for="app in apps" :key="app.id">
+          <span>{{ app.name }}<small>{{ levels.find(item => item.id === app.access)?.label }} · {{ app.place }} · desde el {{ day(app.createdAt) }}</small></span>
+          <Button size="sm" color="destructive" variant="soft" :disabled="busy" :aria-label="'Desconectar ' + app.name" @click="loadApps(app)">Desconectar</Button>
+        </li>
+      </ul>
+    </template>
     <p role="status">{{ message }}</p>
   </section>
 </template>
@@ -101,5 +137,9 @@ async function copy(text: string, done: string) {
 .mcp { display: grid; gap: .65rem; padding-top: 1rem; border-top: 1px solid var(--balsa-role-border); font-size: .88rem; }
 .mcp p, .mcp code { color: var(--balsa-role-secondary); font-size: .8rem; overflow-wrap: anywhere; }
 .mcp > div:not([role]) { display: flex; flex-wrap: wrap; gap: .5rem; }
+.mcp ul { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
+.mcp li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.mcp li span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.mcp li small { color: var(--balsa-role-secondary); font-size: .76rem; }
 .mcp :deep(label[for="mcp-client"]) { align-self: center; }
 </style>
