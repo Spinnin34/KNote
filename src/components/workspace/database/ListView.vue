@@ -31,6 +31,7 @@ function complete(entry: PageEntry, value: boolean): void {
   if (page.value.database?.stages?.length) entry.stage = stage.id;
   touch();
 }
+function add(group: EntryGroup): void { create((entry) => { if (view.value.groupBy) moveToGroup(page.value, entry, view.value.groupBy, group.id); }); }
 function hasValue(entry: PageEntry, property: (typeof properties.value)[number]): boolean {
   const value = propertyValue(page.value, entry, property);
   return value !== null && value !== false && !(Array.isArray(value) && !value.length);
@@ -38,17 +39,18 @@ function hasValue(entry: PageEntry, property: (typeof properties.value)[number])
 </script>
 
 <template>
-  <div class="knote-list-view">
+  <div class="knote-list-view" :style="{ '--knote-values': properties.length }">
     <section v-for="group in groups" :key="group.id">
-      <h2 v-if="group.name"><button type="button" class="knote-group-toggle" :aria-expanded="!folded(group)" @click="fold(group)"><Icon :icon="folded(group) ? ChevronRight : ChevronDown" size="xs" /><GroupTitle :group="group" /></button></h2>
+      <h2 v-if="group.name"><button type="button" class="knote-group-toggle" :aria-expanded="!folded(group)" @click="fold(group)"><Icon :icon="folded(group) ? ChevronRight : ChevronDown" size="xs" /><GroupTitle :group="group" /></button>
+        <Button v-if="!readonly" variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="Plus" :aria-label="'Añadir en ' + group.name" :title="'Añadir en ' + group.name" @click="add(group)" /></h2>
       <ul v-if="!folded(group)">
         <li v-for="entry in group.entries" :key="entry.id" v-bind="entryAttributes(entry.id)" :data-tone="entryTone(page, entry, view.colorBy)" :data-done="done(entry) || undefined">
           <Checkbox v-if="!readonly" :id="'list-done-' + group.id + entry.id" :model-value="done(entry)" :label="'Completar ' + entry.title" size="sm" class="knote-cell-checkbox" @update:model-value="complete(entry, $event === true)" />
           <button type="button" class="knote-list-open" @click="open(entry)"><Icon :icon="icon(entry)" size="sm" :style="iconStyle(entry)" /><span>{{ entry.title || 'Sin título' }}</span></button>
-          <span class="knote-list-values"><template v-for="property in properties" :key="property.id"><PropertyValue v-if="hasValue(entry, property)" :page="page" :entry="entry" :property="property" :token="token" :title="property.name" /></template></span>
+          <span class="knote-list-values"><template v-for="property in properties" :key="property.id"><span v-if="hasValue(entry, property)" class="knote-list-value" :data-kind="property.kind" :title="property.name"><small v-if="property.type === 'number'">{{ property.name }}</small><PropertyValue :page="page" :entry="entry" :property="property" :token="token" /></span><i v-else aria-hidden="true" /></template></span>
         </li>
       </ul>
-      <Button v-if="!readonly && !folded(group)" variant="soft" color="neutral" size="sm" class="knote-list-add" :prefix-icon="Plus" @click="create((entry) => { if (view.groupBy) moveToGroup(page, entry, view.groupBy, group.id); })">Nuevo</Button>
+      <Button v-if="!readonly && !group.name" variant="soft" color="neutral" size="sm" class="knote-list-add" :prefix-icon="Plus" @click="add(group)">Nuevo</Button>
     </section>
     <p v-if="!entries.length" class="knote-view-empty">No hay nada que mostrar.</p>
     <Button v-if="entries.length > limit" variant="soft" color="neutral" size="sm" class="knote-more" @click="limit += STEP">Mostrar más ({{ entries.length - limit }})</Button>

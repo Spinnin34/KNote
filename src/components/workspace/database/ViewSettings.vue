@@ -55,10 +55,10 @@ function moveKey(event: KeyboardEvent, index: number): void {
 
 <template>
   <div class="knote-panel knote-view-settings">
-    <Select v-if="type !== 'calendar'" id="view-group" :label="type === 'board' ? 'Una columna por cada' : 'Agrupar por'" :options="groups" :model-value="view.groupBy ?? (type === 'board' || type === 'chart' ? 'status' : NONE)" size="sm" @update:model-value="choose('groupBy', $event)" />
+    <Select v-if="type !== 'calendar'" id="view-group" :label="type === 'board' ? 'Columnas por' : 'Agrupar por'" :options="groups" :model-value="view.groupBy ?? (type === 'board' || type === 'chart' ? 'status' : NONE)" size="sm" @update:model-value="choose('groupBy', $event)" />
     <Select v-else id="view-date" label="Colocar según" :options="list((property) => property.kind === 'date')" :model-value="view.dateBy ?? 'due'" size="sm" @update:model-value="choose('dateBy', $event)" />
     <template v-if="type === 'board' || type === 'chart'">
-      <Select id="view-measure" :label="type === 'chart' ? 'Medir' : 'Total de cada columna'" :options="measurable" :model-value="measured?.id ?? NONE" size="sm" @update:model-value="measure(String($event))" />
+      <Select id="view-measure" :label="type === 'chart' ? 'Medir' : 'Total'" :options="measurable" :model-value="measured?.id ?? NONE" size="sm" @update:model-value="measure(String($event))" />
       <Select v-if="measured" id="view-measure-kind" label="Cálculo" :options="summariesFor(measured).map((kind) => ({ value: kind, label: SUMMARY_LABELS[kind] }))" :model-value="view.measure!.kind" size="sm" @update:model-value="setView({ measure: { property: measured!.id, kind: $event as SummaryKind } })" />
     </template>
     <Select v-if="type !== 'chart'" id="view-color" label="Color según" :options="colors" :model-value="view.colorBy ?? (type === 'calendar' ? 'status' : NONE)" size="sm" @update:model-value="choose('colorBy', $event)" />

@@ -2,7 +2,7 @@ import { walkTasks } from '@/domain/workspace/task-tree';
 import type { PageEntry, WorkspacePage } from '@/domain/workspace/types';
 
 /** Shows what an assistant has just changed on the page on screen: what is new comes in, what moved travels and what changed lights up. */
-export interface Scene { pageId: string; places: Map<string, DOMRect>; entries: Map<string, Record<string, string>>; blocks: Map<Element, Set<string>> }
+export interface Scene { pageId: string; places: Map<string, DOMRect>; nodes: Map<string, HTMLElement>; entries: Map<string, Record<string, string>>; blocks: Map<Element, Set<string>> }
 
 const EASE = 'cubic-bezier(.2, .85, .25, 1)';
 const STAGGER = 45;
@@ -21,8 +21,9 @@ function signature(entry: PageEntry): Record<string, string> {
 const readEntries = (page: WorkspacePage) => new Map([...walkTasks(page.entries)].map((entry) => [entry.id, signature(entry)]));
 
 export function readScene(page: WorkspacePage): Scene {
+  const nodes = entryNodes();
   return {
-    pageId: page.id, places: new Map(entryNodes().map((node) => [node.dataset.entryId!, node.getBoundingClientRect()])), entries: readEntries(page),
+    pageId: page.id, places: new Map(nodes.map((node) => [node.dataset.entryId!, node.getBoundingClientRect()])), nodes: new Map(nodes.map((node) => [node.dataset.entryId!, node])), entries: readEntries(page),
     blocks: new Map(editors().map((editor) => [editor, new Set([...editor.children].map((block) => block.outerHTML))])),
   };
 }
@@ -58,6 +59,34 @@ function arrive(node: Element, delay: number): void {
   if (still()) { node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, fill: 'backwards' }); return; }
   node.animate([{ opacity: 0, transform: 'translateY(.8rem) scale(.975)' }, { opacity: 1, transform: 'none' }], { duration: 420, delay, easing: EASE, fill: 'backwards' });
 }
+/** The new value takes the place of the old one from below, as on a departures board. */
+function swap(cell: Element, delay: number): void {
+  if (still()) return;
+  for (const part of cell.children) part.animate([{ opacity: 0, transform: 'translateY(.55rem)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay, easing: EASE, fill: 'backwards' });
+}
+/** What was deleted fades where it was, so that it does not simply vanish. */
+function leave(node: HTMLElement, box: DOMRect, color: string): void {
+  if (still() || !visible(box)) return;
+  const ghost = document.createElement('div');
+  ghost.className = 'knote-agent-ghost';
+  ghost.setAttribute('aria-hidden', 'true');
+  Object.assign(ghost.style, { left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
+  ghost.style.setProperty('--agent', color);
+  // A row cannot live outside its table: a bar of light stands for it.
+  if (!(node instanceof HTMLTableRowElement)) {
+    const copy = node.cloneNode(true) as HTMLElement;
+    copy.removeAttribute('data-entry-id');
+    // The list that let it go has already told it to hide.
+    copy.classList.remove(...[...copy.classList].filter((name) => /-(leave|enter)-/.test(name)));
+    for (const item of copy.querySelectorAll('[id]')) item.removeAttribute('id');
+    ghost.append(copy);
+  }
+  (document.querySelector('.knote-shell') ?? document.body).append(ghost);
+  const end = () => ghost.remove();
+  const play = ghost.animate([{ opacity: 1, transform: 'none' }, { opacity: 1, transform: 'scale(.985)', offset: .3 }, { opacity: 0, transform: 'scale(.94)' }], { duration: 460, easing: 'ease-in', fill: 'forwards' });
+  play.onfinish = end;
+  play.oncancel = end;
+}
 
 /** Plays the difference and returns where it ended, for the mark of the assistant to go there. */
 export function playScene(scene: Scene, page: WorkspacePage, color: string): Element | null {
@@ -65,6 +94,8 @@ export function playScene(scene: Scene, page: WorkspacePage, color: string): Ele
   const fresh = new Set(added);
   const touched: Element[] = [];
   let turn = 0;
+  const now = readEntries(page);
+  [...scene.nodes].filter(([id]) => scene.entries.has(id) && !now.has(id)).slice(0, MOST).forEach(([id, node]) => leave(node, scene.places.get(id)!, color));
   for (const node of entryNodes()) {
     const id = node.dataset.entryId!;
     const [box, former] = [node.getBoundingClientRect(), scene.places.get(id)];
@@ -79,7 +110,7 @@ export function playScene(scene: Scene, page: WorkspacePage, color: string): Ele
     turn += 1;
     if (fresh.has(id)) { arrive(node, delay); glow(node, color, delay); touched.push(node); continue; }
     const cells = changed.get(id)!.flatMap((property) => node.querySelector(`[data-column="${CSS.escape(property)}"]`) ?? []);
-    for (const target of cells.length ? cells : [node]) glow(target, color, delay);
+    for (const target of cells.length ? cells : [node]) { glow(target, color, delay); if (cells.length) swap(target, delay); }
     touched.push(cells[0] ?? node);
   }
   for (const editor of editors()) {

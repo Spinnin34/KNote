@@ -119,7 +119,11 @@ const FUNCTIONS = [['si(condición; si se cumple; si no)', 'si(; ; )'], ['redond
     <form id="property-form" class="knote-property-form" @submit.prevent="save">
       <Input id="property-name" v-model="name" label="Nombre" placeholder="Ej. Precio" maxlength="120" :status="duplicate ? 'unvalidated' : 'default'" :status-message="duplicate ? 'Ya hay una propiedad con ese nombre.' : undefined" />
       <template v-if="isField">
-        <Select id="property-type" v-model="type" label="Tipo" :options="typeOptions">
+        <fieldset v-if="!property" class="knote-type-grid">
+          <legend>Tipo</legend>
+          <label v-for="option in typeOptions" :key="option.value"><input v-model="type" type="radio" name="property-type" :value="option.value" /><Icon :icon="PROPERTY_ICONS[option.value]" size="sm" />{{ option.label }}</label>
+        </fieldset>
+        <Select v-else id="property-type" v-model="type" label="Tipo" :options="typeOptions">
           <template #selected="{ text }"><span class="knote-type-option"><Icon :icon="PROPERTY_ICONS[type]" size="sm" />{{ text }}</span></template>
           <template #option="{ option }"><span class="knote-type-option"><Icon :icon="PROPERTY_ICONS[option.value as FieldType]" size="sm" />{{ option.label }}</span></template>
         </Select>

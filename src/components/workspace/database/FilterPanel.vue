@@ -9,7 +9,8 @@ import { operatorLabel, operatorNeedsValue, operatorsFor } from '@/domain/databa
 import { makeId } from '@/domain/workspace/ids';
 import type { FilterOperator, FilterRule } from '@/domain/workspace/types';
 import SegmentedChoice from '../SegmentedChoice.vue';
-import { useDatabase } from './context';
+import Icon from '@/components/ui/Icon.vue';
+import { PROPERTY_ICONS, useDatabase } from './context';
 
 const { page, view, properties, setView } = useDatabase();
 const options = computed(() => properties.value.map((property) => ({ value: property.id, label: property.name })));
@@ -36,8 +37,11 @@ function valueOptions(property: Property) {
 <template>
   <div class="knote-panel">
     <SegmentedChoice v-if="rules.length > 1" label="Cómo se combinan" :options="[{ id: 'all', label: 'Se cumplen todos' }, { id: 'any', label: 'Se cumple alguno' }]" :value="view.match" @change="setView({ match: $event })" />
-    <p v-if="!rules.length">Muestra solo lo que cumpla unas condiciones.</p>
-    <ul>
+    <template v-if="!rules.length">
+      <h3>Filtrar por</h3>
+      <div class="knote-choice-list"><button v-for="property in properties" :key="property.id" type="button" @click="setView({ filters: [fresh(property)] })"><Icon :icon="PROPERTY_ICONS[property.type]" size="sm" /><span>{{ property.name }}</span></button></div>
+    </template>
+    <ul v-else>
       <li v-for="({ rule, property }, index) in rules" :key="rule.id" class="knote-rule">
         <Select :id="'filter-property-' + index" label="Propiedad" :options="options" :model-value="rule.property" size="sm" @update:model-value="setProperty(rule, String($event))" />
         <template v-if="property">
@@ -50,6 +54,6 @@ function valueOptions(property: Property) {
         <Button variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="X" aria-label="Quitar filtro" @click="setView({ filters: view.filters.filter((item) => item.id !== rule.id) })" />
       </li>
     </ul>
-    <Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="add">Añadir filtro</Button>
+    <Button v-if="rules.length" variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="add">Añadir filtro</Button>
   </div>
 </template>

@@ -75,8 +75,23 @@ const target = ref('');
 const over = ref<string | null>(null);
 function dragStart(entry: PageEntry, group: EntryGroup, event: DragEvent): void {
   dragged.value = { id: entry.id, from: group.id };
-  if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', entry.id); }
+  if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', entry.id); lift(event); }
   useEntry(entry.id);
+}
+/** What travels with the pointer is the card itself, slightly tilted, as if picked up. */
+function lift(event: DragEvent): void {
+  const card = event.currentTarget as HTMLElement | null;
+  if (!card || !event.dataTransfer?.setDragImage) return;
+  const box = card.getBoundingClientRect();
+  const holder = document.createElement('div');
+  holder.className = 'knote-card-lifted';
+  holder.style.width = `${box.width}px`;
+  const copy = card.cloneNode(true) as HTMLElement;
+  copy.removeAttribute('data-entry-id');
+  holder.append(copy);
+  (card.closest('.knote-shell') ?? document.body).append(holder);
+  event.dataTransfer.setDragImage(holder, event.clientX - box.left + 16, event.clientY - box.top + 16);
+  window.setTimeout(() => holder.remove());
 }
 function dragEnd(): void { dragged.value = null; target.value = ''; over.value = null; useEntry(null); }
 function dragOver(group: EntryGroup, event: DragEvent, entry?: PageEntry): void {
@@ -121,7 +136,7 @@ onBeforeUnmount(() => { if (dragged.value) useEntry(null); });
 </script>
 
 <template>
-  <div ref="root" class="knote-kanban" :data-size="view.size ?? 'medium'" :aria-label="'Tablero por ' + property.name.toLowerCase()">
+  <div ref="root" class="knote-kanban" :data-size="view.size ?? 'medium'" :data-dragging="dragged ? true : undefined" :aria-label="'Tablero por ' + property.name.toLowerCase()">
     <template v-for="group in groups" :key="group.id">
       <Button v-if="folded(group)" variant="soft" color="neutral" class="knote-kanban-folded" :data-tone="group.color" :aria-label="'Desplegar ' + group.name" :title="'Desplegar ' + group.name" @click="fold(group)"
         @dragover="dragOver(group, $event)" @drop.prevent="drop(group, $event)">
@@ -134,7 +149,6 @@ onBeforeUnmount(() => { if (dragged.value) useEntry(null); });
             <DropdownMenu :id="'column-options-' + (group.id || 'none')" :label="'Opciones de ' + group.name" :items="columnMenu(group)" align="end" variant="surface" @select="onColumnMenu($event, group)">
               <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>
             </DropdownMenu>
-            <Button v-if="movable" variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="Plus" :aria-label="'Añadir tarjeta en ' + group.name" :title="'Añadir tarjeta en ' + group.name" @click="database.create((entry) => moveToGroup(page, entry, by, group.id))" />
           </template>
         </header>
         <p v-if="measured" class="knote-kanban-total" :title="measureName"><span class="sr-only">{{ measureName }}: </span>{{ summarize(page, group.entries, measured).text }}</p>
@@ -146,9 +160,10 @@ onBeforeUnmount(() => { if (dragged.value) useEntry(null); });
             @dragstart.stop="dragStart(entry, group, $event)" @dragover.stop="dragOver(group, $event, entry)" @drop.stop.prevent="drop(group, $event, entry)" @dragend="dragEnd">
             <EntryCard :entry="entry" :without="by" />
           </Card>
-          <p v-if="!group.entries.length" key="empty" class="knote-kanban-empty">{{ movable ? 'Suelta aquí una tarjeta o crea una nueva.' : 'Sin elementos.' }}</p>
+          <p v-if="!group.entries.length && (dragged || readonly || !movable)" key="empty" class="knote-kanban-empty">{{ dragged && movable ? 'Suelta aquí' : 'Sin elementos' }}</p>
           <Button v-if="group.entries.length > (shown[group.id] ?? STEP)" key="more" variant="soft" color="neutral" size="sm" @click="shown[group.id] = (shown[group.id] ?? STEP) + STEP">Mostrar más ({{ group.entries.length - (shown[group.id] ?? STEP) }})</Button>
         </TransitionGroup>
+        <Button v-if="!readonly && movable" variant="soft" color="neutral" size="sm" class="knote-kanban-new" :prefix-icon="Plus" :aria-label="'Añadir tarjeta en ' + group.name" @click="database.create((entry) => moveToGroup(page, entry, by, group.id))">Nueva</Button>
       </section>
     </template>
     <Button v-if="!readonly && (property.type === 'status' || property.field?.options)" variant="soft" color="neutral" class="knote-kanban-add" :prefix-icon="Plus" @click="editColumns">Columna</Button>

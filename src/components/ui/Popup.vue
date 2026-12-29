@@ -200,6 +200,9 @@ watch(
   { immediate: true },
 );
 
+// A panel that changes width keeps hold of its trigger.
+watch(() => props.size, updatePosition, { flush: "post" });
+
 watch(() => props.originKey, () => {
   if (!model.value || !props.unified) return;
   fillMenuOrigin(origin.value, trigger.value, panel.value, props.label);

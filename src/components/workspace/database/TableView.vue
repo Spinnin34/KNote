@@ -10,7 +10,7 @@ import Table from '@/components/ui/Table.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import { useLiveEntries } from '@/domain/live/context';
 import { fitFilters, placeEntry } from '@/domain/database/entries';
-import type { Property } from '@/domain/database/properties';
+import { propertyValue, type Property } from '@/domain/database/properties';
 import { canMoveBetweenGroups, entryTone, groupEntries, moveToGroup, summariesFor, summarize, SUMMARY_LABELS, type EntryGroup } from '@/domain/database/views';
 import { makeId } from '@/domain/workspace/ids';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
@@ -54,9 +54,11 @@ onUnmounted(() => observer?.disconnect());
 
 const resizing = ref<{ id: string; startX: number; startWidth: number; width: number }>();
 const saved = computed(() => view.value.columnWidths ?? {});
+/** Enough for the name of the column to be read whole, within reason. */
+const headingWidth = (name: string) => Math.min(230, Math.round(name.length * 7.4) + 74);
 const minWidth = (id: string) => id === 'title' ? 160 : 96;
 const widths = computed(() => {
-  const values = Object.fromEntries(columns.value.map((column) => [column.id, saved.value[column.id] ?? (column.id === 'title' && availableWidth.value > 0 && availableWidth.value < 520 ? 195 : WIDTHS[column.type] ?? 155)]));
+  const values = Object.fromEntries(columns.value.map((column) => [column.id, saved.value[column.id] ?? (column.id === 'title' && availableWidth.value > 0 && availableWidth.value < 520 ? 195 : Math.max(WIDTHS[column.type] ?? 155, headingWidth(column.name)))]));
   const moving = resizing.value;
   if (moving) values[moving.id] = moving.width;
   const unused = availableWidth.value - Object.values(values).reduce((sum, value) => sum + value, 0);
@@ -145,6 +147,10 @@ function onColumnMenu({ id }: MenuSelection, column: Property, index: number): v
   else if (id === 'reset') { const { [column.id]: _width, ...rest } = saved.value; setView({ columnWidths: rest }); }
   else { const target = columns.value[index + (id === 'left' ? -1 : 1)]; if (target) moveColumn(column.id, target.id); }
 }
+
+/** A formula may give words instead of figures, and words are read from the left. */
+const wordy = computed(() => new Set(columns.value.filter((column) => column.type === 'formula' && typeof entries.value.map((entry) => propertyValue(page.value, entry, column)).find((value) => value !== null) === 'string').map(({ id }) => id)));
+const kindOf = (column: Property) => wordy.value.has(column.id) ? 'text' : column.kind;
 
 // ── Totals ──────────────────────────────────────────────────────────────────
 const summaries = computed(() => view.value.summaries ?? {});
@@ -290,11 +296,11 @@ function release(): void {
     <Table class="knote-database-table knote-sheet" :class="{ 'knote-public-database': readonly }" :caption="'Elementos de ' + page.title" variant="surface" density="compact" :column-count="columns.length + 1" :hover="false" :style="{ '--knote-sheet-width': totalWidth + 'px' }">
       <template #header>
         <thead><tr>
-          <th v-for="(column, index) in columns" :key="column.id" scope="col" :data-column="column.id" :data-kind="column.kind" :data-drop="overColumn === column.id || undefined" :style="{ width: widths[column.id] + 'px' }" :aria-sort="direction(column.id)"
+          <th v-for="(column, index) in columns" :key="column.id" scope="col" :data-column="column.id" :data-kind="kindOf(column)" :data-drop="overColumn === column.id || undefined" :style="{ width: widths[column.id] + 'px' }" :aria-sort="direction(column.id)"
             @dragover="draggingColumn && ($event.preventDefault(), overColumn = column.id)" @dragleave="overColumn = ''" @drop.prevent="moveColumn(draggingColumn, column.id); draggingColumn = overColumn = ''">
             <div class="knote-column-heading">
               <span v-if="readonly" class="knote-column-label"><Icon :icon="PROPERTY_ICONS[column.type]" size="xs" /><span>{{ column.name }}</span></span>
-              <Button v-else variant="soft" color="neutral" size="sm" class="knote-column-label" :title="column.name" :aria-label="'Ordenar por ' + column.name.toLowerCase()" :prefix-icon="PROPERTY_ICONS[column.type]" @click="sortColumn(column.id)">
+              <Button v-else variant="soft" color="neutral" size="sm" class="knote-column-label" :title="'Ordenar por ' + column.name.toLowerCase()" :aria-label="'Ordenar por ' + column.name.toLowerCase()" :prefix-icon="PROPERTY_ICONS[column.type]" @click="sortColumn(column.id)">
                 <span>{{ column.name }}</span><Icon v-if="direction(column.id) !== 'none'" :icon="direction(column.id) === 'ascending' ? ArrowUp : ArrowDown" size="xs" />
               </Button>
               <span v-if="!readonly" class="knote-column-drag" draggable="true" @dragstart="draggingColumn = column.id; $event.dataTransfer?.setData('text/plain', column.name)" @dragend="draggingColumn = overColumn = ''">
@@ -313,7 +319,7 @@ function release(): void {
         <tr v-if="!rows.length"><td :colspan="columns.length + 1" class="knote-empty-cell">{{ page.entries.length ? 'Nada coincide con la búsqueda o los filtros.' : 'Todavía no hay elementos.' }}</td></tr>
         <template v-for="row in rows.slice(0, limit)" :key="row.key">
           <tr v-if="row.kind === 'group'" class="knote-sheet-group" @dragover="rowDrag && $event.preventDefault()" @drop.prevent="dropRow(row)">
-            <th v-for="(column, index) in columns" :key="column.id" :scope="index === 0 ? 'rowgroup' : undefined" :data-column="column.id" :data-kind="column.kind">
+            <th v-for="(column, index) in columns" :key="column.id" :scope="index === 0 ? 'rowgroup' : undefined" :data-column="column.id" :data-kind="kindOf(column)">
               <span v-if="index === 0" class="knote-group-cell">
                 <button type="button" class="knote-group-toggle" :aria-expanded="!folded(row.group)" @click="foldGroup(row.group)"><Icon :icon="folded(row.group) ? ChevronRight : ChevronDown" size="xs" /><GroupTitle :group="row.group" /></button>
                 <Button v-if="!readonly" variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="Plus" :aria-label="'Añadir en ' + row.group.name" @click="database.create((entry) => moveToGroup(page, entry, view.groupBy!, row.group.id))" />
@@ -345,7 +351,7 @@ function release(): void {
                   </template>
                 </div>
               </th>
-              <td v-else :data-column="column.id" :data-kind="column.kind">
+              <td v-else :data-column="column.id" :data-kind="kindOf(column)">
                 <PropertyValue v-if="readonly" :page="page" :entry="row.entry" :property="column" :token="token" />
                 <DescriptionCell v-else-if="column.id === 'content'" :id="'description-' + row.key" :title="row.entry.title" :content="row.entry.content || ''" @change="row.entry.content = $event; touch()" @conflict="database.notify('Se actualizó la descripción', 'Abre la celda de nuevo para editar la última versión.', 'warning')" />
                 <PropertyCell v-else :id="'cell-' + column.id + '-' + row.key" :page="page" :entry="row.entry" :property="column" @change="touch" />
@@ -379,7 +385,7 @@ function release(): void {
       </tbody>
       <template v-if="entries.length && (!readonly || hasSummaries)" #footer>
         <tr class="knote-sheet-totals" :data-used="hasSummaries || undefined">
-          <td v-for="column in columns" :key="column.id" :data-column="column.id" :data-kind="column.kind">
+          <td v-for="column in columns" :key="column.id" :data-column="column.id" :data-kind="kindOf(column)">
             <DropdownMenu v-if="!readonly" :id="'summary-' + column.id" :label="'Cálculo de ' + column.name" :items="summaryItems(column)" align="end" variant="surface" @select="setSummary(column, $event)">
               <template #trigger><template v-if="summaries[column.id]"><small>{{ SUMMARY_LABELS[summaries[column.id]] }}</small><b>{{ summaryText(entries, column) }}</b></template><small v-else>Calcular</small></template>
             </DropdownMenu>

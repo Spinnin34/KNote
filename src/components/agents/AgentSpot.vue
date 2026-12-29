@@ -32,6 +32,6 @@ onBeforeUnmount(stop);
 
 <template>
   <Transition name="knote-agent-spot">
-    <div v-if="spot && place" class="knote-agent-spot" :style="{ '--agent': AGENT_COLORS[spot.brand], transform: `translate3d(${place.x}px, ${place.y}px, 0)` }" aria-hidden="true"><span><AgentLogo :brand="spot.brand" size="xs" />{{ spot.name }}</span></div>
+    <div v-if="spot && place" class="knote-agent-spot" :style="{ '--agent': AGENT_COLORS[spot.brand], transform: `translate3d(${place.x}px, ${place.y}px, 0)` }" aria-hidden="true"><div :key="spot.turn"><svg viewBox="0 0 16 16" width="16" height="16"><path d="M2.2 1.6 13.9 7a.7.7 0 0 1-.1 1.3L8.9 9.7l-2.2 4.6a.7.7 0 0 1-1.3-.1L1.3 2.5a.7.7 0 0 1 .9-.9Z" /></svg><span><AgentLogo :brand="spot.brand" size="xs" />{{ spot.name }}</span></div></div>
   </Transition>
 </template>

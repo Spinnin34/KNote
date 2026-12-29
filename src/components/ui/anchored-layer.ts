@@ -67,10 +67,17 @@ export function getAnchoredLayerPosition(
     ? options.side
     : alternate;
 
+  // Rather than sliding over its own trigger, a tall layer stays beside it and scrolls.
+  const vertical = side === "top" || side === "bottom";
+  const maxHeight = vertical
+    ? Math.min(area.height - padding * 2, Math.max(220, availableSpace(anchorRect, side, padding) - options.sideOffset))
+    : area.height - padding * 2;
+  const shownHeight = Math.min(height, maxHeight);
+
   let left = anchorRect.left;
   let top = anchorRect.bottom + options.sideOffset;
 
-  if (side === "top") top = anchorRect.top - height - options.sideOffset;
+  if (side === "top") top = anchorRect.top - shownHeight - options.sideOffset;
   if (side === "left") left = anchorRect.left - width - options.sideOffset;
   if (side === "right") left = anchorRect.right + options.sideOffset;
 
@@ -98,9 +105,9 @@ export function getAnchoredLayerPosition(
     ),
     top: Math.min(
       Math.max(top, area.top + padding),
-      Math.max(area.top + padding, area.bottom - height - padding),
+      Math.max(area.top + padding, area.bottom - shownHeight - padding),
     ),
     maxWidth: window.innerWidth - padding * 2,
-    maxHeight: area.height - padding * 2,
+    maxHeight,
   };
 }

@@ -217,10 +217,10 @@ function useTemplate(id: DatabaseTemplateId): void {
         <DropdownMenu id="add-view" label="Añadir vista" :items="addItems" align="start" variant="surface" @select="addView"><template #trigger><Icon :icon="Plus" size="sm" /></template></DropdownMenu>
       </div>
       <div class="knote-db-tools">
-        <span class="knote-db-count">{{ countLabel(entries.length) }}</span>
+        <span v-if="page.entries.length" class="knote-db-count">{{ countLabel(entries.length) }}</span>
         <label class="knote-db-search"><Icon :icon="Search" size="sm" /><input v-model="query" type="search" placeholder="Buscar" aria-label="Buscar elementos" /></label>
-        <Popup id="database-filter" v-model="filterOpen" label="Filtros" align="end" size="lg" :initial-focus="false"><template #trigger><Icon :icon="Filter" size="sm" /><span>Filtrar</span><b v-if="view.filters.length">{{ view.filters.length }}</b></template><FilterPanel /></Popup>
-        <Popup id="database-sort" v-model="sortOpen" label="Orden" align="end" size="lg" :initial-focus="false"><template #trigger><Icon :icon="ArrowUpDown" size="sm" /><span>Ordenar</span><b v-if="view.sorts.length">{{ view.sorts.length }}</b></template><SortPanel /></Popup>
+        <Popup id="database-filter" v-model="filterOpen" label="Filtros" align="end" :size="view.filters.length ? 'lg' : 'sm'" :initial-focus="false"><template #trigger><Icon :icon="Filter" size="sm" /><span>Filtrar</span><b v-if="view.filters.length">{{ view.filters.length }}</b></template><FilterPanel /></Popup>
+        <Popup id="database-sort" v-model="sortOpen" label="Orden" align="end" :size="view.sorts.length ? 'lg' : 'sm'" :initial-focus="false"><template #trigger><Icon :icon="ArrowUpDown" size="sm" /><span>Ordenar</span><b v-if="view.sorts.length">{{ view.sorts.length }}</b></template><SortPanel /></Popup>
         <Popup id="database-settings" v-model="settingsOpen" label="Personalizar la vista" align="end" size="md" :initial-focus="false"><template #trigger><Icon :icon="SlidersHorizontal" size="sm" /><span>Personalizar</span></template><ViewSettings /></Popup>
         <DropdownMenu id="database-more" label="Más opciones" :items="moreItems" align="end" variant="surface" @select="onMore"><template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template></DropdownMenu>
         <Button variant="solid" color="primary" size="sm" :prefix-icon="Plus" @click="create()"><span class="knote-db-new">Nuevo</span></Button>

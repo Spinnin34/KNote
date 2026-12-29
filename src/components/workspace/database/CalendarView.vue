@@ -75,8 +75,8 @@ const createOn = (day: string) => create((entry) => { setPropertyValue(page.valu
   <div class="knote-month">
     <header>
       <h2 aria-live="polite">{{ title }}</h2>
-      <Button variant="soft" color="neutral" size="sm" class="knote-quiet-button" @click="goToday">Hoy</Button>
       <Button variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="ChevronLeft" aria-label="Mes anterior" @click="step(-1)" />
+      <Button variant="soft" color="neutral" size="sm" class="knote-quiet-button knote-month-today" @click="goToday">Hoy</Button>
       <Button variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="ChevronRight" aria-label="Mes siguiente" @click="step(1)" />
     </header>
     <div class="knote-month-grid">
@@ -87,21 +87,21 @@ const createOn = (day: string) => create((entry) => { setPropertyValue(page.valu
         <Button v-if="editable" variant="soft" color="neutral" size="sm" class="knote-month-add" :prefix-icon="Plus" :aria-label="'Añadir el ' + day.label" @click="createOn(day.key)" />
         <div>
           <button v-for="entry in day.entries.slice(0, 4)" :key="entry.id" type="button" :data-entry-id="entry.id" class="knote-month-entry" :data-tone="entryTone(page, entry, view.colorBy ?? 'status')" :data-done="entry.status === 'Hecho' || undefined" :draggable="editable" :title="entry.title"
-            @click="open(entry)" @keydown="moveKey($event, entry)" @dragstart="dragged = entry.id; $event.dataTransfer?.setData('text/plain', entry.id)" @dragend="dragged = null; over = ''">{{ entry.title || 'Sin título' }}</button>
+            @click="open(entry)" @keydown="moveKey($event, entry)" @dragstart="dragged = entry.id; $event.dataTransfer?.setData('text/plain', entry.id)" @dragend="dragged = null; over = ''"><span>{{ entry.title || 'Sin título' }}</span></button>
           <button v-if="day.entries.length > 4" type="button" class="knote-month-more" @click="selected = day.key">+{{ day.entries.length - 4 }} más</button>
         </div>
       </section>
     </div>
     <section class="knote-month-agenda" :data-always="agenda.length > 4 || undefined">
       <h3>{{ selectedLabel }}</h3>
-      <button v-for="entry in agenda" :key="entry.id" type="button" :data-entry-id="entry.id" class="knote-month-entry" :data-tone="entryTone(page, entry, view.colorBy ?? 'status')" @click="open(entry)">{{ entry.title || 'Sin título' }}</button>
+      <button v-for="entry in agenda" :key="entry.id" type="button" :data-entry-id="entry.id" class="knote-month-entry" :data-tone="entryTone(page, entry, view.colorBy ?? 'status')" @click="open(entry)"><span>{{ entry.title || 'Sin título' }}</span></button>
       <p v-if="!agenda.length">Nada este día.</p>
       <Button v-if="editable" variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="createOn(selected)">Añadir</Button>
     </section>
     <section v-if="undated.length" class="knote-month-undated" @dragover="dragged && $event.preventDefault()" @drop.prevent="drop('')">
       <h3>Sin {{ property.name.toLocaleLowerCase('es') }} · {{ undated.length }}</h3>
       <div>
-        <button v-for="entry in undated.slice(0, 40)" :key="entry.id" type="button" :data-entry-id="entry.id" class="knote-month-entry" :data-tone="entryTone(page, entry, view.colorBy ?? 'status')" :draggable="editable" @click="open(entry)" @dragstart="dragged = entry.id; $event.dataTransfer?.setData('text/plain', entry.id)" @dragend="dragged = null; over = ''">{{ entry.title || 'Sin título' }}</button>
+        <button v-for="entry in undated.slice(0, 40)" :key="entry.id" type="button" :data-entry-id="entry.id" class="knote-month-entry" :data-tone="entryTone(page, entry, view.colorBy ?? 'status')" :draggable="editable" @click="open(entry)" @dragstart="dragged = entry.id; $event.dataTransfer?.setData('text/plain', entry.id)" @dragend="dragged = null; over = ''"><span>{{ entry.title || 'Sin título' }}</span></button>
         <small v-if="undated.length > 40">y {{ undated.length - 40 }} más</small>
       </div>
     </section>

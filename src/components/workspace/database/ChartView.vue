@@ -25,7 +25,8 @@ const LIMIT = 24;
 const shown = computed(() => rows.value.slice(0, LIMIT));
 const peak = computed(() => Math.max(0, ...shown.value.map((row) => Math.abs(row.value))));
 const total = computed(() => rows.value.reduce((sum, row) => sum + row.value, 0));
-const share = (value: number) => adds.value && total.value > 0 && value >= 0 ? formatNumber(value / total.value * 100, { type: 'percent', decimals: 0 }) + ' del total' : '';
+const part = (value: number) => adds.value && total.value > 0 && value >= 0 ? formatNumber(value / total.value * 100, { type: 'percent', decimals: 0 }) : '';
+const share = (value: number) => part(value) && part(value) + ' del total';
 const name = computed(() => measure.value.kind === 'count' ? 'Elementos' : `${SUMMARY_LABELS[measure.value.kind]} de ${measured.value.name}`);
 const tiles = computed(() => {
   const numeric = measured.value.kind === 'number';
@@ -38,14 +39,14 @@ const usable = computed(() => properties.value.length > 0 && entries.value.lengt
 </script>
 
 <template>
-  <figure class="knote-chart">
-    <figcaption>{{ name }} por {{ by.name.toLocaleLowerCase('es') }}</figcaption>
-    <dl class="knote-chart-tiles"><div v-for="tile in tiles" :key="tile.label"><dt>{{ tile.label }}</dt><dd>{{ tile.text }}</dd></div></dl>
+  <figure class="knote-chart" :aria-label="name + ' por ' + by.name.toLocaleLowerCase('es')">
+    <dl class="knote-chart-tiles"><div v-for="(tile, index) in tiles" :key="tile.label"><dt v-if="!index"><span class="knote-chart-title">{{ name }} por {{ by.name.toLocaleLowerCase('es') }}</span></dt><dt v-else>{{ tile.label }}</dt><dd>{{ tile.text }}</dd></div></dl>
     <ol v-if="usable" class="knote-chart-bars">
-      <li v-for="row in shown" :key="row.id" tabindex="0" :style="{ '--knote-bar': peak ? Math.abs(row.value) / peak : 0 }" :data-negative="row.value < 0 || undefined">
-        <span class="knote-chart-name" :title="row.name"><i v-if="row.color" :data-tone="row.color" aria-hidden="true" />{{ row.name }}</span>
+      <li v-for="(row, index) in shown" :key="row.id" tabindex="0" :data-tone="row.color" :style="{ '--knote-bar': peak ? Math.abs(row.value) / peak : 0, '--knote-turn': index }" :data-negative="row.value < 0 || undefined">
+        <span class="knote-chart-name" :title="row.name"><i v-if="row.color" aria-hidden="true" /><span>{{ row.name }}</span></span>
         <span class="knote-chart-track" aria-hidden="true"><i /></span>
         <b>{{ row.text }}</b>
+        <small>{{ part(row.value) }}</small>
         <span class="knote-chart-tip"><strong>{{ row.name }}</strong>{{ row.text }}<template v-if="measure.kind !== 'count'"> · {{ countLabel(row.entries.length) }}</template><template v-if="share(row.value)"> · {{ share(row.value) }}</template></span>
       </li>
     </ol>
