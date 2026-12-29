@@ -31,7 +31,9 @@ async function respond(request: Request) {
   if (!await asset.exists()) return new Response(null, { status: 404 });
   const headers = new Headers({
     'Content-Type': asset.type,
-    'Cache-Control': shared ? 'private, no-store' : path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+    'Cache-Control': shared ? 'private, no-store' : path.startsWith('/assets/') ? 'public, max-age=31536000, immutable'
+      // The films and covers of the home page weigh too much to download on every visit.
+      : /^\/(?:media|plantillas)\//.test(path) ? 'public, max-age=604800' : 'no-cache',
   });
   if (shared) {
     headers.set('Referrer-Policy', 'no-referrer');

@@ -2,16 +2,21 @@
 import { isSharedPageId } from '@/domain/live/shared-pages';
 import { computed, ref } from 'vue';
 import type { LucideIcon } from '@lucide/vue';
+import HomeFilm from '@/components/home/HomeFilm.vue';
+import RibbedGlass from '@/components/home/RibbedGlass.vue';
+import StarterPicker from '@/components/home/StarterPicker.vue';
 import Button from '@/components/ui/Button.vue';
 import Card from '@/components/ui/Card.vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Input from '@/components/ui/Input.vue';
 import Link from '@/components/ui/Link.vue';
+import Modal from '@/components/ui/Modal.vue';
 import Progress from '@/components/ui/Progress.vue';
 import Tabs from '@/components/ui/Tabs.vue';
+import type { StarterId } from '@/domain/workspace/starters';
 import type { PageType, TodayTask, WorkspacePage } from '@/domain/workspace/types';
-import { ArrowUpRight, Clock3, CornerDownLeft, Files, Plus, Star, StickyNote, X } from '@lucide/vue';
+import { ArrowUpRight, Clock3, CornerDownLeft, Files, LayoutTemplate, Plus, Star, StickyNote, X } from '@lucide/vue';
 
 const {
   dateLabel,
@@ -25,6 +30,8 @@ const {
   pageIconStyle,
   pageTypeLabel,
   formatRelative,
+  firstTime = false,
+  startingUp = false,
 } = defineProps<{
   dateLabel: string;
   greeting: string;
@@ -37,9 +44,13 @@ const {
   pageIconStyle: (page: WorkspacePage) => Record<string, string>;
   pageTypeLabel: (type: PageType) => string;
   formatRelative: (timestamp: number) => string;
+  /** Nothing here yet and nobody has said how to start. */
+  firstTime?: boolean;
+  startingUp?: boolean;
 }>();
 
 const view = ref('recent');
+const templatesOpen = ref(false);
 const taskDraft = ref('');
 const folders = computed(() => new Map(pages.filter(page => page.type === 'folder').map(page => [page.id, page])));
 const allPages = computed(() => pages.filter(page => page.type !== 'folder'));
@@ -53,6 +64,7 @@ const completedEntries = computed(() => focusProject?.entries.filter((entry) => 
 const quickCapture = defineModel<string>('quickCapture', { required: true });
 const emit = defineEmits<{
   'create-page': [];
+  'pick-starter': [id: StarterId | null];
   'select-page': [id: string];
   'capture-quick-note': [];
   'toggle-favorite': [page: WorkspacePage];
@@ -62,6 +74,10 @@ const emit = defineEmits<{
 }>();
 
 function openCreatePage(): void { emit('create-page'); }
+function pickStarter(id: StarterId | null): void {
+  templatesOpen.value = false;
+  emit('pick-starter', id);
+}
 function setActive(id: string): void { emit('select-page', id); }
 function captureQuickNote(): void {
   if (quickCapture.value.trim()) emit('capture-quick-note');
@@ -83,19 +99,29 @@ function todayTaskChanged(id: string, done: boolean): void { emit('today-task-ch
 
 <template>
   <div class="knote-home-dashboard">
-    <header class="knote-home-heading">
-      <div>
+    <section class="knote-home-hero" aria-label="Inicio">
+      <RibbedGlass />
+      <header class="knote-home-heading">
         <p>{{ dateLabel }}</p>
         <h1>{{ greeting }}</h1>
-      </div>
-      <Button variant="solid" size="sm" :prefix-icon="Plus" aria-label="Nueva página" @click="openCreatePage()"><span>Nueva página</span></Button>
-    </header>
-    <Card variant="glass" padding="sm" class="knote-quick-capture">
-      <Icon :icon="StickyNote" size="md" />
-      <Input id="quick-capture" v-model="quickCapture" label="Captura rápida" placeholder="Escribe una idea…" size="sm" variant="surface" @keydown.enter="onCaptureEnter" />
-      <Button variant="soft" color="neutral" size="sm" :prefix-icon="CornerDownLeft" aria-label="Guardar idea" title="Guardar idea (Intro)" :disabled="!quickCapture.trim()" @click="captureQuickNote" />
-    </Card>
-    <div class="knote-dashboard-grid">
+        <div class="knote-home-actions">
+          <Button variant="solid" size="md" :prefix-icon="Plus" @click="openCreatePage()">Nueva página</Button>
+          <Button v-if="!firstTime" variant="glass" color="neutral" size="md" :prefix-icon="LayoutTemplate" aria-haspopup="dialog" @click="templatesOpen = true">Plantillas</Button>
+        </div>
+      </header>
+      <HomeFilm class="knote-home-film" src="/media/portada.mp4" loop="/media/portada-720.mp4" poster="/media/portada.webp" title="Esto es KNote" duration="0:20" />
+      <Card variant="glass" padding="sm" class="knote-quick-capture">
+        <Icon :icon="StickyNote" size="md" />
+        <Input id="quick-capture" v-model="quickCapture" label="Captura rápida" placeholder="Escribe una idea…" size="sm" variant="surface" @keydown.enter="onCaptureEnter" />
+        <Button variant="soft" color="neutral" size="sm" :prefix-icon="CornerDownLeft" aria-label="Guardar idea" title="Guardar idea (Intro)" :disabled="!quickCapture.trim()" @click="captureQuickNote" />
+      </Card>
+    </section>
+
+    <section v-if="firstTime" class="knote-home-band" aria-labelledby="home-start">
+      <h2 id="home-start">¿Cómo quieres empezar?</h2>
+      <StarterPicker first :busy="startingUp" @pick="pickStarter" />
+    </section>
+    <div v-else class="knote-dashboard-grid">
       <Tabs id="home-pages" v-model="view" :items="views" label="Páginas" type="underline" size="sm" :panel-surface="false" class="knote-home-tabs">
         <template v-for="tab in views" :key="tab.id" #[tab.id]>
           <p v-if="!tab.pages.length" class="knote-home-empty">
@@ -159,5 +185,14 @@ function todayTaskChanged(id: string, done: boolean): void { emit('today-task-ch
         </section>
       </div>
     </div>
+
+    <section class="knote-home-band" aria-labelledby="home-film">
+      <h2 id="home-film">KNote en 38 segundos</h2>
+      <HomeFilm src="/media/lanzamiento.mp4" poster="/media/lanzamiento.webp" title="KNote en 38 segundos" duration="0:38" />
+    </section>
+
+    <Modal id="home-templates" v-model="templatesOpen" title="Plantillas" description="Se añaden a tu espacio en una carpeta propia, sin tocar lo que ya tienes." variant="glass" color="neutral" size="lg" close-label="Cerrar plantillas">
+      <StarterPicker v-if="templatesOpen" :busy="startingUp" @pick="pickStarter" />
+    </Modal>
   </div>
 </template>

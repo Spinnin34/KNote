@@ -72,6 +72,18 @@ describe('HomeDashboard', () => {
     expect(wrapper.find('#quick-capture').exists()).toBe(true);
   });
 
+  it('lets someone new start with nothing or with a template', async () => {
+    const wrapper = mountDashboard();
+    expect(wrapper.find('.starter').exists()).toBe(false);
+    await wrapper.setProps({ firstTime: true, todayTasks: [], pages: [], focusProject: null });
+    expect(wrapper.find('.knote-dashboard-grid').exists()).toBe(false);
+    await wrapper.get('.starter-body button').trigger('click');
+    await wrapper.get('input[value="viaje"]').setValue();
+    expect(wrapper.get('.starter-preview').text()).toContain('Itinerario');
+    await wrapper.get('.starter-body button').trigger('click');
+    expect(wrapper.emitted('pick-starter')).toEqual([[null], ['viaje']]);
+  });
+
   it('only captures nonempty ideas on a deliberate Enter', async () => {
     const wrapper = mountDashboard();
     const input = wrapper.get('#quick-capture');

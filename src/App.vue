@@ -83,6 +83,7 @@ import { useKarmancosAuth } from '@/composables/useKarmancosAuth';
 import { pushAddress, useBackToClose } from '@/composables/useBackToClose';
 import { pageToResume, saveLastPage } from '@/lib/last-page';
 import { makeId } from '@/domain/workspace/ids';
+import { STARTERS, buildStarter, readStarterDone, saveStarterDone, type StarterId } from '@/domain/workspace/starters';
 import type { CloudSnapshot } from '@/lib/cloud-cache';
 
 const BlockEditor = defineAsyncComponent({ loader: () => import('@/components/BlockEditor.vue'), delay: 120, timeout: 15000 });
@@ -1209,6 +1210,41 @@ function onCommandSelect(item: { id: string }): void {
     openCreatePage(type);
   }
 }
+const starterDone = ref(readStarterDone());
+const startingUp = ref(false);
+/** A space with nothing of its own, on a device where nobody has chosen yet how to begin. */
+const firstTime = computed(() => !starterDone.value && !ownPages(pages.value).length && !todayTasks.value.length);
+/** Fills the space with a template, or leaves it as it is when the choice was to start with nothing. */
+async function pickStarter(id: StarterId | null): Promise<void> {
+  if (startingUp.value) return;
+  const starter = STARTERS.find((item) => item.id === id);
+  if (starter) {
+    startingUp.value = true;
+    const { pages: added, todayTasks: tasks, databaseViewStates: views, mainId } = buildStarter(starter.id);
+    try {
+      const response = await fetch(starter.cover);
+      if (!response.ok) throw new Error('cover');
+      const assetId = await saveBlockImage(await response.blob());
+      const main = added.find((page) => page.id === mainId);
+      if (main) main.banner = 'knote-asset:' + assetId;
+    } catch { /* Without a connection the pages are just as useful without their cover. */ }
+    startingUp.value = false;
+    pages.value.unshift(...added);
+    const room = Math.max(0, 500 - todayTasks.value.length);
+    todayTasks.value.push(...tasks.slice(0, room));
+    databaseViewStates.value = { ...databaseViewStates.value, ...views };
+    setActive(mainId);
+    notify('Plantilla añadida', `${starter.label}: ${added.length - 1} páginas en su carpeta.`);
+  }
+  starterDone.value = true;
+  saveStarterDone();
+  persist();
+  if (starter) return;
+  // The button that was pressed is gone: go back to the top, ready for the first idea.
+  await nextTick();
+  document.getElementById('knote-content')?.focus({ preventScroll: true });
+  window.scrollTo({ top: 0 });
+}
 function addTodayTask(title: string): void {
   if (!title.trim() || title.length > 500 || todayTasks.value.length >= 500) return;
   todayTasks.value.push({ id: makeId(), title: title.trim(), done: false, group: '' });
@@ -1598,6 +1634,9 @@ onBeforeUnmount(() => {
           :page-icon-style="pageIconStyle"
           :page-type-label="pageTypeLabel"
           :format-relative="formatRelative"
+          :first-time="firstTime"
+          :starting-up="startingUp"
+          @pick-starter="pickStarter"
           @create-page="openCreatePage"
           @select-page="setActive"
           @capture-quick-note="captureQuickNote"

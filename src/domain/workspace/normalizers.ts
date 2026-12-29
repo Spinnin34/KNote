@@ -1,6 +1,5 @@
 import { BOARD_STATUSES, DATABASE_VIEWS_STORAGE_KEY, DEFAULT_DATABASE_PROPERTIES, PAGE_STORAGE_KEY, PREFERENCES_STORAGE_KEY, TASK_PRIORITIES, TASK_STORAGE_KEY, defaultPreferences } from '@/domain/workspace/constants';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
-import { samplePages, sampleTodayTasks } from '@/domain/workspace/samples';
 import type { BoardStatus, DatabaseField, DatabaseFilter, DatabaseProperty, DatabaseSort, DatabaseViewState, PageEntry, PageSubtask, PageType, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
 import { getInitialWorkspaceValue, isDesktopRuntime } from '@/lib/desktop-vault';
 import { makeId } from '@/domain/workspace/ids';
@@ -65,11 +64,9 @@ function normalizeEntry(value: unknown, fallbackId?: string): PageEntry | null {
     iconColor: typeof raw.iconColor === 'string' && /^#[\da-f]{6}$/i.test(raw.iconColor) ? raw.iconColor.toLowerCase() : undefined,
   };
 }
-function cloneSamplePage(page: WorkspacePage): WorkspacePage {
-  return { ...page, entries: page.entries.map((entry) => normalizeEntry(entry)).filter((entry): entry is PageEntry => Boolean(entry)) };
-}
 export function normalizePages(stored: unknown): WorkspacePage[] {
-  if (!Array.isArray(stored)) return samplePages.map(cloneSamplePage);
+  // A new space opens empty: what goes in it is chosen on the home page.
+  if (!Array.isArray(stored)) return [];
   const supportedTypes: readonly PageType[] = ['folder', 'doc', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks'];
   const normalized = stored.filter((page: unknown): page is Record<string, unknown> => isRecord(page) && typeof page.title === 'string').map((page) => {
     const type = typeof page.type === 'string' && supportedTypes.includes(page.type as PageType) ? page.type as PageType : 'doc';
@@ -119,7 +116,7 @@ export function normalizeTodayTasks(parsed: unknown): TodayTask[] {
       && typeof task.id === 'string' && typeof task.title === 'string' && typeof task.group === 'string'))
     .slice(0, 500)
     .map((task) => ({ id: task.id, title: task.title, done: Boolean(task.done), group: task.group }));
-  return sampleTodayTasks.map((task) => ({ ...task }));
+  return [];
 }
 export function readTodayTasks(): TodayTask[] {
   return normalizeTodayTasks(readStoredValue<unknown>('todayTasks', TASK_STORAGE_KEY));

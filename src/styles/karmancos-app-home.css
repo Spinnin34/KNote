@@ -1,0 +1,31 @@
+/* The home page: a poster of ribbed glass with the day on it, and below, the work. */
+.knote-canvas--home .knote-home-dashboard { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(2.25rem, 5cqi, 3.5rem); }
+
+/* ── Poster ───────────────────────────────────────────────────────────────── */
+.knote-home-hero { position: relative; isolation: isolate; display: grid; overflow: hidden; gap: 1.5rem; padding: clamp(1.15rem, 3cqi, 1.75rem); border-radius: 1.35rem; background: #0a0a0b; color: #f5f5f6; box-shadow: inset 0 0 0 1px var(--knote-hairline); }
+.knote-home-hero .knote-home-heading { display: block; min-width: 0; }
+.knote-home-hero .knote-home-heading p { margin: 0; color: #c9c9ce; font-size: .84rem; }
+.knote-home-hero .knote-home-heading h1 { max-width: 6.5em; margin: .55rem 0 1.4rem; font-size: clamp(3rem, 9.2cqi, 5.6rem); font-weight: 560; letter-spacing: -.062em; line-height: .92; }
+.knote-home-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.knote-home-actions [data-balsa="button"] { font-size: .88rem; }
+.knote-home-actions [data-balsa="button"]:not(:first-child) { border: 1px solid rgb(255 255 255 / .16) !important; background: rgb(10 10 11 / .72) !important; }
+.knote-home-actions [data-balsa="button"]:not(:first-child):hover { background: rgb(38 38 41 / .92) !important; }
+.knote-home-dashboard .knote-home-hero .knote-quick-capture { margin: 0; border-color: rgb(255 255 255 / .16) !important; background: rgb(12 12 13 / .86) !important; }
+.knote-home-hero .knote-quick-capture :is(div, input) { background: transparent !important; backdrop-filter: none; }
+@container (min-width: 46rem) {
+  .knote-home-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); align-items: start; column-gap: 1.5rem; row-gap: clamp(4rem, 11cqi, 7.5rem); }
+  .knote-home-hero .knote-quick-capture { grid-column: 1 / -1; }
+}
+
+/* ── Bands ────────────────────────────────────────────────────────────────── */
+.knote-home-band { min-width: 0; }
+.knote-home-band > h2 { margin: 0 0 1.1rem; font-size: clamp(1.6rem, 4cqi, 2.3rem); font-weight: 580; letter-spacing: -.045em; line-height: 1.05; }
+.knote-canvas--home .knote-dashboard-grid h2 { font-size: 1.15rem; font-weight: 580; letter-spacing: -.025em; }
+
+/* How far a project has come, seen through the same glass. */
+.knote-focus-card .knote-project-progress [role="progressbar"] { height: .8rem; border-radius: .3rem; }
+.knote-focus-card .knote-project-progress [role="progressbar"]::after {
+  position: absolute; inset: 0; background: repeating-linear-gradient(90deg, transparent 0 .5rem, rgb(0 0 0 / .42) .68rem, rgb(255 255 255 / .22) .7rem .75rem); content: ""; pointer-events: none;
+}
+
+#home-templates { max-width: 58rem; }

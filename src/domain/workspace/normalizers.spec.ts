@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { normalizeDatabaseViewStates, normalizePages, normalizeTodayTasks } from '@/domain/workspace/normalizers';
 import { databaseTags, updateDatabaseTag } from '@/domain/workspace/database-tags';
 import { taskPath, walkTasks } from '@/domain/workspace/task-tree';
-import { samplePages } from '@/domain/workspace/samples';
 
 describe('workspace normalizers', () => {
   it('keeps custom properties, unchecked values and their visibility after a reload', () => {
@@ -25,12 +24,10 @@ describe('workspace normalizers', () => {
     expect(page.entries[0].tag).toBeUndefined();
   });
 
-  it('provides editable copies of sample data only when storage is absent', () => {
-    const pages = normalizePages(null);
-
-    expect(pages).toHaveLength(samplePages.length);
-    expect(pages[0]).not.toBe(samplePages[0]);
+  it('opens a new space empty instead of filling it with examples', () => {
+    expect(normalizePages(null)).toEqual([]);
     expect(normalizePages([])).toEqual([]);
+    expect(normalizeTodayTasks(null)).toEqual([]);
   });
 
   it('normalizes malformed records and keeps valid user content', () => {

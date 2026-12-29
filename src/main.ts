@@ -8,6 +8,7 @@ import './styles/karmancos-app-cloud.css';
 import './styles/karmancos-app-live.css';
 import './styles/karmancos-app-harmony.css';
 import './styles/karmancos-app-ink.css';
+import './styles/karmancos-app-home.css';
 import './styles/karmancos-app-touch.css';
 import './styles/karmancos-app-phone.css';
 import './styles/karmancos-app-access.css';
