@@ -160,12 +160,20 @@ button, input, textarea { font: inherit; }
   flex-direction: column;
   gap: 1rem;
 }
-.knote-account-profile {
-  display: flex;
+.knote-account-profile[data-balsa="link"] {
+  width: auto;
   min-width: 0;
-  align-items: center;
+  height: auto;
+  justify-content: flex-start;
   gap: .9rem;
+  margin: -.5rem;
+  padding: .5rem;
+  text-decoration: none;
 }
+.knote-account-profile[data-balsa="link"]:hover { background: var(--balsa-material-surface); }
+.knote-account-profile > svg:last-child { flex: none; margin-left: auto; color: var(--balsa-role-secondary); }
+.knote-account-refresh { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.knote-account-refresh > [data-balsa="button"] { flex: none; }
 .knote-account-profile-avatar { flex: 0 0 auto; border: 1px solid var(--balsa-role-border); }
 .knote-account-profile-copy {
   display: flex;

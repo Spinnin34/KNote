@@ -10,6 +10,9 @@ export interface KarmancosProfile {
   picture: string | null;
 }
 
+/** Where people edit their name, photo and security; KNote only reads them. */
+const MANAGE_URL = 'https://id.karmancos.space/cuenta#personal';
+
 type AuthStatus = 'loading' | 'ready' | 'signing-in' | 'signed-in' | 'signed-out' | 'unconfigured';
 
 interface SessionResponse {
@@ -197,5 +200,6 @@ export function useKarmancosAuth() {
     initialize,
     signIn,
     signOut,
+    manageUrl: MANAGE_URL,
   };
 }

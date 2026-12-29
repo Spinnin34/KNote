@@ -25,6 +25,7 @@ import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import DatePicker from '@/components/ui/DatePicker.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Input from '@/components/ui/Input.vue';
+import Link from '@/components/ui/Link.vue';
 import Textarea from '@/components/ui/Textarea.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Progress from '@/components/ui/Progress.vue';
@@ -152,6 +153,8 @@ const createModalOpen = ref(false);
 const preferencesOpen = ref(false);
 const shortcutsOpen = ref(false);
 const accountModalOpen = ref(false);
+/** Turns on after visiting Karmancos ID: KNote keeps the profile it received when signing in. */
+const profileMayHaveChanged = ref(false);
 const dataTransferOpen = ref(false);
 const entryModalOpen = ref(false);
 const entryEditingId = ref<string | null>(null);
@@ -206,6 +209,7 @@ const {
   initialize: initializeKarmancosAuth,
   signIn: signInWithKarmancos,
   signOut: signOutFromKarmancos,
+  manageUrl: karmancosManageUrl,
 } = useKarmancosAuth();
 const persistenceEnabled = ref(isDesktopRuntime());
 
@@ -1492,7 +1496,15 @@ onBeforeUnmount(() => {
     >
       <div class="knote-account-modal-content">
         <template v-if="karmancosProfile">
-          <div class="knote-account-profile">
+          <Link
+            :href="karmancosManageUrl"
+            external
+            color="neutral"
+            :suffix-icon="ArrowUpRight"
+            class="knote-account-profile"
+            title="Se abre en otra pestaña"
+            @navigate="profileMayHaveChanged = true"
+          >
             <Avatar
               :src="karmancosProfile.picture ?? undefined"
               :label="karmancosAvatarLabel"
@@ -1502,10 +1514,21 @@ onBeforeUnmount(() => {
               loading="eager"
               class="knote-account-profile-avatar"
             />
-            <div class="knote-account-profile-copy">
+            <span class="knote-account-profile-copy">
               <strong>{{ karmancosDisplayName }}</strong>
-              <small>{{ karmancosProfile.username ? '@' + karmancosProfile.username : 'Cuenta conectada' }}</small>
-            </div>
+              <small>Gestionar en Karmancos ID</small>
+            </span>
+          </Link>
+          <div v-if="profileMayHaveChanged" class="knote-account-refresh" role="status">
+            <p class="knote-account-message">¿Has cambiado tus datos? Actualízalos para verlos en KNote.</p>
+            <Button
+              variant="soft"
+              color="neutral"
+              size="sm"
+              :loading="karmancosAuthStatus === 'signing-in'"
+              :disabled="karmancosAuthStatus === 'signing-in'"
+              @click="signInWithKarmancos"
+            >Actualizar</Button>
           </div>
           <dl class="knote-account-details">
             <div><dt>Nombre de usuario</dt><dd>{{ karmancosProfile.username ? '@' + karmancosProfile.username : 'No disponible' }}</dd></div>
