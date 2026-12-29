@@ -1,4 +1,4 @@
-import type { BoardStage, BoardStatus, DatabaseField, DatabaseProperty, FieldType, PageEntry, Tone, WorkspacePage } from '../workspace/types';
+import type { BoardStage, BoardStatus, DatabaseField, DatabaseProperty, FieldOption, FieldType, PageEntry, NamedTone, Tone, WorkspacePage } from '../workspace/types';
 import { evaluateFormula, type FormulaValue } from './formula.js';
 
 /** What a board or table knows about its properties: built-in ones and those made by the user are read in the same way. */
@@ -7,10 +7,16 @@ export type PropertyId = 'title' | DatabaseProperty | (string & {});
 export interface Property { id: PropertyId; name: string; kind: PropertyKind; type: FieldType | 'title' | DatabaseProperty; field?: DatabaseField }
 export interface Choice { id: string; name: string; color?: Tone }
 
-export const TONES: readonly Tone[] = ['gray', 'brown', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'red'];
-export const TONE_LABELS: Record<Tone, string> = {
+export const TONES: readonly NamedTone[] = ['gray', 'brown', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'red'];
+const TONE_LABELS: Record<NamedTone, string> = {
   gray: 'Gris', brown: 'Marrón', orange: 'Naranja', yellow: 'Amarillo', green: 'Verde', teal: 'Turquesa', blue: 'Azul', purple: 'Morado', pink: 'Rosa', red: 'Rojo',
 };
+/** In this order neighbours stay apart, also for those who confuse some colours. */
+export const STRONG_TONES: readonly Tone[] = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263', '#12b5d6', '#8bbf1f'];
+export const PASTEL_TONES: readonly Tone[] = ['#a9d3ff', '#ffc9a3', '#a0e7dc', '#ffe08a', '#ffb3d1', '#b5ecb5', '#d3c2ff', '#ffb0b0', '#a8ecf7', '#d9ee9c'];
+export const isTone = (value: unknown): value is Tone => TONES.includes(value as NamedTone) || (typeof value === 'string' && /^#[\da-f]{6}$/.test(value));
+export function readTone(value: unknown): Tone { const color = typeof value === 'string' ? value.trim().toLowerCase() : value; return isTone(color) ? color : 'gray'; }
+export const toneLabel = (tone: Tone): string => TONE_LABELS[tone as NamedTone] ?? tone;
 export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
   text: 'Texto', number: 'Número', currency: 'Precio', percent: 'Porcentaje', progress: 'Progreso', rating: 'Valoración', checkbox: 'Casilla', select: 'Selección',
   multiselect: 'Selección múltiple', date: 'Fecha', url: 'Enlace', email: 'Correo', phone: 'Teléfono', image: 'Imagen', formula: 'Fórmula',
@@ -25,12 +31,12 @@ export const BUILT_IN_IDS = Object.keys(BUILT_IN_LABELS) as ('title' | DatabaseP
 const NUMERIC: ReadonlySet<string> = new Set(['number', 'currency', 'percent', 'progress', 'rating', 'formula']);
 
 const DEFAULT_STAGES: readonly BoardStage[] = [
-  { id: 'Por hacer', name: 'Por hacer', color: 'gray', status: 'Por hacer' },
+  { id: 'Por hacer', name: 'Por hacer', color: 'orange', status: 'Por hacer' },
   { id: 'En curso', name: 'En curso', color: 'blue', status: 'En curso' },
   { id: 'Hecho', name: 'Hecho', color: 'green', status: 'Hecho' },
 ];
-const PRIORITIES: readonly Choice[] = [
-  { id: 'Baja', name: 'Baja', color: 'gray' }, { id: 'Media', name: 'Media', color: 'blue' }, { id: 'Alta', name: 'Alta', color: 'orange' }, { id: 'Urgente', name: 'Urgente', color: 'red' },
+const PRIORITIES: readonly FieldOption[] = [
+  { id: 'Baja', name: 'Baja', color: 'teal' }, { id: 'Media', name: 'Media', color: 'blue' }, { id: 'Alta', name: 'Alta', color: 'orange' }, { id: 'Urgente', name: 'Urgente', color: 'red' },
 ];
 
 export const fold = (value: string): string => value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
@@ -71,6 +77,9 @@ export function applyStage(page: Pick<WorkspacePage, 'database'>, entry: PageEnt
   if (page.database?.stages?.length) entry.stage = stage.id;
   return true;
 }
+export function pagePriorities(page: Pick<WorkspacePage, 'database'>): readonly FieldOption[] {
+  return page.database?.priorities?.length ? page.database.priorities : PRIORITIES;
+}
 /** Checklists read `done` and boards read `status`; both describe the same thing. */
 export function applyStatus(entry: PageEntry, status: BoardStatus): void {
   entry.status = status;
@@ -91,7 +100,7 @@ export function optionIds(value: unknown): string[] {
 /** The choices of a property, in the order the user gave them. */
 export function propertyChoices(page: WorkspacePage, property: Property): Choice[] {
   if (property.type === 'status') return pageStages(page).map(({ id, name, color }) => ({ id, name, color }));
-  if (property.type === 'priority') return [...PRIORITIES];
+  if (property.type === 'priority') return [...pagePriorities(page)];
   if (property.type === 'tags') {
     const names = new Set(page.tagOptions ?? []);
     const collect = (entries: readonly PageEntry[]) => { for (const entry of entries) { tagsOf(entry).forEach((tag) => names.add(tag)); collect(entry.subtasks ?? []); } };
@@ -115,7 +124,7 @@ export function propertyValue(page: WorkspacePage, entry: PageEntry, property: P
     case 'title': return entry.title || null;
     case 'content': return entry.content ? plainText(entry.content) || null : null;
     case 'status': return entryStage(page, entry).id;
-    case 'priority': return entry.priority ?? null;
+    case 'priority': return pagePriorities(page).some((choice) => choice.id === entry.priority) ? entry.priority! : null;
     case 'due': return entry.due || null;
     case 'tags': return tagsOf(entry);
   }
@@ -160,7 +169,8 @@ function numberFormat(options: Intl.NumberFormatOptions): Intl.NumberFormat {
   if (!formatter) formatters.set(key, formatter = new Intl.NumberFormat('es-ES', { useGrouping: 'always' as never, ...options }));
   return formatter;
 }
-export function formatNumber(value: number, field?: Pick<DatabaseField, 'type' | 'currency' | 'decimals' | 'format'>): string {
+type NumberLook = Pick<DatabaseField, 'type' | 'currency' | 'decimals' | 'format' | 'unit'>;
+export function formatNumber(value: number, field?: NumberLook): string {
   const type = field?.type === 'formula' ? field.format ?? 'number' : field?.type;
   const digits = field?.decimals === undefined ? undefined : { minimumFractionDigits: field.decimals, maximumFractionDigits: field.decimals };
   if (type === 'currency') {
@@ -168,7 +178,7 @@ export function formatNumber(value: number, field?: Pick<DatabaseField, 'type' |
     try { return numberFormat(options).format(value); } catch { return numberFormat({ ...options, currency: 'EUR' }).format(value); }
   }
   if (type === 'percent' || type === 'progress') return numberFormat({ style: 'percent', maximumFractionDigits: 2, ...digits }).format(value / 100);
-  return numberFormat({ maximumFractionDigits: 2, ...digits }).format(value);
+  return numberFormat({ maximumFractionDigits: 2, ...digits }).format(value) + (field?.unit ? '\u00a0' + field.unit : '');
 }
 const DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
 const dayFormat = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -202,7 +212,7 @@ export function setPropertyValue(page: WorkspacePage, entry: PageEntry, property
     case 'content': entry.content = text; return true;
     case 'status': return applyStage(page, entry, text);
     case 'priority':
-      if (text && !PRIORITIES.some((choice) => choice.id === text)) return false;
+      if (text && !pagePriorities(page).some((choice) => choice.id === text)) return false;
       entry.priority = (text || undefined) as PageEntry['priority'];
       return true;
     case 'due': entry.due = text || undefined; return true;

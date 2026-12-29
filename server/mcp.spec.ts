@@ -242,17 +242,53 @@ describe('MCP tools', () => {
     expect(await stored(id)).toEqual(before);
   });
 
-  it('starts from templates and moves rows between tables by name', async () => {
+  it('builds from pieces and moves rows between tables by name', async () => {
     const { call } = await connect();
-    for (const template of ['catalogo', 'gastos', 'clientes', 'proyecto', 'contenido', 'inventario', 'lecturas', 'suscripciones']) {
-      const id = await create(call, { type: 'database', title: template, template, examples: true });
-      expect((await stored(id)).entries.length, template).toBeGreaterThan(2);
-      for (const view of (await call('read_page', { id })).data.views) expect((await call('query_database', { pageId: id, view: view.name })).error, `${template} ${view.name}`).toBe(false);
+    for (const base of ['seguimiento', 'catalogo', 'registro', 'comparativa']) {
+      const id = await create(call, { type: 'database', title: base, kit: { base, pieces: ['cantidad', 'coste'], names: { categoria: ['Una'] } }, entries: [{ title: 'x', fields: { Cantidad: 3 } }] });
+      for (const view of (await call('read_page', { id })).data.views) expect((await call('query_database', { pageId: id, view: view.name })).error, `${base} ${view.name}`).toBe(false);
     }
     const from = await create(call, { type: 'board', title: 'A', columns: [{ name: 'Hoy' }, { name: 'Fin' }], fields: [{ name: 'Color', type: 'select', options: ['Rojo'] }], entries: [{ title: 'x', column: 'Fin', fields: { Color: 'Rojo' } }] });
     const to = await create(call, { type: 'board', title: 'B', fields: [{ name: 'color', type: 'select', options: ['Azul'] }] });
     await call('move_entries', { pageId: from, ids: [(await stored(from)).entries[0].id], toPageId: to });
     expect((await call('query_database', { pageId: to })).data.rows).toMatchObject([{ title: 'x', status: 'Hecho', fields: { color: 'Rojo' } }]);
+  });
+
+  it('changes statuses, priorities, tabs and charts', async () => {
+    const { call } = await connect();
+    const id = await create(call, {
+      type: 'database', title: 'Pruebas', fields: [{ name: 'Nota', type: 'percent', better: 'higher' }, { name: 'Tiempo', type: 'number', unit: 'ms', better: 'lower' }],
+      entries: [{ title: 'A', status: 'En curso', priority: 'Baja', fields: { Nota: 80, Tiempo: 200 } }, { title: 'B', status: 'Hecho', priority: 'urgente', fields: { Nota: 90, Tiempo: 500 } }],
+      views: [
+        { name: 'Resumen', type: 'dashboard', charts: ['Tiempos'] }, { name: 'Tiempos', type: 'chart', tab: false, note: 'Medido en casa', groupBy: 'title', measure: { property: 'Tiempo', kind: 'average' }, chart: { style: 'columns', baseline: 'A', target: 300 } },
+        { name: 'Datos', type: 'table' },
+      ],
+    });
+    const changed = (await call('update_database', {
+      pageId: id, viewOrder: ['Datos'], updateViews: [{ name: 'Resumen', icon: 'gauge', charts: null }],
+      choices: [
+        { property: 'status', add: [{ name: 'Bloqueado', color: '#FF4D6D' }], update: [{ name: 'Por hacer', newName: 'Pendiente' }], remove: [{ name: 'En curso', moveTo: 'Bloqueado' }] },
+        { property: 'priority', set: [{ name: 'Normal', formerName: 'Baja', color: '#a9d3ff' }, 'Alta', { name: 'Ya mismo', formerName: 'Urgente' }] },
+      ],
+    })).data;
+    expect(changed.columns).toMatchObject([{ name: 'Pendiente', status: 'Por hacer' }, { name: 'Bloqueado', status: 'En curso', color: '#ff4d6d' }, { name: 'Hecho', status: 'Hecho' }]);
+    expect(changed.priorities.map((item: { name: string }) => item.name)).toEqual(['Normal', 'Alta', 'Ya mismo']);
+    expect(changed.views.map((view: { name: string }) => view.name)).toEqual(['Datos', 'Resumen', 'Tiempos']);
+    expect(changed.views[1]).toEqual({ name: 'Resumen', type: 'dashboard', icon: 'gauge', charts: ['Tiempos'] });
+    expect(changed.views[2]).toMatchObject({ tab: false, note: 'Medido en casa', chart: { style: 'columns', baseline: 'A', target: 300 } });
+    const { rows, charts } = (await call('query_database', { pageId: id, view: 'Resumen' })).data;
+    expect(rows).toMatchObject([{ title: 'A', column: 'Bloqueado', priority: 'Normal' }, { title: 'B', column: 'Hecho', priority: 'Ya mismo' }]);
+    expect(charts.Tiempos.panels[0].series[0].values).toEqual({ A: '200\u00a0ms ★', B: '500\u00a0ms (×2,5)' });
+    expect((await call('update_entries', { pageId: id, updates: [{ id: rows[0].id, status: 'pendiente', priority: 'ya mismo' }] })).error).toBe(false);
+    expect((await stored(id)).entries[0]).toMatchObject({ status: 'Por hacer', done: false });
+    expect((await call('query_tasks', { pageId: id, status: ['Pendiente'], priority: ['Ya mismo'] })).data.total).toBe(1);
+    const before = await stored(id);
+    for (const change of [
+      { choices: [{ property: 'status', remove: ['Hecho'] }] }, { choices: [{ property: 'priority', update: [{ name: 'Nada', newName: 'x' }] }] }, { choices: [{ property: 'Nota', add: ['x'] }] }, { choices: [{ property: 'priority', add: [{ name: 'x', limit: 2 }] }] },
+      { updateViews: [{ name: 'Datos', chart: { style: 'line' } }] }, { updateViews: [{ name: 'Resumen', charts: ['Datos'] }] }, { updateViews: [{ name: 'Tiempos', chart: { style: 'scatter', x: 'title' } }] }, { choices: [{ property: 'priority', add: [{ name: 'x', color: 'feo' }] }] },
+    ]) expect((await call('update_database', { pageId: id, ...change })).error, JSON.stringify(change)).toBe(true);
+    for (const wrong of [{ status: 'Nunca' }, { priority: 'Mínima' }]) expect((await call('add_entries', { pageId: id, entries: [{ title: 'x', ...wrong }] })).error).toBe(true);
+    expect(await stored(id)).toEqual(before);
   });
 
   it('organises, duplicates, deletes and brings back pages', async () => {

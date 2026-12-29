@@ -17,7 +17,7 @@ import { PROPERTY_ICONS } from './context';
 
 const open = defineModel<boolean>({ required: true });
 const props = defineProps<{ page: WorkspacePage; propertyId?: string }>();
-const emit = defineEmits<{ change: []; added: [id: string]; stages: []; tags: [] }>();
+const emit = defineEmits<{ change: []; added: [id: string]; choices: [id: string]; tags: [] }>();
 const property = computed(() => findProperty(props.page, props.propertyId));
 const isField = computed(() => !property.value || Boolean(property.value.field));
 const name = ref('');
@@ -27,9 +27,13 @@ const currency = ref('EUR');
 const decimals = ref('auto');
 const format = ref('number');
 const formula = ref('');
+const unit = ref('');
+const better = ref('none');
 const removing = ref(false);
 const isChoice = computed(() => type.value === 'select' || type.value === 'multiselect');
 const isPrice = computed(() => type.value === 'currency' || (type.value === 'formula' && format.value === 'currency'));
+const isNumeric = computed(() => ['number', 'currency', 'percent', 'progress', 'rating', 'formula'].includes(type.value));
+const hasUnit = computed(() => type.value === 'number' || (type.value === 'formula' && format.value === 'number'));
 const hasDecimals = computed(() => ['number', 'currency', 'percent', 'formula'].includes(type.value));
 watch(open, (value) => {
   if (!value) return;
@@ -41,6 +45,8 @@ watch(open, (value) => {
   decimals.value = field?.decimals === undefined ? 'auto' : String(field.decimals);
   format.value = field?.format ?? 'number';
   formula.value = field ? formulaText(props.page, field) : '';
+  unit.value = field?.unit ?? '';
+  better.value = field?.better ?? 'none';
   removing.value = false;
 }, { immediate: true });
 
@@ -60,6 +66,7 @@ function built(id: string): DatabaseField {
     id, name: name.value.trim(), type: type.value,
     ...(isChoice.value ? { options: options.value.filter((option) => option.name.trim()).map((option) => ({ ...option, name: option.name.trim() })) } : {}),
     ...(isPrice.value ? { currency: currency.value } : {}), ...(hasDecimals.value && decimals.value !== 'auto' ? { decimals: Number(decimals.value) } : {}),
+    ...(hasUnit.value && unit.value.trim() ? { unit: unit.value.trim().slice(0, 20) } : {}), ...(isNumeric.value && better.value !== 'none' ? { better: better.value as DatabaseField['better'] } : {}),
     ...(type.value === 'formula' ? { formula: compiled.value.formula, format: format.value as DatabaseField['format'] } : {}),
   };
 }
@@ -111,6 +118,7 @@ const currencyNames = new Intl.DisplayNames('es', { type: 'currency' });
 const currencyOptions = CURRENCIES.map((value) => ({ value, label: `${value} · ${currencyNames.of(value)}` }));
 const decimalOptions = [{ value: 'auto', label: 'Automáticos' }, ...[0, 1, 2, 3, 4].map((value) => ({ value: String(value), label: String(value) }))];
 const formatOptions = [{ value: 'number', label: 'Número o texto' }, { value: 'currency', label: 'Precio' }, { value: 'percent', label: 'Porcentaje' }];
+const betterOptions = [{ value: 'none', label: 'Ni alto ni bajo' }, { value: 'higher', label: 'Más alto es mejor' }, { value: 'lower', label: 'Más bajo es mejor' }];
 const FUNCTIONS = [['si(condición; si se cumple; si no)', 'si(; ; )'], ['redondear(valor; 2)', 'redondear(; 2)'], ['suma', 'suma(; )'], ['dias(fecha; hoy())', 'dias(; hoy())'], ['vacio', 'vacio()'], ['unir', 'unir(; )']];
 </script>
 
@@ -143,9 +151,11 @@ const FUNCTIONS = [['si(condición; si se cumple; si no)', 'si(; ; )'], ['redond
         <div v-if="isPrice || hasDecimals" class="knote-form-pair">
           <Select v-if="isPrice" id="property-currency" v-model="currency" label="Moneda" :options="currencyOptions" />
           <Select v-if="hasDecimals" id="property-decimals" v-model="decimals" label="Decimales" :options="decimalOptions" />
+          <Input v-if="hasUnit" id="property-unit" v-model="unit" label="Unidad" placeholder="Ej. ms, kg, h" maxlength="20" />
         </div>
+        <Select v-if="isNumeric" id="property-better" v-model="better" label="Al comparar" :options="betterOptions" hint="Los gráficos y las tablas destacan el mejor valor." />
       </template>
-      <Button v-else-if="property?.type === 'status'" variant="soft" color="neutral" @click="open = false; emit('stages')">Editar sus columnas…</Button>
+      <Button v-else-if="property?.type === 'status' || property?.type === 'priority'" variant="soft" color="neutral" @click="open = false; emit('choices', property.id)">{{ property.type === 'status' ? 'Editar los estados…' : 'Editar las prioridades…' }}</Button>
       <Button v-else-if="property?.type === 'tags'" variant="soft" color="neutral" @click="open = false; emit('tags')">Editar las etiquetas…</Button>
     </form>
     <template #footer>

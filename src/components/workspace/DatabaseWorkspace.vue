@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, provide, reactive, ref } from 'vue';
 import type { LucideIcon } from '@lucide/vue';
-import { ArrowUpDown, Copy, Download, Filter, ListTree, MoreHorizontal, MoveLeft, MoveRight, Pencil, Plus, Search, SlidersHorizontal, Tag, Trash2, Upload, Columns3 } from '@lucide/vue';
+import { ArrowUpDown, Copy, Download, Filter, ListTree, MoreHorizontal, MoveLeft, MoveRight, Pencil, Plus, Search, SlidersHorizontal, Tag, Trash2, Upload, Blocks, CircleDot, Eye, EyeOff, Flag, ListOrdered } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Icon from '@/components/ui/Icon.vue';
@@ -13,12 +13,13 @@ import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import { exportCsv, importCsv } from '@/domain/database/csv';
 import { fitFilters, visibleEntries } from '@/domain/database/entries';
 import { pageProperties } from '@/domain/database/properties';
-import { buildDatabaseTemplate, type DatabaseTemplateId } from '@/domain/database/templates';
-import { activeViewOf, newView, pageViews, VIEW_TYPE_LABELS, VIEW_TYPES } from '@/domain/database/views';
+import { usePageTones } from '@/lib/tones';
+import { applyKit, type Kit } from '@/domain/database/kit';
+import { activeViewOf, newView, pageViews, tabViews, VIEW_TYPE_LABELS, VIEW_TYPES } from '@/domain/database/views';
 import { makeId } from '@/domain/workspace/ids';
 import { walkTasks } from '@/domain/workspace/task-tree';
 import type { DatabaseView, DatabaseViewState, DatabaseViewType, PageEntry, WorkspacePage } from '@/domain/workspace/types';
-import { countLabel, databaseContextKey, VIEW_ICONS } from './database/context';
+import { countLabel, databaseContextKey, VIEW_ICONS, viewIcon } from './database/context';
 import DatabaseStart from './database/DatabaseStart.vue';
 import FilterPanel from './database/FilterPanel.vue';
 import SortPanel from './database/SortPanel.vue';
@@ -35,7 +36,9 @@ const emit = defineEmits<{
   notify: [title: string, description: string, color?: 'info' | 'warning'];
 }>();
 const PropertyDialog = defineAsyncComponent(() => import('./database/PropertyDialog.vue'));
-const StagesDialog = defineAsyncComponent(() => import('./database/StagesDialog.vue'));
+const ChoicesDialog = defineAsyncComponent(() => import('./database/ChoicesDialog.vue'));
+const ViewsDialog = defineAsyncComponent(() => import('./database/ViewsDialog.vue'));
+const KitDialog = defineAsyncComponent(() => import('./database/KitDialog.vue'));
 const TagsDialog = defineAsyncComponent(() => import('./database/TagsDialog.vue'));
 
 const page = computed(() => props.page);
@@ -52,6 +55,7 @@ const result = computed(() => visibleEntries(props.page, view.value, props.state
 const entries = computed(() => result.value.entries);
 const filtering = computed(() => Boolean(props.state.query.trim() || view.value.filters.length));
 const query = computed({ get: () => props.state.query, set: (value: string) => emit('state', { query: value.slice(0, 240) }) });
+usePageTones(() => props.page);
 const untouched = computed(() => !props.page.entries.length && !props.page.fields?.length && !props.page.views?.length);
 
 function touch(): void { emit('change'); }
@@ -88,14 +92,15 @@ function create(fill?: (entry: PageEntry) => void): void {
 
 const propertyDialog = ref(false);
 const propertyId = ref<string>();
-const stagesDialog = ref(false);
+const choicesDialog = ref(false);
+const choicesOf = ref('status');
 const tagsDialog = ref(false);
-const used = reactive({ property: false, stages: false, tags: false });
+const used = reactive({ property: false, choices: false, tags: false, views: false, kit: false });
 const filterOpen = ref(false);
 const sortOpen = ref(false);
 const settingsOpen = ref(false);
 function editProperty(id?: string): void { settingsOpen.value = false; propertyId.value = id; used.property = true; void nextTick(() => { propertyDialog.value = true; }); }
-function editStages(): void { used.stages = true; void nextTick(() => { stagesDialog.value = true; }); }
+function editChoices(property: string): void { settingsOpen.value = false; choicesOf.value = property; used.choices = true; void nextTick(() => { choicesDialog.value = true; }); }
 function editTags(): void { used.tags = true; void nextTick(() => { tagsDialog.value = true; }); }
 /** A new property has to be seen where it was asked for. */
 function showAdded(id: string): void {
@@ -105,12 +110,16 @@ const notify = (title: string, description: string, color?: 'info' | 'warning') 
 provide(databaseContextKey, {
   page, view, entries, properties, visible, readonly: false, selectedId: computed(() => props.selectedEntryId), icon: (entry) => props.entryIcon(entry), iconStyle: (entry) => props.entryIconStyle(entry),
   open: (entry) => emit('open', entry), touch, create, setView, children: (entry) => result.value.children(entry), filtering, state: computed(() => props.state), setState: (change) => emit('state', change),
-  setIcon: (entry, icon) => emit('setIcon', entry, icon), setIconColor: (entry, color) => emit('setIconColor', entry, color), editProperty, editStages, notify,
+  setIcon: (entry, icon) => emit('setIcon', entry, icon), setIconColor: (entry, color) => emit('setIconColor', entry, color), editProperty, editChoices, addView: (type) => addView({ id: type } as MenuSelection), notify,
 });
 
 // ── Views ───────────────────────────────────────────────────────────────────
-const tabs = computed(() => views.value.map(({ id, name, type }) => ({ id, label: name, icon: VIEW_ICONS[type] })));
-const addItems: MenuItem[] = VIEW_TYPES.map((type) => ({ id: type, label: VIEW_TYPE_LABELS[type], icon: VIEW_ICONS[type] }));
+const tabs = computed(() => tabViews(views.value, view.value.id).map((item) => ({ id: item.id, label: item.name, icon: viewIcon(item) })));
+const tucked = computed(() => views.value.filter((item) => !tabs.value.some((tab) => tab.id === item.id)));
+const addItems = computed((): MenuItem[] => [
+  ...VIEW_TYPES.map((type) => ({ id: type, label: VIEW_TYPE_LABELS[type], icon: VIEW_ICONS[type] })),
+  ...(tucked.value.length ? [{ id: 'separator', type: 'separator' as const }, ...tucked.value.map((item) => ({ id: 'open:' + item.id, label: item.name, icon: viewIcon(item), description: 'Sin pestaña' }))] : []),
+]);
 function uniqueName(name: string): string {
   const names = new Set(views.value.map((item) => item.name));
   let next = name;
@@ -118,25 +127,44 @@ function uniqueName(name: string): string {
   return next;
 }
 function addView({ id }: MenuSelection): void {
+  if (id.startsWith('open:')) { selectView(id.slice(5)); return; }
   const type = id as DatabaseViewType;
   const added = newView(type, 'view-' + makeId(), props.page, uniqueName(VIEW_TYPE_LABELS[type]));
   ownViews().push(added);
   touch();
   selectView(added.id);
+  settingsOpen.value = false;
+  // A chart needs to be told what to draw.
+  if (type === 'chart') window.setTimeout(() => { settingsOpen.value = true; }, 80);
 }
 const viewItems = computed((): MenuItem[] => {
   const index = views.value.findIndex((item) => item.id === view.value.id);
   return [
     { id: 'rename', label: 'Cambiar nombre…', icon: Pencil }, { id: 'duplicate', label: 'Duplicar vista', icon: Copy },
     { id: 'type', label: 'Mostrar como', type: 'submenu', icon: VIEW_ICONS[view.value.type], children: VIEW_TYPES.map((type) => ({ id: 'type:' + type, label: VIEW_TYPE_LABELS[type], type: 'radio' as const, group: 'type', checked: view.value.type === type })) },
-    { id: 'left', label: 'Mover a la izquierda', icon: MoveLeft, disabled: index === 0 }, { id: 'right', label: 'Mover a la derecha', icon: MoveRight, disabled: index === views.value.length - 1 },
+    { id: 'tuck', label: view.value.tucked ? 'Poner en las pestañas' : 'Quitar de las pestañas', icon: view.value.tucked ? Eye : EyeOff, disabled: !view.value.tucked && tabs.value.length < 2 },
+    { id: 'left', label: 'Mover a la izquierda', icon: MoveLeft, disabled: index === 0 }, { id: 'right', label: 'Mover a la derecha', icon: MoveRight, disabled: index === views.value.length - 1 }, { id: 'organize', label: 'Organizar pestañas…', icon: ListOrdered },
     { id: 'separator', type: 'separator' }, { id: 'delete', label: 'Eliminar vista', icon: Trash2, destructive: true, disabled: views.value.length < 2 },
   ];
 });
+const viewsDialog = ref(false);
+function saveViews(list: DatabaseView[]): void {
+  const target = page.value;
+  target.views = list.map((item) => ({ ...item, name: item.name.trim() }));
+  touch();
+  if (!list.some((item) => item.id === view.value.id && !item.tucked)) selectView(tabViews(list)[0].id);
+}
 const renameDialog = ref(false);
 const viewName = ref('');
 function onViewMenu({ id }: MenuSelection): void {
   if (id === 'rename') { viewName.value = view.value.name; renameDialog.value = true; return; }
+  if (id === 'organize') { used.views = true; void nextTick(() => { viewsDialog.value = true; }); return; }
+  if (id === 'tuck') {
+    const hide = !view.value.tucked;
+    setView({ tucked: hide || undefined });
+    if (hide) selectView(tabViews(views.value)[0].id);
+    return;
+  }
   if (id.startsWith('type:')) {
     const type = id.slice(5) as DatabaseViewType;
     const base = newView(type, view.value.id, props.page, view.value.name);
@@ -170,13 +198,15 @@ function saveViewName(): void {
 // ── More ────────────────────────────────────────────────────────────────────
 const branches = computed(() => view.value.type === 'table' ? [...walkTasks(props.page.entries)].filter((entry) => entry.subtasks?.length).map((entry) => entry.id) : []);
 const moreItems = computed((): MenuItem[] => [
-  { id: 'stages', label: 'Columnas del tablero…', icon: Columns3 }, { id: 'tags', label: 'Etiquetas…', icon: Tag },
+  { id: 'kit', label: 'Añadir piezas…', icon: Blocks }, { id: 'separator-kit', type: 'separator' as const },
+  { id: 'status', label: 'Estados…', icon: CircleDot }, { id: 'priority', label: 'Prioridades…', icon: Flag }, { id: 'tags', label: 'Etiquetas…', icon: Tag },
   ...(branches.value.length && !filtering.value ? [{ id: 'branches', label: props.state.collapsedEntryIds.length ? 'Desplegar subtareas' : 'Plegar subtareas', icon: ListTree }] : []),
   { id: 'separator', type: 'separator' as const }, { id: 'import', label: 'Importar CSV…', icon: Upload }, { id: 'export', label: 'Exportar esta vista a CSV', icon: Download, disabled: !entries.value.length },
 ]);
 const file = ref<HTMLInputElement | null>(null);
 function onMore({ id }: MenuSelection): void {
-  if (id === 'stages') editStages();
+  if (id === 'kit') { used.kit = true; void nextTick(() => { kitDialog.value = true; }); }
+  else if (id === 'status' || id === 'priority') editChoices(id);
   else if (id === 'tags') editTags();
   else if (id === 'branches') emit('state', { collapsedEntryIds: props.state.collapsedEntryIds.length ? [] : branches.value });
   else if (id === 'import') file.value?.click();
@@ -199,12 +229,14 @@ async function readFile(): Promise<void> {
   } catch (error) { notify('No se pudo importar', error instanceof Error ? error.message : 'El archivo no se puede leer.', 'warning'); }
   finally { if (file.value) file.value.value = ''; }
 }
-function useTemplate(id: DatabaseTemplateId): void {
-  if (!untouched.value) return;
-  const target = props.page;
-  Object.assign(target, buildDatabaseTemplate(id, makeId));
+const kitDialog = ref(false);
+function build(kit: Kit): void {
+  const fresh = untouched.value;
+  if (!fresh) ownViews();
+  const added = applyKit(props.page, kit, makeId);
   touch();
-  if (target.views?.[0]) selectView(target.views[0].id);
+  if (added[0]) selectView((fresh ? props.page.views![0] : added.find((item) => !item.tucked) ?? added[0]).id);
+  else notify('Piezas añadidas', 'Ya están en la página.', 'info');
 }
 </script>
 
@@ -227,15 +259,17 @@ function useTemplate(id: DatabaseTemplateId): void {
         <input ref="file" type="file" accept=".csv,.tsv,.txt,text/csv" hidden @change="readFile" />
       </div>
     </div>
-    <DatabaseStart v-if="untouched" @choose="useTemplate" />
+    <DatabaseStart v-if="untouched" :page="page" @build="build" />
     <component :is="VIEW_COMPONENTS[view.type]" :key="view.id + view.type" />
 
     <Modal id="database-view-name" v-model="renameDialog" title="Nombre de la vista" size="sm" close-label="Cerrar">
       <form id="view-name-form" @submit.prevent="saveViewName"><Input id="view-name" v-model="viewName" label="Nombre" maxlength="120" /></form>
       <template #footer><Button variant="soft" color="neutral" @click="renameDialog = false">Cancelar</Button><Button type="submit" form="view-name-form" :disabled="!viewName.trim()">Guardar</Button></template>
     </Modal>
-    <PropertyDialog v-if="used.property" v-model="propertyDialog" :page="page" :property-id="propertyId" @change="touch" @added="showAdded" @stages="editStages" @tags="editTags" />
-    <StagesDialog v-if="used.stages" v-model="stagesDialog" :page="page" @change="touch" />
+    <PropertyDialog v-if="used.property" v-model="propertyDialog" :page="page" :property-id="propertyId" @change="touch" @added="showAdded" @choices="editChoices" @tags="editTags" />
+    <ChoicesDialog v-if="used.choices" v-model="choicesDialog" :page="page" :property-id="choicesOf" @change="touch" />
+    <ViewsDialog v-if="used.views" v-model="viewsDialog" :views="views" @save="saveViews" />
+    <KitDialog v-if="used.kit" v-model="kitDialog" :page="page" @build="build" />
     <TagsDialog v-if="used.tags" v-model="tagsDialog" :page="page" @change="touch" />
   </div>
 </template>

@@ -272,34 +272,155 @@
   .knote-month-agenda .knote-month-entry { min-height: 2.5rem; padding: .5rem .7rem; font-size: .84rem; }
 }
 
-/* ── Chart: one hue, thin bars, every value written down ──────────────────── */
-.knote-chart { display: flex; margin: 0; flex-direction: column; gap: 1.3rem; padding: 1.2rem 1.25rem 1rem; border: 1px solid var(--knote-hairline); border-radius: 1.1rem; background: color-mix(in oklab, var(--balsa-role-foreground) 2.5%, var(--balsa-role-background)); }
-.knote-chart-tiles { display: flex; margin: 0; flex-wrap: wrap; align-items: flex-end; gap: .7rem 2.2rem; }
-.knote-chart-tiles > div:first-child { flex: 1 1 14rem; }
+/* ── Charts ───────────────────────────────────────────────────────────────── */
+/* The colours of a drawing are a step deeper than those of a label, so that neighbours stay apart also for those who confuse some of them. */
+.knote-chart [data-tone="blue"] { --tone: #338ced; } .knote-chart [data-tone="orange"] { --tone: #e76624; } .knote-chart [data-tone="teal"] { --tone: #00a888; } .knote-chart [data-tone="yellow"] { --tone: #d28e05; }
+.knote-chart [data-tone="pink"] { --tone: #e24d8b; } .knote-chart [data-tone="green"] { --tone: #0aac23; } .knote-chart [data-tone="purple"] { --tone: #9887ef; } .knote-chart [data-tone="red"] { --tone: #eb6263; }
+.knote-chart [data-tone="gray"] { --tone: #85858c; } .knote-chart [data-tone="brown"] { --tone: #ad8156; }
+.knote-chart { --knote-chart-surface: color-mix(in oklab, var(--balsa-role-foreground) 2.5%, var(--balsa-role-background)); --knote-good: #5cc583; --knote-bad: #ff8088; display: flex; min-width: 0; margin: 0; flex-direction: column; gap: 1.25rem; padding: 1.25rem 1.35rem 1rem; border: 1px solid var(--knote-hairline); border-radius: 1.1rem; background: var(--knote-chart-surface); }
+.knote-chart > figcaption { display: grid; gap: .95rem; }
+.knote-chart > figcaption > p { max-width: 70ch; margin: -.65rem 0 0; color: var(--balsa-role-secondary); font-size: .82rem; line-height: 1.5; }
+.knote-chart-title { font-size: .95rem; font-weight: 600; letter-spacing: -.01em; }
+.knote-chart-tiles { display: grid; margin: 0; grid-template-columns: repeat(auto-fit, minmax(9rem, max-content)); gap: .9rem 2.6rem; }
+.knote-chart-tiles > div { display: grid; min-width: 0; align-content: start; }
 .knote-chart-tiles dt { color: var(--balsa-role-secondary); font-size: .76rem; }
-.knote-chart-title { font-size: .84rem; font-weight: 540; }
-.knote-chart-tiles dd { margin: .15rem 0 0; font-size: 1.05rem; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.015em; line-height: 1.3; }
-.knote-chart-tiles > div:first-child dd { font-size: 2.1rem; font-weight: 660; letter-spacing: -.035em; line-height: 1.1; }
-.knote-chart-bars { display: grid; margin: 0; padding: 0; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr) max-content max-content; list-style: none; }
-.knote-chart-bars > li { position: relative; display: grid; min-height: 2.35rem; margin-inline: -.5rem; padding-inline: .5rem; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: .9rem; border-radius: .55rem; transition: background-color var(--knote-dur-fast) ease; }
-.knote-chart-bars > li:is(:hover, :focus-visible) { background: var(--knote-hover-wash); outline: none; }
-.knote-chart-bars > li:focus-visible { box-shadow: inset 0 0 0 2px var(--balsa-role-focus-ring); }
-.knote-chart-name { display: flex; min-width: 0; max-width: 15rem; align-items: center; gap: .5rem; font-size: .82rem; }
-.knote-chart-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.knote-chart-name > i { flex: 0 0 auto; width: .5rem; height: .5rem; border-radius: 50%; background: var(--tone); }
-.knote-chart-track { display: block; height: .7rem; overflow: hidden; border-radius: 4px; background: var(--knote-hover-wash); }
-.knote-chart-track > i { display: block; width: max(3px, calc(var(--knote-bar) * 100%)); height: 100%; border-radius: 0 4px 4px 0; background: var(--tone, var(--knote-red)); transform-origin: 0 50%; transition: width var(--knote-dur-slow) var(--knote-ease-out); }
-.knote-chart-bars > li[data-negative] .knote-chart-track > i { background: var(--balsa-role-secondary); }
-.knote-chart-bars b { font-size: .82rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; }
-.knote-chart-bars small { min-width: 2.4rem; color: var(--balsa-role-secondary); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: end; }
-.knote-chart-bars small:empty { min-width: 0; }
-.knote-chart-tip { position: absolute; z-index: 5; bottom: calc(100% + .1rem); left: 40%; padding: .45rem .7rem; border: 1px solid var(--balsa-role-border); border-radius: .6rem; background: var(--balsa-role-muted); box-shadow: 0 .4rem 1.2rem rgb(0 0 0 / .4); color: var(--balsa-role-foreground); font-size: .76rem; opacity: 0; transform: translateY(4px); transition: opacity var(--knote-dur-fast) ease, transform var(--knote-dur-fast) var(--knote-ease-out); white-space: nowrap; pointer-events: none; }
-.knote-chart-tip strong { margin-right: .5rem; font-weight: 600; }
-.knote-chart-bars > li:is(:hover, :focus-visible) .knote-chart-tip { opacity: 1; transform: none; }
-.knote-chart-note { margin: 0; color: var(--balsa-role-secondary); font-size: .76rem; }
-@media (prefers-reduced-motion: no-preference) { .knote-chart-track > i { animation: knote-bar-grow 620ms var(--knote-ease-out) calc(60ms + min(var(--knote-turn, 0), 12) * 35ms) backwards; } }
+.knote-chart-tiles dd { margin: .1rem 0 0; font-size: 1.35rem; font-weight: 640; font-variant-numeric: tabular-nums; letter-spacing: -.025em; line-height: 1.25; }
+.knote-chart-tiles dd.knote-chart-tile-note { overflow: hidden; margin: 0; color: var(--balsa-role-secondary); font-size: .8rem; font-weight: 500; letter-spacing: 0; text-overflow: ellipsis; white-space: nowrap; }
+.knote-chart-progress { position: relative; height: .3rem; margin-top: .6rem; overflow: hidden; border-radius: 1rem; background: var(--knote-hover-wash-strong); }
+.knote-chart-progress::after { position: absolute; inset: 0; width: var(--knote-fill); border-radius: inherit; background: var(--knote-red); transition: width var(--knote-dur-slow) var(--knote-ease-out); content: ""; }
+.knote-chart[data-style="number"] .knote-chart-tiles dd:first-of-type { font-size: 2.3rem; font-weight: 660; letter-spacing: -.04em; line-height: 1.15; }
+.knote-chart-legend { display: flex; margin: 0; padding: 0; flex-wrap: wrap; gap: .35rem 1.1rem; list-style: none; }
+.knote-chart-legend li { display: inline-flex; align-items: center; gap: .42rem; color: var(--balsa-role-secondary); font-size: .78rem; }
+:is(.knote-chart-legend, .knote-chart-tip, .knote-donut li, .knote-bars-name) i, .knote-matrix th > i { display: inline-block; flex: 0 0 auto; width: .58rem; height: .58rem; border-radius: 3px; background: var(--tone, var(--knote-red)); }
+.knote-chart-panels { display: grid; min-width: 0; gap: 1.7rem 2.2rem; }
+.knote-chart-panels[data-many] { grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); }
+.knote-chart-panels > section { min-width: 0; }
+.knote-chart-panels h3 { display: flex; margin: 0 0 .6rem; align-items: baseline; flex-wrap: wrap; gap: .1rem .55rem; font-size: .84rem; font-weight: 580; }
+.knote-chart-panels h3 small, .knote-matrix th small { color: var(--balsa-role-secondary); font-size: .72rem; font-weight: 450; }
+.knote-chart-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.2rem; color: var(--balsa-role-secondary); font-size: .76rem; }
+.knote-chart-foot > span { display: inline-flex; align-items: center; gap: .4rem; }
+.knote-chart-foot > button { display: inline-flex; min-height: 1.8rem; align-items: center; gap: .25rem; margin-left: auto; padding: 0 .55rem; border-radius: .5rem; cursor: pointer; }
+.knote-chart-foot > button:hover { background: var(--knote-hover-wash-strong); color: var(--balsa-role-foreground); }
+.knote-chart-foot > button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+.knote-chart-foot > button svg { transition: transform var(--knote-dur) var(--knote-ease-out); }
+.knote-chart-foot > button[aria-expanded="true"] svg { transform: rotate(180deg); }
+.knote-chart-target-key { width: 0; height: .8rem; border-left: 1.5px dashed var(--balsa-role-foreground); }
+.knote-chart small[data-good="true"] { color: var(--knote-good); } .knote-chart small[data-good="false"] { color: var(--knote-bad); }
+
+/* What is under the pointer. */
+.knote-chart-tip { position: absolute; z-index: 5; display: grid; min-width: 9rem; max-width: 18rem; gap: .22rem; padding: .55rem .7rem; border: 1px solid var(--balsa-role-border); border-radius: .7rem; background: var(--balsa-role-muted); box-shadow: 0 .5rem 1.5rem rgb(0 0 0 / .45); color: var(--balsa-role-foreground); font-size: .76rem; pointer-events: none; }
+.knote-chart-tip > strong { overflow: hidden; margin-bottom: .12rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.knote-chart-tip > span { display: flex; align-items: center; gap: .42rem; color: var(--balsa-role-secondary); white-space: nowrap; }
+.knote-chart-tip b { margin-left: auto; padding-left: 1.1rem; color: var(--balsa-role-foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
+.knote-chart-tip > small { color: var(--balsa-role-secondary); font-size: .72rem; }
+.knote-plot > .knote-chart-tip { transition: left 120ms var(--knote-ease-out), top 120ms var(--knote-ease-out); }
+.knote-plot > .knote-chart-tip[data-side="right"] { transform: translateX(14px); } .knote-plot > .knote-chart-tip[data-side="left"] { transform: translateX(calc(-100% - 14px)); }
+
+/* Bars and dots, one line for each group. */
+.knote-bars { display: grid; margin: 0; padding: 0; grid-template-columns: fit-content(15rem) minmax(0, 1fr) max-content; list-style: none; }
+.knote-bars > li { position: relative; display: grid; min-height: 2.3rem; margin-inline: -.55rem; padding-inline: .55rem; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: 1rem; border-radius: .55rem; transition: background-color var(--knote-dur-fast) ease; }
+.knote-bars > li:is(:hover, :focus-visible):not(.knote-bars-axis) { background: var(--knote-hover-wash); outline: none; }
+.knote-bars > li:focus-visible { box-shadow: inset 0 0 0 2px var(--balsa-role-focus-ring); }
+.knote-bars[data-many] > li { padding-block: .55rem; } .knote-bars[data-many] > li + li { margin-top: .25rem; }
+.knote-bars-name { display: flex; min-width: 0; align-items: center; gap: .5rem; font-size: .83rem; }
+.knote-bars-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knote-bars-lanes { display: grid; gap: 2px; }
+.knote-bars-track { position: relative; display: block; height: .85rem; }
+.knote-bars[data-many] .knote-bars-track { height: 1.05rem; }
+.knote-bars:not([data-dots]) .knote-bars-track { border-radius: 5px; background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent); }
+.knote-bars-fill, .knote-bars-part { position: absolute; top: 0; bottom: 0; min-width: 4px; border-radius: 5px; background: var(--tone, var(--knote-red)); transform-origin: 0 50%; transition: width var(--knote-dur-slow) var(--knote-ease-out), left var(--knote-dur-slow) var(--knote-ease-out); }
+.knote-bars[data-many] .knote-bars-fill { top: 2px; bottom: 2px; }
+.knote-bars-fill[data-negative] { transform-origin: 100% 50%; }
+.knote-bars-part { min-width: 0; border-radius: 0; box-shadow: inset -2px 0 var(--knote-chart-surface); } .knote-bars-part:first-child { border-radius: 5px 0 0 5px; } .knote-bars-part:last-of-type { border-radius: 0 5px 5px 0; box-shadow: none; }
+/* When there is a winner it wears the colour, and the rest step back. */
+.knote-bars[data-judged] .knote-bars-fill:not([data-best]) { background: color-mix(in oklab, var(--knote-red) 46%, var(--knote-chart-surface)); }
+.knote-bars-target { position: absolute; top: -.45rem; bottom: -.45rem; width: 0; border-left: 1.5px dashed color-mix(in oklab, var(--balsa-role-foreground) 70%, transparent); }
+.knote-bars-values { display: grid; gap: 2px; }
+.knote-bars-values > span { display: grid; min-height: .85rem; grid-template-columns: 1fr auto; align-items: center; justify-content: end; gap: .55rem; line-height: 1; }
+.knote-bars[data-many] .knote-bars-values > span { height: 1.05rem; }
+.knote-bars-values b { font-size: .81rem; font-weight: 550; font-variant-numeric: tabular-nums; text-align: end; }
+.knote-bars-values span[data-best] b { font-weight: 700; }
+.knote-bars[data-judged] .knote-bars-values span:not([data-best]) b, .knote-bars[data-many] .knote-bars-values span:not([data-best]) b { color: color-mix(in oklab, var(--balsa-role-foreground) 72%, transparent); }
+.knote-bars-values small { min-width: 3rem; color: var(--balsa-role-secondary); font-size: .74rem; font-variant-numeric: tabular-nums; text-align: end; }
+.knote-bars[data-dots] .knote-bars-track::before { position: absolute; top: 50%; right: 0; left: 0; height: 1px; background: var(--knote-hairline); content: ""; }
+.knote-bars-span { position: absolute; top: calc(50% - 1px); height: 2px; background: color-mix(in oklab, var(--balsa-role-foreground) 30%, transparent); }
+.knote-bars-dot { position: absolute; top: 50%; width: .8rem; height: .8rem; border: 2px solid var(--knote-chart-surface); border-radius: 50%; background: var(--tone, var(--knote-red)); translate: -50% -50%; transition: left var(--knote-dur-slow) var(--knote-ease-out); }
+.knote-bars-dot[data-best] { width: 1rem; height: 1rem; }
+.knote-bars[data-judged] .knote-bars-dot:not([data-best]) { background: color-mix(in oklab, var(--knote-red) 55%, var(--knote-chart-surface)); }
+.knote-bars > .knote-bars-axis > div { position: relative; height: 1rem; grid-column: 2; color: var(--balsa-role-secondary); font-size: .72rem; font-variant-numeric: tabular-nums; }
+.knote-bars-axis span { position: absolute; translate: -50% 0; white-space: nowrap; }
+.knote-bars > li > .knote-chart-tip { bottom: calc(100% - .2rem); left: 38%; opacity: 0; transform: translateY(4px); transition: opacity var(--knote-dur-fast) ease, transform var(--knote-dur) var(--knote-ease-out); }
+.knote-bars > li:is(:hover, :focus-visible) > .knote-chart-tip { opacity: 1; transform: none; }
+
+/* Columns, lines, areas and dots on two axes. */
+.knote-plot { position: relative; min-width: 0; }
+.knote-plot > svg { display: block; max-width: 100%; border-radius: .6rem; overflow: visible; }
+.knote-plot > svg:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 4px; }
+.knote-plot text { fill: var(--balsa-role-secondary); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.knote-plot-grid line { stroke: color-mix(in oklab, var(--balsa-role-foreground) 8%, transparent); } .knote-plot-grid line[data-zero] { stroke: color-mix(in oklab, var(--balsa-role-foreground) 24%, transparent); }
+.knote-plot-column { fill: var(--tone, var(--knote-red)); } .knote-plot-column[data-muted] { fill: color-mix(in oklab, var(--knote-red) 46%, var(--knote-chart-surface)); }
+.knote-plot text.knote-plot-value { fill: color-mix(in oklab, var(--balsa-role-foreground) 78%, transparent); font-weight: 550; } .knote-plot text.knote-plot-value[data-best] { fill: var(--balsa-role-foreground); font-weight: 700; }
+.knote-plot-band { fill: var(--knote-hover-wash); }
+.knote-plot-cross { stroke: color-mix(in oklab, var(--balsa-role-foreground) 32%, transparent); }
+.knote-plot-line { fill: none; stroke: var(--tone, var(--knote-red)); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.knote-plot-area { fill: var(--tone, var(--knote-red)); opacity: .16; } .knote-plot-area[data-stacked] { opacity: .5; }
+.knote-plot-mark { fill: var(--tone, var(--knote-red)); stroke: var(--knote-chart-surface); stroke-width: 2; transition: r var(--knote-dur-fast) ease; }
+.knote-plot-target line { stroke: color-mix(in oklab, var(--balsa-role-foreground) 70%, transparent); stroke-width: 1.5; stroke-dasharray: 5 5; } .knote-plot-target text { fill: var(--balsa-role-foreground); font-weight: 550; }
+.knote-plot text.knote-plot-axis { font-size: 12px; font-weight: 550; }
+.knote-plot-front { fill: none; stroke: color-mix(in oklab, var(--balsa-role-foreground) 45%, transparent); stroke-width: 1.5; stroke-dasharray: 3 5; stroke-linecap: round; }
+.knote-plot-dot { fill: var(--tone, var(--balsa-role-secondary)); stroke: var(--knote-chart-surface); stroke-width: 2; cursor: pointer; outline: none; transition: r var(--knote-dur-fast) ease; }
+.knote-plot-dot[data-front]:not([data-tone]) { fill: var(--knote-red); } .knote-plot-dot:focus-visible { stroke: var(--balsa-role-foreground); }
+.knote-plot text.knote-plot-name { pointer-events: none; } .knote-plot text.knote-plot-name[data-front] { fill: var(--balsa-role-foreground); font-weight: 600; }
+
+/* Parts of a whole. */
+.knote-donut { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(0, 26rem); align-items: center; gap: 1.2rem 2.4rem; }
+.knote-donut-ring { position: relative; }
+.knote-donut-ring > svg { display: block; width: 100%; transform: rotate(-90deg); }
+.knote-donut-ring circle { fill: none; stroke: var(--tone); stroke-width: 11; transition: opacity var(--knote-dur) ease; } .knote-donut-ring circle[data-dim] { opacity: .3; }
+.knote-donut-ring > p { position: absolute; inset: 20%; display: grid; margin: 0; align-content: center; justify-items: center; text-align: center; pointer-events: none; }
+.knote-donut-ring strong { font-size: 1.2rem; font-weight: 660; font-variant-numeric: tabular-nums; letter-spacing: -.03em; } .knote-donut-ring span { overflow: hidden; max-width: 100%; color: var(--balsa-role-secondary); font-size: .76rem; text-overflow: ellipsis; white-space: nowrap; }
+.knote-donut ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.knote-donut li { display: grid; min-height: 2rem; grid-template-columns: auto minmax(0, 1fr) auto 3rem; align-items: center; gap: .6rem; padding-inline: .5rem; border-radius: .5rem; font-size: .82rem; } .knote-donut li[data-active] { background: var(--knote-hover-wash); }
+.knote-donut li > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .knote-donut li b { font-weight: 600; font-variant-numeric: tabular-nums; } .knote-donut li small { color: var(--balsa-role-secondary); font-size: .75rem; font-variant-numeric: tabular-nums; text-align: end; }
+
+/* Everything against everything. */
+.knote-matrix { min-width: 0; overflow-x: auto; border-radius: .7rem; }
+.knote-matrix:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
+.knote-matrix table { width: 100%; border-collapse: separate; border-spacing: 3px; font-size: .82rem; }
+.knote-matrix th { padding: .35rem .6rem; font-weight: 550; text-align: start; white-space: nowrap; } .knote-matrix thead th { color: var(--balsa-role-secondary); font-size: .76rem; vertical-align: bottom; } .knote-matrix thead th:not(:first-child) { text-align: center; } .knote-matrix thead small { display: block; }
+.knote-matrix tbody th { position: sticky; z-index: 1; left: 0; padding-left: 0; background: var(--knote-chart-surface); } .knote-matrix tbody th > i { margin-right: .5rem; }
+.knote-matrix td { min-width: 5rem; padding: .5rem .5rem; border-radius: .4rem; background: color-mix(in oklab, var(--knote-red-fill) var(--knote-heat, 0%), color-mix(in oklab, var(--balsa-role-foreground) 5%, var(--knote-chart-surface))); text-align: center; font-variant-numeric: tabular-nums; }
+.knote-matrix td > span { display: inline-flex; align-items: center; gap: .35rem; } .knote-matrix td b { font-weight: 520; } .knote-matrix td[data-best] b { font-weight: 720; } .knote-matrix td small { font-size: .73rem; } .knote-matrix:not([data-plain]) td small[data-good] { color: inherit; opacity: .85; }
+.knote-matrix[data-plain] table { border-spacing: 0; font-size: .79rem; } .knote-matrix[data-plain] :is(th, td) { border-bottom: 1px solid var(--knote-hairline); border-radius: 0; background: transparent; text-align: end; } .knote-matrix[data-plain] th:first-child { text-align: start; }
+
+/* Several charts together. */
+.knote-dashboard { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: .85rem; }
+.knote-dashboard > .knote-chart { grid-column: span var(--knote-span, 3); gap: .9rem; padding: 1rem 1.1rem .9rem; }
+.knote-dashboard h3 { margin: 0; font-size: .87rem; font-weight: 600; } .knote-dashboard h3 > button { display: inline-flex; align-items: center; gap: .3rem; border-radius: .35rem; cursor: pointer; } .knote-dashboard h3 > button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 3px; }
+.knote-dashboard h3 svg { color: var(--balsa-role-secondary); opacity: 0; transition: opacity var(--knote-dur-fast) ease; } .knote-dashboard > .knote-chart:hover h3 svg { opacity: 1; }
+.knote-dashboard .knote-chart-panels[data-many] { grid-template-columns: minmax(0, 1fr); }
+.knote-dashboard .knote-donut { grid-template-columns: minmax(6rem, 9rem) minmax(0, 1fr); gap: 1.2rem; }
+.knote-dashboard-empty { display: grid; justify-items: start; gap: .7rem; } .knote-dashboard-empty > p { margin: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .knote-bars-fill { animation: knote-bar-grow 560ms var(--knote-ease-out) calc(40ms + min(var(--knote-turn, 0), 12) * 28ms) backwards; }
+  .knote-plot-column { animation: knote-column-grow 520ms var(--knote-ease-out) calc(min(var(--knote-turn, 0), 14) * 24ms) backwards; }
+  .knote-plot-line { animation: knote-line-draw 900ms var(--knote-ease-out); }
+  .knote-plot-area, .knote-plot-mark, .knote-plot-value, .knote-plot-name, .knote-plot-front { animation: knote-plot-in 420ms ease 260ms backwards; }
+  .knote-plot-dot, .knote-bars-dot, .knote-donut-ring > svg, .knote-matrix td { animation: knote-plot-in 360ms ease backwards; }
+}
 @keyframes knote-bar-grow { from { transform: scaleX(0); } }
-@container database (max-width: 38rem) { .knote-chart { padding: 1rem .9rem .8rem; } .knote-chart-bars { grid-template-columns: minmax(4rem, 34%) minmax(0, 1fr) max-content; } .knote-chart-bars small { display: none; } .knote-chart-tip { left: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .knote-chart-tiles { gap: .7rem 1.5rem; } .knote-chart-tiles > div:first-child { flex-basis: 100%; } }
+@keyframes knote-column-grow { from { transform: scaleY(0); } }
+@keyframes knote-line-draw { from { stroke-dasharray: 1 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1 1; stroke-dashoffset: 0; } }
+@keyframes knote-plot-in { from { opacity: 0; } }
+@container database (max-width: 44rem) {
+  .knote-dashboard > .knote-chart { grid-column: 1 / -1; }
+  .knote-chart { padding: 1rem .95rem .8rem; }
+  .knote-bars { grid-template-columns: fit-content(36%) minmax(0, 1fr) max-content; } .knote-bars > li { column-gap: .7rem; } .knote-bars-values small { min-width: 0; }
+  .knote-bars > li > .knote-chart-tip { left: 0; }
+  .knote-chart-tiles { grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .8rem 1.2rem; }
+  .knote-donut { grid-template-columns: minmax(0, 1fr); } .knote-donut-ring { width: min(12rem, 70%); justify-self: center; }
+}
 
 /* ── Table ────────────────────────────────────────────────────────────────── */
 .knote-table-view { min-width: 0; }
@@ -456,10 +577,12 @@
 .knote-choice-actions { display: flex; flex: 0 0 auto; }
 :is(.knote-choice-editor, .knote-tag-list) [data-balsa="popup"] > button { width: 2rem; min-height: 2rem; padding: 0; border: 0; background: transparent; box-shadow: none; }
 .knote-tone-dot { display: block; width: 1rem; height: 1rem; border-radius: 50%; background: var(--tone); }
-[data-balsa="popup-panel"].knote-tone-panel { display: grid; width: auto; grid-template-columns: repeat(5, 2rem); gap: .25rem; padding: .5rem; }
-.knote-tone-panel > button { display: grid; width: 2rem; height: 2rem; place-items: center; border: .3rem solid transparent; border-radius: 50%; background: var(--tone); background-clip: padding-box; color: #0a0a0b; cursor: pointer; }
-.knote-tone-panel > button:is(:hover, :focus-visible) { border-width: .15rem; }
-.knote-tone-panel > button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+[data-balsa="popup-panel"].knote-tone-panel { z-index: 230; display: grid; width: auto; gap: .6rem; padding: .7rem; }
+.knote-tone-panel > div[role="group"] { display: grid; grid-template-columns: repeat(5, 2rem); gap: .25rem; } .knote-tone-panel small { grid-column: 1 / -1; color: var(--balsa-role-secondary); font-size: .74rem; }
+.knote-tone-panel > [role="group"] > button { display: grid; width: 2rem; height: 2rem; place-items: center; border: .3rem solid transparent; border-radius: 50%; background: var(--tone); background-clip: padding-box; color: #0a0a0b; cursor: pointer; }
+.knote-tone-panel > [role="group"] > button:is(:hover, :focus-visible) { border-width: .15rem; }
+.knote-tone-panel > [role="group"] > button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+.knote-tone-panel [data-balsa="color-picker"], .knote-tone-panel [data-balsa-color-picker-trigger] { width: 100%; max-width: none; } .knote-tone-panel [data-balsa-color-picker-trigger] { height: 2rem; min-height: 2rem; } .knote-tone-panel [data-balsa-color-picker-trigger] > span:not(.sr-only) { font-size: .78rem; font-weight: 580; white-space: nowrap; }
 .knote-tag-list li > div { align-items: center; }
 @media (max-width: 560px) { .knote-choice-editor li:has(.knote-stage-limit) { flex-wrap: wrap; padding-bottom: .5rem; border-bottom: 1px solid var(--knote-hairline); } .knote-choice-editor li:has(.knote-stage-limit) > [data-balsa="input"]:first-of-type { flex-basis: 70%; } }
 
@@ -467,16 +590,49 @@
 .knote-database-start { padding: 1.2rem; border: 1px solid var(--knote-hairline); border-radius: 1.1rem; background: color-mix(in oklab, var(--balsa-role-foreground) 2.5%, var(--balsa-role-background)); }
 .knote-database-start h2 { margin: 0; font-size: 1.05rem; font-weight: 620; letter-spacing: -.01em; }
 .knote-database-start > p { max-width: 60ch; margin: .25rem 0 1.1rem; color: var(--balsa-role-secondary); font-size: .84rem; line-height: 1.5; }
-.knote-database-start > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; }
-.knote-database-start button { display: grid; align-content: start; justify-items: start; gap: .2rem; padding: .85rem .9rem .95rem; border-radius: .85rem; background: var(--knote-hover-wash); text-align: start; cursor: pointer; transition: background-color var(--knote-dur-fast) ease, transform var(--knote-dur) var(--knote-ease-out); }
-.knote-database-start button:hover { background: var(--knote-hover-wash-strong); }
-.knote-database-start button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
-.knote-database-start button > svg { width: 1.25rem; height: 1.25rem; margin-bottom: .45rem; color: var(--knote-icon); }
-.knote-database-start strong { font-size: .86rem; font-weight: 580; }
-.knote-database-start small { color: var(--balsa-role-secondary); font-size: .76rem; line-height: 1.45; }
-@media (hover: hover) and (prefers-reduced-motion: no-preference) { .knote-database-start button:hover { transform: translateY(-2px); } }
-@container database (max-width: 48rem) { .knote-database-start > div { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@container database (max-width: 26rem) { .knote-database-start > div { grid-template-columns: minmax(0, 1fr); } .knote-database-start button { grid-template-columns: auto minmax(0, 1fr); gap: .1rem .7rem; } .knote-database-start button > svg { grid-row: 1 / 3; margin: .1rem 0 0; } }
+.knote-kit-bases { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .6rem; }
+.knote-kit-bases > button { display: grid; align-content: start; justify-items: start; gap: .2rem; padding: .85rem .9rem .95rem; border-radius: .85rem; background: var(--knote-hover-wash); text-align: start; cursor: pointer; transition: background-color var(--knote-dur-fast) ease, transform var(--knote-dur) var(--knote-ease-out); }
+.knote-kit-bases > button:hover { background: var(--knote-hover-wash-strong); }
+.knote-kit-bases > button[aria-pressed="true"] { background: color-mix(in oklab, var(--knote-red-fill) 16%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--knote-red) 55%, transparent); }
+.knote-kit-bases > button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
+.knote-kit-bases > button > svg { width: 1.25rem; height: 1.25rem; margin-bottom: .45rem; color: var(--knote-icon); }
+.knote-kit-bases strong { font-size: .86rem; font-weight: 580; }
+.knote-kit-bases small { color: var(--balsa-role-secondary); font-size: .76rem; line-height: 1.45; }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) { .knote-kit-bases > button:hover { transform: translateY(-2px); } }
+@container database (max-width: 48rem) { .knote-kit-bases { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container database (max-width: 26rem) { .knote-kit-bases { grid-template-columns: minmax(0, 1fr); } .knote-kit-bases > button { grid-template-columns: auto minmax(0, 1fr); gap: .1rem .7rem; } .knote-kit-bases > button > svg { grid-row: 1 / 3; margin: .1rem 0 0; } }
+
+/* ── Kit ──────────────────────────────────────────────────────────────────── */
+.knote-kit { display: grid; gap: 1.25rem; container-type: inline-size; }
+.knote-kit-bases + .knote-kit { margin-top: 1.2rem; padding-top: 1.2rem; border-top: 1px solid var(--knote-hairline); }
+.knote-kit-pieces { display: grid; margin: 0; padding: 0; grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr)); gap: .4rem; border: 0; }
+.knote-kit-pieces > legend, .knote-kit-result h3 { margin: 0 0 .5rem; padding: 0; color: var(--balsa-role-secondary); font-size: .76rem; font-weight: 550; }
+.knote-kit-pieces > label { position: relative; display: grid; min-height: 3.1rem; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .7rem; padding: .45rem .75rem; border-radius: .7rem; background: var(--knote-hover-wash); font-size: .84rem; font-weight: 540; cursor: pointer; transition: background-color var(--knote-dur-fast) ease, box-shadow var(--knote-dur-fast) ease; }
+.knote-kit-pieces > label:hover { background: var(--knote-hover-wash-strong); }
+.knote-kit-pieces > label > input { position: absolute; opacity: 0; }
+.knote-kit-pieces > label > svg { color: var(--balsa-role-secondary); }
+.knote-kit-pieces > label:has(input:checked) { background: color-mix(in oklab, var(--knote-red-fill) 15%, transparent); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--knote-red) 50%, transparent); } .knote-kit-pieces > label:has(input:checked) > svg { color: var(--knote-icon); }
+.knote-kit-pieces > label:has(input:focus-visible) { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
+.knote-kit-pieces small { display: block; color: var(--balsa-role-secondary); font-size: .74rem; font-weight: 430; line-height: 1.35; }
+.knote-kit-names { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: .9rem 1rem; align-items: start; }
+.knote-kit-result { display: grid; gap: .9rem; }
+.knote-kit-result ul { display: flex; margin: 0; padding: 0; flex-wrap: wrap; gap: .35rem; list-style: none; }
+.knote-kit-result li > * { display: inline-flex; min-height: 1.85rem; align-items: center; gap: .4rem; padding: 0 .65rem; border-radius: .55rem; background: var(--knote-hover-wash); font-size: .79rem; }
+.knote-kit-result li > button { cursor: pointer; } .knote-kit-result li > button:hover { background: var(--knote-hover-wash-strong); } .knote-kit-result li > button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
+.knote-kit-result li > button[aria-pressed="false"] { background: transparent; color: var(--balsa-role-secondary); text-decoration: line-through; }
+.knote-kit-result li svg { color: var(--balsa-role-secondary); }
+.knote-kit > footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; } .knote-kit > footer > p { margin: 0; color: var(--balsa-role-secondary); font-size: .8rem; }
+@container (max-width: 30rem) { .knote-kit-pieces { grid-template-columns: repeat(2, minmax(0, 1fr)); } .knote-kit-pieces > label { min-height: 2.75rem; } .knote-kit-pieces small { display: none; } }
+
+/* ── Choices, views and measures in their panels ──────────────────────────── */
+.knote-choice-edit { width: 100%; margin-top: .25rem; border-top: 1px solid var(--knote-hairline); }
+.knote-choice-moves { display: grid; gap: .6rem; margin: 1rem 0 0; list-style: none; padding: .85rem .95rem; border-radius: .8rem; background: var(--knote-hover-wash); } .knote-choice-moves > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(9rem, 14rem); align-items: center; gap: .8rem; font-size: .82rem; } .knote-choice-moves label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.knote-views-editor li[data-hidden] > :is(svg, [data-balsa="input"]) { opacity: .5; }
+.knote-chart-styles { grid-template-columns: repeat(3, minmax(0, 1fr)); } .knote-chart-styles > label, .knote-chart-styles > label:last-child:nth-child(even) { min-height: 3.5rem; flex-direction: column; justify-content: center; grid-column: auto; gap: .3rem; padding-inline: .3rem; font-size: .76rem; }
+.knote-panel-row .knote-chart-target { width: 10.5rem; } .knote-panel-row [data-balsa="input"] > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.knote-measures { display: grid; gap: .5rem; } .knote-measures > div { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; align-items: end; gap: .4rem; }
+.knote-measures > div:has(> :only-child) { grid-template-columns: minmax(0, 1fr); } .knote-measures label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.knote-measure-add { justify-self: start; width: auto !important; }
 
 @media (pointer: coarse) {
   .knote-db .knote-quiet-button[data-balsa], .knote-db-tabs [data-balsa="dropdown-menu"] > button { min-width: 2.6rem; height: 2.6rem; }
@@ -484,6 +640,6 @@
   .knote-kanban-new[data-balsa] { height: 2.6rem; }
   .knote-rating button { padding: .5rem .2rem; }
 }
-@media (prefers-reduced-motion: reduce) { .knote-card[data-balsa="card"], .knote-kanban-column, .knote-chart-track > i, .knote-chart-tip, .knote-db-search, .knote-value-progress > i::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .knote-card[data-balsa="card"], .knote-kanban-column, .knote-bars-fill, .knote-bars-dot, .knote-chart-tip, .knote-db-search, .knote-value-progress > i::after { transition: none; } }
 .knote-sheet.knote-database-table thead th .knote-column-label { gap: .35rem; }
 .knote-sheet.knote-database-table thead th .knote-column-label :is(svg, [data-balsa="icon"]) { margin: 0; }

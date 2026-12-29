@@ -3,7 +3,7 @@ import { agentBrand, agentKnows, agentReads, type AgentBrand, type AgentEvent } 
 
 export interface AgentStep { id: string; tool: string; state: AgentEvent['state']; pages: string[]; amount?: number; at: number }
 export type AgentPhase = 'working' | 'thinking' | 'done';
-export interface Agent { id: string; name: string; brand: AgentBrand; phase: AgentPhase; steps: AgentStep[]; changes: number; failures: number; lastAt: number }
+export interface Agent { id: string; name: string; brand: AgentBrand; phase: AgentPhase; steps: AgentStep[]; changes: number; failures: number; startedAt: number; lastAt: number }
 
 /** Calls last an instant: they stay on screen long enough to be read. */
 export const AGENT_LINGER = 1_800;
@@ -40,9 +40,9 @@ export function useAgentActivity(options: { onWrite?: (step: AgentStep, agent: A
     const at = Date.now() - (event.ago ?? 0);
     let agent = agents.value.find((item) => item.id === event.id);
     if (!agent) {
-      agents.value.push({ id: event.id, name: event.name, brand: agentBrand(event.name), phase: 'working', steps: [], changes: 0, failures: 0, lastAt: at });
+      agents.value.push({ id: event.id, name: event.name, brand: agentBrand(event.name), phase: 'working', steps: [], changes: 0, failures: 0, startedAt: at, lastAt: at });
       agent = agents.value.at(-1)!;
-    } else if (agent.phase === 'done' && event.state === 'start') Object.assign(agent, { steps: [], changes: 0, failures: 0 });
+    } else if (agent.phase === 'done' && event.state === 'start') Object.assign(agent, { steps: [], changes: 0, failures: 0, startedAt: at });
     agent.name = event.name;
     let step = agent.steps.find((item) => item.id === event.step);
     const settled = step !== undefined && step.state !== 'start';
@@ -54,7 +54,7 @@ export function useAgentActivity(options: { onWrite?: (step: AgentStep, agent: A
       if (agent.steps.length > STEP_LIMIT) agent.steps.splice(0, agent.steps.length - STEP_LIMIT);
     } else Object.assign(step, { state: event.state, pages: event.pages.length ? event.pages : step.pages, amount: event.amount ?? step.amount });
     agent.lastAt = Math.max(agent.lastAt, at);
-    if (event.state === 'done' && !agentReads(event.tool)) agent.changes += 1;
+    if (event.state === 'done' && !agentReads(event.tool)) agent.changes += Math.max(1, step.amount ?? 1);
     if (event.state === 'failed') agent.failures += 1;
     agent.phase = phaseOf(agent, Date.now());
     if (!agentReads(event.tool) && event.state !== 'failed') options.onWrite?.(step, agent);

@@ -191,7 +191,7 @@ export function mergePage(base: WorkspacePage, local: WorkspacePage, remote: Wor
     fields: (before: Identified[] | undefined, mine: Identified[], theirs: Identified[]) =>
       mergeList(before ?? [], mine, theirs, mergeProperty),
     views: (before: Identified[] | undefined, mine: Identified[], theirs: Identified[]) => mergeList(before ?? [], mine, theirs, (original, left, right) => mergeFields(original, left, right, {})),
-    database: (before: Fields | undefined, mine: Fields, theirs: Fields) => mergeFields(before, mine, theirs, { stages: mergeItems }),
+    database: (before: Fields | undefined, mine: Fields, theirs: Fields) => mergeFields(before, mine, theirs, { stages: mergeItems, priorities: mergeItems }),
   });
   return { ...merged, id: local.id, type: remote.type, updatedAt: Math.max(local.updatedAt, remote.updatedAt) };
 }

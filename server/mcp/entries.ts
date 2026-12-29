@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { BOARD_STATUSES } from '../../src/domain/workspace/constants.js';
 import { taskPath, walkTasks } from '../../src/domain/workspace/task-tree.js';
-import type { BoardStatus, DatabaseField, PageEntry, PageSubtask, TaskPriority, WorkspacePage } from '../../src/domain/workspace/types.js';
+import type { DatabaseField, PageEntry, PageSubtask, WorkspacePage } from '../../src/domain/workspace/types.js';
 import { contentMarkdown, contentText, markdownToContent } from './markdown.js';
-import { applyStage, entryStage, fold, kindOfField, optionIds, pageProperties, parseNumber, propertyValue, safeLink } from '../../src/domain/database/properties.js';
+import { applyStage, entryStage, fold, kindOfField, optionIds, pagePriorities, pageProperties, pageStages, parseNumber, propertyValue, safeLink } from '../../src/domain/database/properties.js';
 import { toDay } from '../../src/domain/database/schema.js';
-import { ensureOption, findField, resolveColumn } from './database.js';
+import { ensureOption, findField, resolveColumn, resolvePriority } from './database.js';
 import { ToolError } from './store.js';
 
 export const ENTRY_PAGES: ReadonlySet<string> = new Set(['board', 'database', 'calendar', 'tasks']);
@@ -13,7 +13,7 @@ const SUBTASK_LIMIT = 100;
 
 export type FieldInput = string | number | boolean | string[] | null;
 export interface EntryInput {
-  title?: string; status?: BoardStatus; done?: boolean; priority?: TaskPriority | null; due?: string | null; tags?: string[];
+  title?: string; /** The name of a status of the page, or what it means. */ status?: string; done?: boolean; priority?: string | null; due?: string | null; tags?: string[];
   fields?: Record<string, FieldInput>; column?: string; content?: string; icon?: string | null; iconColor?: string | null;
 }
 export interface NewEntry extends EntryInput { title: string; subtasks?: (EntryInput & { title: string })[] }
@@ -62,10 +62,14 @@ function fieldValue(field: DatabaseField, value: Exclude<FieldInput, null>): str
 function applyInput(page: WorkspacePage, entry: PageEntry, input: EntryInput): void {
   if (input.title !== undefined) entry.title = input.title.trim();
   // Checklists read `done` and boards read `status`; both describe the same thing.
-  const status = input.status ?? (input.done === undefined ? undefined : input.done ? 'Hecho' : entry.status === 'Hecho' ? 'Por hacer' : entry.status);
+  const named = input.status === undefined ? undefined : pageStages(page).find((stage) => fold(stage.name) === fold(input.status!));
+  const meant = named ? undefined : BOARD_STATUSES.find((item) => fold(item) === fold(input.status ?? ''));
+  if (input.status !== undefined && !named && !meant) throw new ToolError(`«${page.title}» no tiene el estado «${input.status}». Estados: ${pageStages(page).map((stage) => stage.name).join(', ')}. Cámbialos con update_database, en choices.`);
+  if (named) applyStage(page, entry, named.id);
+  const status = meant ?? (named || input.done === undefined ? undefined : input.done ? 'Hecho' : entry.status === 'Hecho' ? 'Por hacer' : entry.status);
   if (status) { entry.status = status; entry.done = status === 'Hecho'; }
   if (input.column !== undefined) applyStage(page, entry, resolveColumn(page, input.column));
-  if (input.priority !== undefined) { if (input.priority) entry.priority = input.priority; else delete entry.priority; }
+  if (input.priority !== undefined) { if (input.priority) entry.priority = resolvePriority(page, input.priority); else delete entry.priority; }
   if (input.due !== undefined) { if (input.due) entry.due = input.due; else delete entry.due; }
   if (input.icon !== undefined) { if (input.icon) entry.icon = input.icon; else delete entry.icon; }
   if (input.iconColor !== undefined) { if (input.iconColor) entry.iconColor = input.iconColor; else delete entry.iconColor; }
@@ -130,6 +134,13 @@ export function adoptEntry(entry: PageEntry, from: WorkspacePage, to: WorkspaceP
     const column = entryStage(from, item);
     const same = to.database?.stages?.find((stage) => stage.status === item.status && fold(stage.name) === fold(column.name));
     if (same) item.stage = same.id; else delete item.stage;
+    if (item.priority) {
+      const [mine, theirs] = [pagePriorities(from), pagePriorities(to)];
+      const at = mine.findIndex((one) => one.id === item.priority);
+      // Without one of the same name, the one that is as urgent among its own.
+      const next = theirs.find((one) => fold(one.name) === fold(mine[at]?.name ?? item.priority!)) ?? theirs[Math.round(Math.max(0, at) / Math.max(1, mine.length - 1) * (theirs.length - 1))];
+      item.priority = next.id;
+    }
     if (!item.fields) continue;
     const values: Record<string, string | boolean> = {};
     for (const [id, value] of Object.entries(item.fields)) {
@@ -162,7 +173,7 @@ export function describeEntry(page: WorkspacePage, entry: PageEntry, full = fals
   return {
     id: entry.id, title: entry.title, status: BOARD_STATUSES.includes(entry.status) ? entry.status : 'Por hacer',
     ...(page.database?.stages?.length ? { column: entryStage(page, entry).name } : {}),
-    ...(entry.priority ? { priority: entry.priority } : {}), ...(entry.due ? { due: entry.due } : {}), ...(tags.length ? { tags } : {}),
+    ...(entry.priority ? { priority: pagePriorities(page).find((item) => item.id === entry.priority)?.name ?? entry.priority } : {}), ...(entry.due ? { due: entry.due } : {}), ...(tags.length ? { tags } : {}),
     ...(Object.keys(fields).length ? { fields } : {}),
     ...(words ? full ? { content: contentMarkdown(entry.content!) } : { summary: words.length > 160 ? words.slice(0, 160) + '…' : words } : {}),
     ...(entry.subtasks?.length ? { subtasks: entry.subtasks.map((subtask) => describeEntry(page, subtask)) } : {}),

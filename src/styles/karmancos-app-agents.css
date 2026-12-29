@@ -3,18 +3,12 @@
 .knote-agent-logo svg { width: 64% !important; height: 64% !important; color: var(--agent) !important; }
 .knote-agent-logo[data-size="xs"] { width: 1.1rem; height: 1.1rem; }
 .knote-agent-logo[data-size="md"] { width: 2.1rem; height: 2.1rem; }
-.knote-agent-logo[data-busy]::after { position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--agent); animation: knote-agent-pulse 1.5s ease-out infinite; content: ""; }
-.knote-agent-logo[data-busy] svg { animation: knote-agent-breathe 1.5s ease-in-out infinite; }
-@keyframes knote-agent-pulse { from { opacity: .85; transform: scale(1); } to { opacity: 0; transform: scale(1.24); } }
-@keyframes knote-agent-breathe { 50% { transform: scale(.88) rotate(8deg); } }
+/* A thin arc goes round the mark while it works. */
+@property --knote-turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.knote-agent-logo[data-busy]::after { position: absolute; inset: -3px; padding: 1.5px; border-radius: 36%; background: conic-gradient(from var(--knote-turn), transparent 30%, var(--agent) 92%, transparent); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: knote-agent-turn 1.4s linear infinite; content: ""; }
+@keyframes knote-agent-turn { to { --knote-turn: 360deg; } }
 
 .knote-agent-dock { position: fixed; z-index: 36; bottom: 1.1rem; left: calc(50% + var(--knote-agent-shift, 0px)); display: grid; width: min(27rem, calc(100vw - 1.5rem)); overflow: hidden; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 15%, transparent); border-radius: 1.15rem; background: color-mix(in oklab, var(--balsa-role-foreground) 7%, var(--balsa-role-background)); box-shadow: 0 .8rem 2.4rem rgb(0 0 0 / .5); translate: -50% 0; transition: border-color var(--knote-dur-slow) ease; }
-.knote-agent-dock[data-phase="working"] { border-color: color-mix(in oklab, var(--agent) 42%, transparent); }
-/* While it works, light runs along the lower edge. */
-.knote-agent-dock::after { position: absolute; right: 0; bottom: 0; left: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--agent), transparent) no-repeat -60% 0 / 45% 100%; opacity: 0; transition: opacity var(--knote-dur-slow) ease; content: ""; pointer-events: none; }
-.knote-agent-dock:is([data-phase="working"], [data-phase="thinking"])::after { opacity: 1; animation: knote-agent-run 1.8s cubic-bezier(.45, 0, .55, 1) infinite; }
-.knote-agent-dock[data-phase="thinking"]::after { opacity: .45; animation-duration: 3s; }
-@keyframes knote-agent-run { to { background-position: 160% 0; } }
 .knote-agent-mark { position: relative; display: grid; flex: 0 0 auto; }
 .knote-agent-mark > i { position: absolute; right: -.25rem; bottom: -.25rem; display: grid; width: 1.05rem; height: 1.05rem; place-items: center; border: 2px solid color-mix(in oklab, var(--balsa-role-foreground) 7%, var(--balsa-role-background)); border-radius: 50%; background: #5cc583; color: #0a0a0b; animation: knote-agent-pop 420ms var(--knote-ease-spring) backwards; }
 .knote-agent-mark > i svg { width: .68rem; height: .68rem; stroke-width: 3.4; }
@@ -25,11 +19,15 @@ body:has(.knote-shell[data-sidebar="fixed"]:not([data-sidebar-hidden])) .knote-a
 .knote-agent-summary:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
 .knote-agent-summary strong { font-size: .84rem; font-weight: 600; }
 .knote-agent-summary em { margin-left: .35rem; color: var(--balsa-role-secondary); font-size: .74rem; font-style: normal; font-weight: 500; }
-.knote-agent-summary > span { overflow: hidden; color: var(--balsa-role-secondary); font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
-.knote-agent-summary > span > span { display: block; overflow: hidden; text-overflow: ellipsis; animation: knote-agent-line 260ms var(--knote-ease-out); }
-@keyframes knote-agent-line { from { opacity: 0; transform: translateY(.45rem); } }
-.knote-agent-summary > span[data-live] { animation: knote-agent-shimmer 1.7s ease-in-out infinite; }
-@keyframes knote-agent-shimmer { 50% { color: var(--balsa-role-foreground); } }
+.knote-agent-line { display: grid; min-width: 0; overflow: hidden; font-size: .78rem; }
+.knote-agent-line > span { overflow: hidden; color: var(--balsa-role-secondary); grid-area: 1 / 1; text-overflow: ellipsis; white-space: nowrap; }
+/* One line leaves upwards as the next comes in. */
+.knote-agent-line-enter-active, .knote-agent-line-leave-active { transition: opacity 220ms ease, transform 300ms var(--knote-ease-out); }
+.knote-agent-line-enter-from { opacity: 0; transform: translateY(70%); }
+.knote-agent-line-leave-to { opacity: 0; transform: translateY(-70%); }
+.knote-agent-line > span[data-live] { background: linear-gradient(100deg, var(--balsa-role-secondary) 38%, var(--balsa-role-foreground) 50%, var(--balsa-role-secondary) 62%) 100% 0 / 280% 100%; background-clip: text; color: transparent; animation: knote-agent-shimmer 2.4s linear infinite; }
+.knote-agent-tally { flex: 0 0 auto; color: var(--balsa-role-secondary); font-size: .74rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+@keyframes knote-agent-shimmer { to { background-position: 0 0; } }
 .knote-agent-dock .knote-agent-go[data-balsa] { min-height: 2rem; height: 2rem; padding-inline: .8rem; border-radius: .6rem; font-size: .8rem; }
 .knote-agent-dock .knote-quiet-button[data-balsa] { min-width: 1.9rem; height: 1.9rem; min-height: 1.9rem; padding: 0; border: 0 !important; background: transparent !important; }
 .knote-agent-dock .knote-quiet-button[data-balsa]:hover { background: var(--knote-hover-wash-strong) !important; }
@@ -64,21 +62,16 @@ body:has(.knote-shell[data-sidebar="fixed"]:not([data-sidebar-hidden])) .knote-a
 .knote-agent-dock-enter-active, .knote-agent-dock-leave-active { transition: opacity 260ms ease, transform 380ms var(--knote-ease-out); }
 .knote-agent-dock-enter-from, .knote-agent-dock-leave-to { opacity: 0; transform: translateY(1.4rem) scale(.97); }
 
-/* On the page: who is here, a line of light under the bar and the mark beside what has just changed. */
+/* On the page: who is here and the pointer that goes through what has just changed. */
 .knote-agent-here { display: inline-flex; min-width: 0; height: 1.9rem; align-items: center; gap: .4rem; padding: 0 .65rem 0 .3rem; border-radius: .65rem; background: color-mix(in oklab, var(--agent) 13%, transparent); font-size: .77rem; font-weight: 540; white-space: nowrap; cursor: pointer; }
 .knote-agent-here:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
-.knote-agent-beam { position: absolute; z-index: 3; right: 0; bottom: -1px; left: 0; height: 2px; overflow: hidden; pointer-events: none; }
-.knote-agent-beam::after { position: absolute; inset: 0; width: 38%; background: linear-gradient(90deg, transparent, var(--agent), transparent); animation: knote-agent-beam 1.7s cubic-bezier(.45, 0, .55, 1) infinite; content: ""; }
-@keyframes knote-agent-beam { from { transform: translateX(-100%); } to { transform: translateX(265%); } }
 .knote-tree-agent { display: inline-flex; flex: 0 0 auto; margin-left: auto; }
-.knote-agent-spot { position: fixed; z-index: 35; top: 0; left: 0; pointer-events: none; transition: transform 460ms var(--knote-ease-out), opacity 200ms ease; }
-.knote-agent-spot > div { position: relative; animation: knote-agent-tap 520ms var(--knote-ease-out); }
-.knote-agent-spot > div > svg { position: absolute; top: -.55rem; left: -.6rem; overflow: visible; fill: var(--agent); stroke: #0a0a0b; stroke-width: 1.2; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .45)); }
-@keyframes knote-agent-tap { 45% { transform: scale(.88); } }
-.knote-agent-ghost { position: fixed; z-index: 34; overflow: hidden; border-radius: .8rem; background: color-mix(in oklab, var(--agent) 24%, transparent); pointer-events: none; }
+.knote-agent-spot { position: fixed; z-index: 35; top: 0; left: 0; pointer-events: none; transition: opacity 240ms ease; will-change: transform; }
+.knote-agent-spot > svg { position: absolute; top: -.55rem; left: -.6rem; overflow: visible; fill: var(--agent); stroke: #0a0a0b; stroke-width: 1.2; filter: drop-shadow(0 2px 4px rgb(0 0 0 / .45)); }
+.knote-agent-ghost { position: fixed; z-index: 34; overflow: hidden; border-radius: .8rem; background: color-mix(in oklab, var(--agent) 10%, transparent); pointer-events: none; }
 .knote-agent-ghost > * { width: 100% !important; height: 100% !important; margin: 0 !important; }
 .knote-agent-ghost > .knote-card[data-balsa="card"] { opacity: .75; }
-.knote-agent-spot > div > span { display: inline-flex; margin: .45rem 0 0 .35rem; align-items: center; gap: .3rem; padding: .16rem .5rem .16rem .2rem; border-radius: .7rem; background: var(--agent); color: #101012; font-size: .72rem; font-weight: 620; white-space: nowrap; box-shadow: 0 .25rem .8rem rgb(0 0 0 / .4); }
+.knote-agent-spot > span { display: inline-flex; margin: .45rem 0 0 .35rem; align-items: center; gap: .3rem; padding: .16rem .5rem .16rem .2rem; border-radius: .7rem; background: var(--agent); color: #101012; font-size: .72rem; font-weight: 620; white-space: nowrap; box-shadow: 0 .25rem .8rem rgb(0 0 0 / .4); }
 .knote-agent-spot .knote-agent-logo { background: rgb(255 255 255 / .32); }
 .knote-agent-spot .knote-agent-logo svg { color: #101012 !important; }
 .knote-agent-spot-enter-from, .knote-agent-spot-leave-to { opacity: 0; }
@@ -92,12 +85,11 @@ body:has(.knote-tabbar) .knote-agent-dock { bottom: calc(4.6rem + env(safe-area-
 html[data-keyboard] body .knote-agent-dock { display: none; }
 body:has(.knote-agent-dock) [data-balsa="toast-viewport"] { bottom: 5.4rem; }
 body:has(.knote-tabbar):has(.knote-agent-dock) [data-balsa="toast-viewport"] { bottom: calc(9rem + env(safe-area-inset-bottom)); }
+@media (max-width: 560px) { .knote-agent-tally { display: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .knote-agent-logo[data-busy]::after { animation: none; opacity: .8; }
-  .knote-agent-logo[data-busy] svg, .knote-agent-panel li, .knote-agent-mark > i, .knote-agent-spot > div, .knote-agent-here, .knote-tree-agent { animation: none; }
-  .knote-agent-dock::after { animation: none !important; background: var(--agent); }
-  .knote-agent-fold-enter-active, .knote-agent-fold-leave-active { transition: none; }
-  .knote-agent-summary > span[data-live], .knote-agent-summary > span > span { animation: none; }
-  .knote-agent-beam::after { width: 100%; background: var(--agent); animation: none; }
+  .knote-agent-logo[data-busy]::after { background: var(--agent); animation: none; }
+  .knote-agent-panel li, .knote-agent-mark > i, .knote-agent-here, .knote-tree-agent { animation: none; }
+  .knote-agent-line > span[data-live] { background: none; color: var(--balsa-role-secondary); animation: none; }
+  .knote-agent-fold-enter-active, .knote-agent-fold-leave-active, .knote-agent-line-enter-active, .knote-agent-line-leave-active { transition: none; }
   .knote-agent-spot, .knote-agent-dock-enter-active, .knote-agent-dock-leave-active { transition: opacity 120ms ease; }
 }

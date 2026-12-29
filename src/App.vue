@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, provide, ref, shallowRef, watch } from 'vue';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { LucideIcon } from '@lucide/vue';
 import {
@@ -18,7 +18,7 @@ import Collapsible from '@/components/ui/Collapsible.vue';
 import ContextMenu from '@/components/ui/ContextMenu.vue';
 import PropertyCell from '@/components/workspace/database/PropertyCell.vue';
 import { PROPERTY_ICONS } from '@/components/workspace/database/context';
-import { pageProperties } from '@/domain/database/properties';
+import { entryStage, pagePriorities, pageProperties } from '@/domain/database/properties';
 import Checkbox from '@/components/ui/Checkbox.vue';
 import CommandMenu from '@/components/ui/CommandMenu.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
@@ -81,7 +81,7 @@ import { entryTags, normalizeDatabaseViewStates, normalizePages, normalizePrefer
 import { useWorkspacePersistence } from '@/composables/useWorkspacePersistence';
 import { useCloudWorkspace } from '@/composables/useCloudWorkspace';
 import { useAgentActivity, type Agent } from '@/composables/useAgentActivity';
-import { playScene, readScene } from '@/lib/agent-motion';
+import { playScene, readScene, type Tour } from '@/lib/agent-motion';
 import { useLiveCollaboration } from '@/composables/useLiveCollaboration';
 import { useDatabaseWorkspace } from '@/composables/useDatabaseWorkspace';
 import { useKarmancosAuth } from '@/composables/useKarmancosAuth';
@@ -470,8 +470,8 @@ const entryCommands = computed(() => searchingEntries.value ? sortedPages.value.
   Array.from(walkTasks(page.entries), entry => ({
     id: 'entry:' + encodeURIComponent(page.id) + ':' + encodeURIComponent(entry.id),
     label: entry.title || 'Sin título', icon: entryIcon(entry),
-    description: [page.title || 'Sin título', entry.status].join(' · '),
-    keywords: [page.title, entry.status, entryDescription(entry), ...entryTags(entry), entry.due || '', entry.priority || ''],
+    description: [page.title || 'Sin título', entryStage(page, entry).name].join(' · '),
+    keywords: [page.title, entryStage(page, entry).name, entryDescription(entry), ...entryTags(entry), entry.due || '', pagePriorities(page).find((item) => item.id === entry.priority)?.name || ''],
     page, entry,
   })),
 ) : []);
@@ -530,7 +530,7 @@ const postponedInvitations = ref(new Set<string>());
 // ---- Connected assistants
 const agentStepsOpen = ref(false);
 const followAgent = ref(false);
-const agentSpot = ref<{ element: Element; name: string; brand: Agent['brand']; turn: number } | null>(null);
+const agentSpot = shallowRef<{ tour: Tour; name: string; brand: Agent['brand']; turn: number } | null>(null);
 let agentDestination: string | null = null;
 const agentActivity = useAgentActivity({
   onWrite: (step) => {
@@ -556,8 +556,8 @@ function showAgentChanges(pageId = selectedId.value): void {
   void Promise.resolve().then(() => nextTick()).then(() => {
     const [now, agent] = [activePage.value, agentActivity.lastWriter(pageId)];
     if (!now || now.id !== scene.pageId || !agent) return;
-    const element = playScene(scene, now, AGENT_COLORS[agent.brand]);
-    if (element) agentSpot.value = { element, name: agent.name, brand: agent.brand, turn: (agentSpot.value?.turn ?? 0) + 1 };
+    const tour = playScene(scene, now, AGENT_COLORS[agent.brand]);
+    if (tour.total) agentSpot.value = { tour, name: agent.name, brand: agent.brand, turn: (agentSpot.value?.turn ?? 0) + 1 };
   });
 }
 const live = useLiveCollaboration({
@@ -839,7 +839,7 @@ function openEntryModal(): void {
   if (!page) return;
   entryTitle.value = '';
   entryTag.value = '';
-  entryPriority.value = 'Media';
+  entryPriority.value = pagePriorities(page).some((item) => item.id === 'Media') ? 'Media' : 'Sin prioridad';
   entryDue.value = page.type === 'calendar' && selectedDate.value instanceof Date ? dateInputValue(selectedDate.value) : '';
   entryModalOpen.value = true;
 }
@@ -1672,7 +1672,6 @@ onBeforeUnmount(() => {
             <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>
           </DropdownMenu>
         </div>
-        <span v-if="agentsHere.length" class="knote-agent-beam" :style="{ '--agent': AGENT_COLORS[agentsHere[0].brand] }" aria-hidden="true" />
       </header>
 
       <main id="knote-content" :key="selectedId" tabindex="-1" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard', 'knote-canvas--tasks': activePage?.type === 'tasks', 'knote-canvas--reading': activePage?.type === 'doc' || activePage?.type === 'folder' || activePage?.type === 'tasks', 'knote-canvas--wide': activePage?.type === 'board' || activePage?.type === 'database' || activePage?.type === 'calendar' }]" @pointerdown="pressCanvas" @click.self="writeAtEnd">
@@ -1923,7 +1922,7 @@ onBeforeUnmount(() => {
         v-model:entry-due="entryDue"
         v-model:entry-tag="entryTag"
         v-model:entry-priority="entryPriority"
-        :dialog-title="entryDialogTitle"
+        :dialog-title="entryDialogTitle" :page="activePage"
         @save="saveEntry"
       />
 

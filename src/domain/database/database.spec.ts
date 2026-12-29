@@ -5,9 +5,10 @@ import { diffPage, applyPagePatch, mergePage } from '../live/page-patch';
 import { exportCsv, importCsv } from './csv';
 import { compileFormula, displayFormula, evaluateFormula, hasFormulaCycle } from './formula';
 import { applyStage, entryStage, formatNumber, pageProperties, parseNumber, propertyText, propertyValue } from './properties';
-import { convertField, setStages, stagesProblem } from './schema';
-import { buildDatabaseTemplate, DATABASE_TEMPLATE_IDS } from './templates';
-import { activeViewOf, defaultViews, groupEntries, matchesRule, moveToGroup, newView, sortEntries, summarize, viewEntries } from './views';
+import { choiceItems, choicesProblem, convertField, setChoices, setStages, stagesProblem } from './schema';
+import { axisOf, buildChart, chartFigures, tickText } from './charts';
+import { applyKit, KIT_BASES, KIT_PIECE_IDS, kitProblem, readMetric } from './kit';
+import { activeViewOf, defaultViews, groupEntries, matchesRule, moveToGroup, newView, showsTotals, sortEntries, summarize, tabViews, viewEntries } from './views';
 
 let count = 0;
 const makeId = () => `id-${count += 1}`;
@@ -157,18 +158,117 @@ describe('schema', () => {
     expect(text).toContain('"Té ""verde""";Hecho;1234,5;2027-03-01;\'=1+1');
     expect(() => importCsv(page, 'solo', makeId)).toThrow('no tiene filas');
   });
-  it.each(DATABASE_TEMPLATE_IDS)('the template %s survives being stored', (id) => {
-    const page = table(buildDatabaseTemplate(id, makeId));
+  it.each([...KIT_BASES.map((base) => [base.id, base.pieces] as const), ['todas', KIT_PIECE_IDS] as const])('the kit %s survives being stored', (_, pieces) => {
+    const page = table({ fields: [], entries: [], views: [] });
+    applyKit(page, { pieces, item: 'Cosa', choices: { categoria: ['Una', 'Dos'], estados: ['Idea', 'Haciendo', 'Listo'], prioridad: ['Poca', 'Mucha'] } }, makeId);
     const [stored] = normalizePages([JSON.parse(JSON.stringify(page))]);
-    expect(stored.fields).toEqual(page.fields);
-    expect(stored.views).toEqual(page.views);
-    expect(stored.database).toEqual(page.database);
+    expect([stored.fields, stored.views, stored.database]).toEqual([page.fields, page.views, page.database]);
     const ids = new Set(pageProperties(page).map((item) => item.id));
     for (const view of page.views!) {
-      for (const used of [view.groupBy, view.colorBy, view.dateBy, view.cover, view.measure?.property, ...view.hidden, ...Object.keys(view.summaries ?? {}), ...view.sorts.map((rule) => rule.property)]) if (used) expect(ids.has(used), `${view.name} ${used}`).toBe(true);
-      expect(viewEntries(page, view).length).toBeGreaterThan(0);
+      for (const used of [view.groupBy, view.colorBy, view.dateBy, view.cover, view.measure?.property, view.chart?.x, view.chart?.y, ...view.chart?.measures?.map((measure) => measure.property) ?? [], ...view.hidden]) if (used) expect(ids.has(used), `${view.name} ${used}`).toBe(true);
+      for (const id of view.panels ?? []) expect(page.views!.some((item) => item.id === id && item.type === 'chart')).toBe(true);
+      // Nobody asked for totals.
+      expect(showsTotals(view)).toBe(false);
     }
-    for (const field of page.fields!) if (field.type === 'formula') expect(page.entries.some((item) => propertyValue(page, item, property(page, field.id)) !== null), field.name).toBe(true);
+    expect(new Set(page.views!.map((view) => view.name)).size).toBe(page.views!.length);
+  });
+  it('adds pieces to a page without touching what it has', () => {
+    const page = table({ views: [newView('table', 'mine', table(), 'Mía')] });
+    const before = JSON.parse(JSON.stringify(page)) as WorkspacePage;
+    const added = applyKit(page, { pieces: ['estados', 'precio', 'cantidad', 'fecha'] }, makeId);
+    expect(page.fields!.slice(0, 4)).toEqual(before.fields);
+    // «Precio» and «Total» were there already.
+    expect(page.fields!.slice(4).map((field) => field.name)).toEqual(['Cantidad']);
+    expect([page.views![0], page.entries, page.database]).toEqual([before.views![0], before.entries, before.database]);
+    expect(added.map((view) => view.type)).toEqual(expect.arrayContaining(['board', 'calendar']));
+    expect(kitProblem({ pieces: [] })).toContain('una pieza');
+    expect([readMetric('Latencia (ms) −'), readMetric('Acierto (%) +'), readMetric('Coste ($) -'), readMetric('F1-score')]).toEqual([{ name: 'Latencia', type: 'number', unit: 'ms', better: 'lower' }, { name: 'Acierto', type: 'percent', better: 'higher' }, { name: 'Coste', type: 'currency', currency: 'USD', better: 'lower' }, { name: 'F1-score', type: 'number' }]);
+  });
+  it('changes statuses, priorities and options without losing where things were', () => {
+    const page = table({ views: [{ ...newView('table', 'v', table()), filters: [{ id: 'f', property: 'priority', operator: 'is', value: 'Baja' }, { id: 'g', property: 'field-kind', operator: 'is', value: 'a' }] }] });
+    page.entries[0].priority = 'Baja'; page.entries[1].priority = 'Alta';
+    const priority = property(page, 'priority');
+    const kept = choiceItems(page, priority).filter((item) => item.id !== 'Baja');
+    setChoices(page, priority, [...kept, { id: 'option-top', name: 'Crítica', color: '#ff4d6d' }], new Map([['Baja', 'Media']]));
+    expect(page.entries.map((item) => item.priority)).toEqual(['Media', 'Alta', undefined]);
+    expect(page.views![0].filters[0].value).toBe('Media');
+    page.entries[2].priority = 'option-top';
+    expect(propertyText(page, page.entries[2], priority)).toBe('Crítica');
+    expect(titles(sortEntries(page, page.entries, [{ property: 'priority', direction: 'desc' }]))).toEqual(['Otro', 'Pan', 'Té']);
+    setChoices(page, property(page, 'field-kind'), choiceItems(page, property(page, 'field-kind')).filter((item) => item.id !== 'a'));
+    expect(page.entries[1].fields).toEqual({ 'field-price': '2.5' });
+    expect(page.views![0].filters).toHaveLength(1);
+    expect(choicesProblem(priority, [])).toContain('al menos una');
+    const [stored] = normalizePages([JSON.parse(JSON.stringify(page))]);
+    expect(stored.database).toEqual(page.database);
+    expect(stored.entries[2].priority).toBe('option-top');
+  });
+  it('shows the tabs and totals that were asked for', () => {
+    const views = ['a', 'b', 'c'].map((id) => newView('table', id, table()));
+    views[1].tucked = true;
+    expect([tabViews(views).map((view) => view.id), tabViews(views, 'b').length, tabViews([views[1]]).length]).toEqual([['a', 'c'], 3, 1]);
+    expect([showsTotals({}), showsTotals({ summaries: {} }), showsTotals({ summaries: { x: 'sum' } }), showsTotals({ totals: true }), showsTotals({ totals: false, summaries: { x: 'sum' } })]).toEqual([false, false, true, true, false]);
+  });
+});
+
+describe('charts', () => {
+  const bench = () => table({
+    fields: [
+      { id: 'field-score', name: 'Nota', type: 'percent', better: 'higher' }, { id: 'field-ms', name: 'Latencia', type: 'number', unit: 'ms', better: 'lower' },
+      { id: 'field-kind', name: 'Tipo', type: 'select', options: [{ id: 'o', name: 'Abierto', color: '#338ced' }, { id: 'c', name: 'Cerrado', color: '#e76624' }] },
+    ],
+    entries: [['A', '80', '400', 'c', '2027-01-05'], ['B', '92', '900', 'c', '2027-01-20'], ['C', '70', '100', 'o', '2027-04-02'], ['D', '65', '300', 'o', '2027-04-03']].map(([title, score, ms, kind, due]) => entry(title, { due, fields: { 'field-score': score, 'field-ms': ms, 'field-kind': kind } })),
+  });
+  const chart = (page: WorkspacePage, extra: Partial<WorkspacePage['views'] extends (infer V)[] | undefined ? V : never>) => buildChart(page, { ...newView('chart', 'v', page), groupBy: 'title', measure: { property: 'field-score', kind: 'average' }, ...extra }, page.entries);
+  it('puts the best first, whichever end is good, and compares with a baseline', () => {
+    const page = bench();
+    expect(chart(page, {}).groups.map((group) => group.name)).toEqual(['B', 'A', 'C', 'D']);
+    const slow = chart(page, { measure: { property: 'field-ms', kind: 'average' }, chart: { baseline: 'a' } });
+    expect(slow.groups.map((group) => group.name)).toEqual(['C', 'D', 'A', 'B']);
+    expect(slow.baseline).toBe('A');
+    expect(slow.panels[0].series[0].values.map((value) => [value.text, value.best ?? false, value.change?.text, value.change?.good])).toEqual([['100\u00a0ms', true, '−75\u00a0%', true], ['300\u00a0ms', false, '−25\u00a0%', true], ['400\u00a0ms', false, undefined, undefined], ['900\u00a0ms', false, '×2,3', false]]);
+    expect(slow.tiles).toEqual([{ label: 'Mejor en Latencia', text: '100\u00a0ms', note: 'C' }]);
+  });
+  it('never puts two scales in one drawing', () => {
+    const measures = [{ property: 'field-score', kind: 'average' as const }, { property: 'field-ms', kind: 'average' as const }];
+    expect(chart(bench(), { chart: { measures } }).panels.map((panel) => panel.name)).toEqual(['Nota', 'Latencia']);
+    expect(chart(bench(), { chart: { measures, style: 'matrix' } }).panels).toHaveLength(1);
+  });
+  it('splits into series, fills the months between and leaves gaps where nothing was measured', () => {
+    const page = bench();
+    const { groups, panels } = chart(page, { groupBy: 'due', chart: { style: 'line', splitBy: 'field-kind', period: 'month' } });
+    expect(groups.map((group) => group.id)).toEqual(['2027-01-01', '2027-02-01', '2027-03-01', '2027-04-01']);
+    expect(panels[0].series.map((series) => [series.name, series.color, series.values.map((value) => value.value)])).toEqual([['Abierto', '#338ced', [null, null, null, 67.5]], ['Cerrado', '#e76624', [86, null, null, null]]]);
+    const counted = chart(page, { groupBy: 'due', measure: { property: 'title', kind: 'count' }, chart: { style: 'columns', period: 'month' } });
+    expect(counted.panels[0].series[0].values.map((value) => value.value)).toEqual([2, 0, 0, 2]);
+  });
+  it('finds who nobody beats at both things', () => {
+    const { dots } = chart(bench(), { chart: { style: 'scatter', x: 'field-ms', y: 'field-score' }, colorBy: 'field-kind' });
+    expect(dots!.list.filter((dot) => dot.front).map((dot) => dot.name)).toEqual(['A', 'B', 'C']);
+    expect(dots!.legend.map((item) => item.name)).toEqual(['Abierto', 'Cerrado']);
+  });
+  it('only shares out what adds up, and keeps a few parts', () => {
+    const page = bench();
+    expect(chart(page, { chart: { style: 'donut' } }).style).toBe('bars');
+    page.entries = Array.from({ length: 12 }, (_, index) => entry('E' + index, { fields: { 'field-ms': String(index + 1) } }));
+    const donut = chart(page, { measure: { property: 'field-ms', kind: 'sum' }, chart: { style: 'donut' } });
+    expect([donut.groups.length, donut.groups.at(-1)!.name, donut.panels[0].series[0].values.reduce((sum, value) => sum + value.value!, 0)]).toEqual([7, 'Otros (6)', 78]);
+    const bars = chart(page, { measure: { property: 'field-ms', kind: 'sum' }, chart: { limit: 5 } });
+    expect([bars.groups.length, bars.hidden]).toEqual([5, 7]);
+  });
+  it('says why there is nothing to draw, and tells the figures', () => {
+    const page = bench();
+    expect(chartFigures(chart(page, {}))).toMatchObject({ style: 'bars', by: 'Nombre', panels: [{ series: [{ name: 'Nota', values: { B: '92\u00a0% ★', D: '65\u00a0%' } }] }] });
+    page.entries = [];
+    expect(chart(page, {}).problem).toContain('no hay datos');
+    expect(chart(table({ fields: [] }), { chart: { style: 'scatter' } }).problem).toContain('dos propiedades numéricas');
+  });
+  it('marks the axis with round numbers', () => {
+    expect(axisOf(3, 97, true).ticks).toEqual([0, 20, 40, 60, 80, 100]);
+    expect(axisOf(92, 98, false)).toMatchObject({ min: 92, max: 98 });
+    expect(axisOf(0, 0, true).ticks.length).toBeGreaterThan(1);
+    expect(axisOf(-5, 5, true).ticks).toContain(0);
+    expect([tickText(1500, undefined), tickText(1_200_000, { type: 'currency', currency: 'EUR' }), tickText(45, { type: 'percent' }), tickText(20, { type: 'number', unit: 'ms' })]).toEqual(['1500', '1,2\u00a0M€', '45\u00a0%', '20\u00a0ms']);
   });
 });
 

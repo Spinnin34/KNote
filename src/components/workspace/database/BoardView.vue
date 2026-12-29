@@ -8,8 +8,8 @@ import Icon from '@/components/ui/Icon.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import { useLiveEntries } from '@/domain/live/context';
 import { placeEntry } from '@/domain/database/entries';
-import { findProperty, pageStages } from '@/domain/database/properties';
-import { setStages } from '@/domain/database/schema';
+import { findProperty } from '@/domain/database/properties';
+import { choiceItems, hasChoices, setChoices } from '@/domain/database/schema';
 import { canMoveBetweenGroups, entryTone, groupEntries, moveToGroup, summarize, SUMMARY_LABELS, type EntryGroup } from '@/domain/database/views';
 import { announce } from '@/lib/accessibility';
 import type { PageEntry } from '@/domain/workspace/types';
@@ -37,15 +37,17 @@ function fold(group: EntryGroup): void {
   setState({ collapsedGroups: folded(group) ? current.filter((item) => item !== key) : [...current, key] });
 }
 function columnMenu(group: EntryGroup): MenuItem[] {
-  const ordered = (property.value.type === 'status' || property.value.field?.options) && group.id;
-  const ids = property.value.type === 'status' ? pageStages(page.value).map((stage) => stage.id) : property.value.field?.options?.map((option) => option.id) ?? [];
+  const editable = hasChoices(property.value);
+  const ordered = editable && group.id;
+  const ids = editable ? choiceItems(page.value, property.value).map((item) => item.id) : [];
+  if (property.value.type === 'priority') ids.reverse();
   return [
     { id: 'fold', label: 'Plegar columna' },
     ...(ordered ? [
       { id: 'left', label: 'Mover a la izquierda', disabled: ids[0] === group.id },
       { id: 'right', label: 'Mover a la derecha', disabled: ids.at(-1) === group.id },
     ] : []),
-    ...(property.value.type === 'status' || property.value.field ? [{ id: 'separator', type: 'separator' as const }, { id: 'edit', label: property.value.type === 'status' ? 'Editar columnas…' : `Editar «${property.value.name}»…` }] : []),
+    ...(editable || property.value.field ? [{ id: 'separator', type: 'separator' as const }, { id: 'edit', label: property.value.type === 'status' ? 'Editar estados…' : `Editar «${property.value.name}»…` }] : []),
   ];
 }
 function moveColumn<T extends { id: string }>(items: readonly T[], id: string, step: number): T[] {
@@ -60,13 +62,13 @@ function onColumnMenu({ id }: MenuSelection, group: EntryGroup): void {
   else if (id === 'edit') editColumns();
   else {
     const step = id === 'left' ? -1 : 1;
-    if (property.value.type === 'status') setStages(page.value, moveColumn(pageStages(page.value), group.id, step));
-    else if (property.value.field?.options) property.value.field.options = moveColumn(property.value.field.options, group.id, step);
+    // The most urgent comes first on the board, and last on its list.
+    setChoices(page.value, property.value, moveColumn(choiceItems(page.value, property.value), group.id, property.value.type === 'priority' ? -step : step));
     touch();
   }
 }
 function editColumns(): void {
-  if (property.value.type === 'status') database.editStages();
+  if (property.value.type === 'status' || property.value.type === 'priority') database.editChoices(property.value.id);
   else database.editProperty(property.value.id);
 }
 

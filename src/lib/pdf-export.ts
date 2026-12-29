@@ -1,4 +1,4 @@
-import { entryStage, pageProperties, propertyText, type Property } from '@/domain/database/properties';
+import { entryStage, pagePriorities, pageProperties, propertyText, type Property } from '@/domain/database/properties';
 import type { Content, ContentText, Style, TDocumentDefinitions } from 'pdfmake/interfaces';
 import { columnOffset, initialHtml, safeFontSize, tableCellHtml, tableColumnWidths, tableDataFromBlock, textAlignment } from '@/components/block-editor/content';
 import { entryTags } from '@/domain/workspace/normalizers';
@@ -189,7 +189,7 @@ function databaseTables(page: WorkspacePage): Content[] {
 
 async function entryContent(entry: PageEntry, page: WorkspacePage, includeChildren = true, depth = 0): Promise<Content[]> {
   const metadata = [
-    page.type === 'tasks' && !depth ? (entry.done ? 'Hecho' : 'Pendiente') : entryStage(page, entry).name, depth ? (entry.done ? 'Subtarea completada' : 'Subtarea pendiente') : undefined, entry.priority, entry.due, ...entryTags(entry)].filter(Boolean);
+    page.type === 'tasks' && !depth ? (entry.done ? 'Hecho' : 'Pendiente') : entryStage(page, entry).name, depth ? (entry.done ? 'Subtarea completada' : 'Subtarea pendiente') : undefined, pagePriorities(page).find((item) => item.id === entry.priority)?.name, entry.due, ...entryTags(entry)].filter(Boolean);
   const content: Content[] = [
     { text: entry.title || 'Sin título', fontSize: depth ? 12 : 15, bold: true, margin: [Math.min(depth, 4) * 8, 12, 0, 3] },
     { text: metadata.join('   ·   '), style: 'caption' },

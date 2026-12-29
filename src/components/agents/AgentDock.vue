@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { Check, ChevronDown, ChevronUp, Eye, TriangleAlert, X } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
@@ -25,11 +25,23 @@ const headline = computed(() => {
   const item = agent.value;
   if (!item || !latest.value) return '';
   if (item.phase === 'thinking') return 'Preparando el siguiente paso';
-  if (item.phase === 'done') return item.changes ? `Ha terminado · ${item.changes} ${item.changes === 1 ? 'cambio' : 'cambios'}` : 'Ha terminado';
+  if (item.phase === 'done') return 'Ha terminado';
   return words(latest.value);
 });
 const target = computed(() => [...agent.value?.steps ?? []].reverse().find((step) => !agentReads(step.tool) && step.state !== 'failed' && step.pages.some((id) => props.titleOf(id) !== null))?.pages.find((id) => props.titleOf(id) !== null));
 const status = computed(() => agent.value ? `${agent.value.name} ${agent.value.phase === 'done' ? 'ha terminado' : 'está trabajando en tu KNote'}` : '');
+
+const now = ref(Date.now());
+const clock = window.setInterval(() => { if (agent.value && agent.value.phase !== 'done') now.value = Date.now(); }, 1_000);
+onBeforeUnmount(() => window.clearInterval(clock));
+/** How long it has been at it and what it has changed so far. */
+const tally = computed(() => {
+  const item = agent.value;
+  if (!item) return '';
+  const seconds = Math.max(0, Math.round(((item.phase === 'done' ? item.lastAt : Math.max(now.value, item.lastAt)) - item.startedAt) / 1_000));
+  const time = seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`;
+  return item.changes ? `${item.changes} ${item.changes === 1 ? 'cambio' : 'cambios'} · ${time}` : time;
+});
 
 const list = ref<HTMLElement | null>(null);
 watch([() => agent.value?.steps.length, open], async () => { await nextTick(); if (list.value) list.value.scrollTop = list.value.scrollHeight; });
@@ -58,8 +70,9 @@ watch(() => props.agents.length, (length) => { if (!length) open.value = false; 
         <span class="knote-agent-mark"><AgentLogo :brand="agent.brand" size="md" :busy="agent.phase === 'working'" /><i v-if="agent.phase === 'done'" aria-hidden="true"><Icon :icon="Check" size="xs" /></i></span>
         <button type="button" class="knote-agent-summary" :aria-expanded="open" aria-controls="agent-steps" :title="open ? 'Ocultar los pasos' : 'Ver los pasos'" @click="open = !open">
           <strong>{{ agent.name }}<em v-if="agents.length > 1">+{{ agents.length - 1 }}</em></strong>
-          <span :key="headline" :data-live="agent.phase !== 'done' || undefined"><span>{{ headline }}</span></span>
+          <span class="knote-agent-line"><Transition name="knote-agent-line"><span :key="headline" :data-live="agent.phase !== 'done' || undefined">{{ headline }}</span></Transition></span>
         </button>
+        <span class="knote-agent-tally">{{ tally }}</span>
         <Button v-if="target && target !== current" variant="soft" color="neutral" size="sm" class="knote-agent-go" @click="emit('go', target)">Ver</Button>
         <Button variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="open ? ChevronDown : ChevronUp" :aria-label="open ? 'Ocultar los pasos' : 'Ver los pasos'" @click="open = !open" />
         <Button v-if="agent.phase === 'done'" variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="X" aria-label="Cerrar" @click="emit('dismiss', agent.id)" />

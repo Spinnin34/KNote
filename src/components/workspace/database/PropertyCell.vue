@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, inject } from 'vue';
 import { ExternalLink } from '@lucide/vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
 import DatePicker from '@/components/ui/DatePicker.vue';
@@ -8,10 +8,10 @@ import Input from '@/components/ui/Input.vue';
 import { entryDateLabel } from '@/domain/workspace/entry-text';
 import { makeId } from '@/domain/workspace/ids';
 import { propertyChoices, propertyText, propertyValue, safeLink, setPropertyValue, type Property } from '@/domain/database/properties';
-import { ensureOption } from '@/domain/database/schema';
+import { choiceItems, ensureOption, hasChoices, nextTone, setChoices } from '@/domain/database/schema';
 import type { PageEntry, WorkspacePage } from '@/domain/workspace/types';
 import ChoicePicker from './ChoicePicker.vue';
-import { dayText, entryDay } from './context';
+import { databaseContextKey, dayText, entryDay } from './context';
 import ImageCell from './ImageCell.vue';
 import NumberCell from './NumberCell.vue';
 import RatingCell from './RatingCell.vue';
@@ -19,6 +19,8 @@ import RatingCell from './RatingCell.vue';
 /** Edits any property of an entry in place, except its title and description. */
 const props = defineProps<{ id: string; page: WorkspacePage; entry: PageEntry; property: Property; label?: string }>();
 const emit = defineEmits<{ change: [] }>();
+/** Absent in the panel of an entry, which lives outside the views. */
+const database = inject(databaseContextKey, null);
 const name = computed(() => props.label ?? `${props.property.name} de ${props.entry.title || 'Sin título'}`);
 const value = computed(() => propertyValue(props.page, props.entry, props.property));
 const isChoice = computed(() => props.property.kind === 'choice' || props.property.kind === 'choices');
@@ -34,6 +36,16 @@ function set(next: string | number | boolean | readonly string[]): void {
 }
 function create(option: string): void {
   if (props.property.type === 'tags') { set([...selected.value, option]); return; }
+  if (props.property.type === 'status' || props.property.type === 'priority') {
+    const items = choiceItems(props.page, props.property);
+    const added = { id: (props.property.type === 'status' ? 'stage-' : 'option-') + makeId(), name: option, color: nextTone(items), ...(props.property.type === 'status' ? { status: 'En curso' as const } : {}) };
+    // A new status goes with what is still open, before the first finished one.
+    const end = props.property.type === 'status' ? items.findIndex((item) => item.status === 'Hecho') : items.length;
+    items.splice(end < 0 ? items.length : end, 0, added);
+    setChoices(props.page, props.property, items);
+    set(added.id);
+    return;
+  }
   if (!props.property.field) return;
   const id = ensureOption(props.property.field, option, makeId);
   set(props.property.kind === 'choices' ? [...selected.value, id] : id);
@@ -42,7 +54,7 @@ function create(option: string): void {
 
 <template>
   <ChoicePicker v-if="isChoice" :id="id" :label="name" :choices="choices" :selected="selected" :multiple="property.kind === 'choices'" :required="property.type === 'status'"
-    :creatable="property.type === 'tags' || Boolean(property.field)" :placeholder="property.field ? 'Vacío' : 'Sin ' + property.name.toLocaleLowerCase('es')" @change="set(property.kind === 'choices' ? $event : $event[0] ?? '')" @create="create" />
+    :creatable="true" :editable="Boolean(database && !database.readonly && hasChoices(property))" :placeholder="property.field ? 'Vacío' : 'Sin ' + property.name.toLocaleLowerCase('es')" @change="set(property.kind === 'choices' ? $event : $event[0] ?? '')" @create="create" @edit="database?.editChoices(property.id)" />
   <DatePicker v-else-if="property.kind === 'date'" :id="id" :model-value="entryDay(entry, property.id, value)" :label="name" locale="es-ES" :display-format="dayFormat"
     :placeholder="property.type === 'due' && entry.due ? entryDateLabel(entry) : 'Sin fecha'" clear-label="Quitar fecha" rounded="md" class="knote-table-date-picker" @update:model-value="set($event instanceof Date ? dayText($event) : '')" />
   <Checkbox v-else-if="property.kind === 'checkbox'" :id="id" :label="name" :model-value="value === true" size="sm" variant="surface" class="knote-cell-checkbox" @update:model-value="set($event === true)" />

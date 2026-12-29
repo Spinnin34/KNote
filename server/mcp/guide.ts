@@ -1,6 +1,6 @@
 import { BOARD_STATUSES, TASK_PRIORITIES } from '../../src/domain/workspace/constants.js';
-import { TONES } from '../../src/domain/database/properties.js';
-import { DATABASE_TEMPLATES } from '../../src/domain/database/templates.js';
+import { PASTEL_TONES, STRONG_TONES } from '../../src/domain/database/properties.js';
+import { KIT_BASES, KIT_PIECES } from '../../src/domain/database/kit.js';
 import { FILTER_OPERATORS, SUMMARY_KINDS } from '../../src/domain/database/views.js';
 import { PAGE_ICON_IDS } from '../../src/domain/workspace/page-icon-ids.js';
 import { CALLOUT_ICONS } from './markdown.js';
@@ -26,12 +26,12 @@ A tree of pages. Only folders contain other pages. Apart from the tree there is 
 | doc | Rich document: notes, minutes, plans, wikis | \`content\` in Markdown |
 | tasks | Simple checklist | \`entries\` |
 | board | Kanban with its own columns, limits and totals | \`entries\` |
-| database | Anything with the same data per item: prices, stock, clients, expenses, collections. Seen as table, board, gallery, list, calendar or chart | \`fields\` and \`entries\` |
+| database | Anything with the same data per item: prices, stock, clients, expenses, collections. Seen as table, board, gallery, list, calendar, chart or dashboard | \`fields\` and \`entries\` |
 | calendar | Entries placed by their due date | \`entries\` with \`due\` |
 | whiteboard | Free drawing and diagrams | \`shapes\` |
 | code | One Python script the user can run | \`content\` with the source |
 
-How to choose: text to read → doc. Things to do → tasks, or board if they go through stages. Many items with the same data → database. Things that happen on a day → calendar. Relations between things → whiteboard. A few checkboxes inside a text → a doc with \`- [ ]\`.
+How to choose: text to read → doc. Things to do → tasks, or board if they go through stages. Many items with the same data → database. Results, benchmarks or figures to compare → database with charts. Things that happen on a day → calendar. Relations between things → whiteboard. A few checkboxes inside a text → a doc with \`- [ ]\`.
 
 ## The usual way of working
 
@@ -159,8 +159,8 @@ tasks, board, database and calendar pages hold the same thing: entries. Everythi
 ## An entry
 
 - \`title\`: the only one required.
-- \`status\`: ${BOARD_STATUSES.join(', ')}. \`done: true\` is the same as Hecho. Always written in Spanish. For more stages give the board its own columns (tables topic) and place cards with \`column\`, which also sets the status.
-- \`priority\`: ${TASK_PRIORITIES.join(', ')}. \`due\`: YYYY-MM-DD, without a time (write the time in the title or a field).
+- \`status\`: ${BOARD_STATUSES.join(', ')}, or any status of the page by its name. \`done: true\` is the same as Hecho. Every status of the page means one of those three. \`column\` is another way to say it.
+- \`priority\`: ${TASK_PRIORITIES.join(', ')}, unless the page has its own. To add or change statuses and priorities read the tables topic. \`due\`: YYYY-MM-DD, without a time (write the time in the title or a field).
 - \`tags\`: up to 12. New ones are created by using them.
 - \`fields\`: values of the custom properties by name. They must exist in the page. The tables topic lists the types and how to write each one.
 - \`content\`: a description with the same Markdown as documents. \`subtasks\`: entries inside, up to 100.
@@ -191,7 +191,7 @@ update_entries changes only what you pass; null clears priority, due or a field.
 ## Tags
 
 \`\`\`json update_database
-{ "pageId": "BOARD_ID", "addTags": ["Diseño"], "tagColors": { "Diseño": "purple" } }
+{ "pageId": "BOARD_ID", "addTags": ["Diseño"], "tagColors": { "Diseño": "#9887ef" } }
 \`\`\`
 
 renameTags and deleteTags change them in every entry. For properties, columns and views, read the tables topic.
@@ -213,40 +213,47 @@ A separate list on the home page, for the day. It is not linked to the entries o
 \`\`\``,
   },
   tables: {
-    title: 'Tables and boards in depth', about: 'Prices, choices, formulas, board columns, saved views, charts, totals and templates. Read it before creating or changing a board or table.', access: 'read',
+    title: 'Tables and boards in depth', about: 'Prices, choices, formulas, board columns, statuses, priorities, saved views, tabs, totals and the kit of pieces. Read it before creating or changing a board or table.', access: 'read',
     text: `
 A board and a database are the same thing opened differently: both have properties, columns and views. Pick the shape from what the user wants to do with it, and leave it ready to use.
 
-## Start from a template
+## Put it together from pieces
 
-${DATABASE_TEMPLATES.map((item) => `- \`${item.id}\`: ${item.name}. ${item.description}.`).join('\n')}
+\`kit\` in create_pages builds the usual part in one go: properties, formulas, statuses, views and charts that go well together. It knows nothing about the subject, so name things after what the user has. Start from a base, from single pieces, or from both.
+
+Bases: ${KIT_BASES.map((item) => `\`${item.id}\` (${item.pieces.join(', ')})`).join('; ')}.
+
+Pieces: ${KIT_PIECES.map((item) => `\`${item.id}\` ${item.description.toLowerCase()}`).join('; ')}.
 
 \`\`\`json create_pages
-{ "pages": [{ "type": "database", "title": "Tienda", "icon": "package", "template": "catalogo",
-  "entries": [{ "title": "Café de Colombia", "fields": { "Precio": 11.5, "Coste": 6, "IVA": 10, "Categoría": "Café" } }] }] }
+{ "pages": [{ "type": "database", "title": "Tienda", "icon": "package",
+  "kit": { "base": "catalogo", "pieces": ["coste", "impuesto"], "item": "Producto", "names": { "categoria": ["Café", "Té"] } },
+  "fields": [{ "name": "Origen", "type": "text" }],
+  "entries": [{ "title": "Café de Colombia", "fields": { "Precio": 11.5, "Coste": 6, "IVA": 10, "Categoría": "Café", "Origen": "Huila" } }] }] }
 \`\`\`
 
-\`examples: true\` keeps its sample rows. read_page shows the names of its properties and views. You can add fields, columns and views in the same call.
+read_page shows what it made. When the kit does not fit, leave it out and write \`fields\`, \`columns\` and \`views\` yourself: everything below works without it.
 
 ## Property types
 
 | type | Value in \`fields\` | Settings |
 | --- | --- | --- |
 | text, email, phone, url | text | |
-| number | 12.5 | decimals |
+| number | 12.5 | decimals, unit ("ms", "kg") |
 | currency | 19.99 | currency (EUR), decimals |
 | percent, progress | 21 means 21 % (progress: 0 to 100) | decimals |
 | rating | 0 to 5 | |
 | checkbox | true or false | |
-| select | "Café" | options: ["Café", { "name": "Té", "color": "green" }] |
+| select | "Café" | options: ["Café", { "name": "Té", "color": "#0aac23" }] |
 | multiselect | ["Rojo", "Azul"] | options |
 | date | "2027-03-01" | |
 | image | https address, or knote-asset:<id> from upload_image | |
-| formula | calculated, never written | formula, format (number, currency, percent), currency, decimals |
+| formula | calculated, never written | formula, format (number, currency, percent), currency, decimals, unit |
 
+- \`better: "higher"\` or \`"lower"\` on any figure says which end is good. Give it to everything that is compared: charts then put the best first and mark it.
 - A choice that does not exist is created with a colour. Look at the existing options first to avoid near duplicates.
 - status, priority, due, tags, title and content already exist: rename them with \`labels\` instead of creating copies.
-- Colours: ${TONES.join(', ')}.
+- Colours are hex, always strong or pastel, never greyish: anything like #rrggbb works. Strong ones that go well together: ${STRONG_TONES.join(', ')}. Pastel: ${PASTEL_TONES.join(', ')}. Do not mix both kinds in the same list, and give each option a different one. In charts, strong ones are told apart better.
 
 ## Formulas
 
@@ -262,10 +269,10 @@ In a formula a percentage counts as a fraction: with IVA 21, \`{Precio} * (1 + {
 
 \`\`\`json create_pages
 { "pages": [{ "type": "database", "title": "Pedidos", "icon": "package", "labels": { "title": "Pedido", "due": "Entrega" },
-  "columns": [{ "name": "Nuevo", "color": "gray" }, { "name": "Preparando", "color": "orange", "limit": 5 }, { "name": "Enviado", "color": "blue" }, { "name": "Entregado", "color": "green" }],
+  "columns": [{ "name": "Nuevo", "color": "#9887ef" }, { "name": "Preparando", "color": "#e76624", "limit": 5 }, { "name": "Enviado", "color": "#338ced" }, { "name": "Entregado", "color": "#0aac23" }],
   "fields": [
     { "name": "Unidades", "type": "number" }, { "name": "Precio", "type": "currency", "currency": "EUR" },
-    { "name": "Canal", "type": "select", "options": [{ "name": "Web", "color": "blue" }, { "name": "Tienda", "color": "orange" }] },
+    { "name": "Canal", "type": "select", "options": [{ "name": "Web", "color": "#338ced" }, { "name": "Tienda", "color": "#e76624" }] },
     { "name": "Total", "type": "formula", "formula": "{Unidades} * {Precio}", "format": "currency" } ],
   "entries": [
     { "title": "Pedido 101", "column": "Preparando", "due": "2027-02-03", "fields": { "Unidades": 3, "Precio": 19.9, "Canal": "Web" } },
@@ -283,7 +290,8 @@ In a formula a percentage counts as a fraction: with IVA 21, \`{Precio} * (1 + {
 - **board**: things that go through stages. Groups by column, or by any select, priority, tag or checkbox. \`measure\` adds up each column.
 - **gallery**: things with a picture. \`cover\` is an image property; \`size\` small, medium or large.
 - **list**: short and quick to read, with checkboxes. **calendar**: \`dateBy\` a date.
-- **chart**: bars. \`groupBy\` says each bar and \`measure\` its length.
+- **chart**: \`groupBy\` says each bar or point, \`measure\` its figure and \`chart\` how it is drawn. Read the charts topic.
+- **dashboard**: several charts of the page together. \`charts\` names them, in order.
 
 \`properties\` is what is shown, in that order: two to four on cards, more in tables. The first view is the one that opens; \`activeView\` opens another. Every view shares the same rows, so do not copy rows to see them in another way.
 
@@ -291,21 +299,49 @@ Filters: ${FILTER_OPERATORS.join(', ')}. The date ones (today, this_week, this_m
 
 Totals: ${SUMMARY_KINDS.join(', ')}.
 
+## Tabs
+
+Each view is a tab, and you decide which there are and in what order.
+
+- \`viewOrder\` puts them in order, by name. \`activeView\` is the one the user sees open.
+- \`tab: false\` keeps a view without a tab; \`tab: true\` brings it back. Use it for charts that are seen in a dashboard.
+- \`newName\` and \`icon\` change how the tab looks. deleteViews removes it, never the rows.
+- The row of totals of a table only appears when the view has \`summaries\`. Add one only if it answers something, or if the user asks; \`"summaries": {}\` removes it.
+
+\`\`\`json update_database
+{ "pageId": "BOARD_ID", "updateViews": [{ "name": "Tablero", "newName": "Fases", "icon": "workflow" }], "viewOrder": ["Tabla", "Fases"], "activeView": "Fases" }
+\`\`\`
+
+## Statuses, priorities and options
+
+\`choices\` changes any list of choices step by step: \`status\`, \`priority\`, or a select or multiselect by its name. What you do not mention stays, and entries keep their place.
+
+\`\`\`json update_database
+{ "pageId": "BOARD_ID", "choices": [
+  { "property": "status", "add": [{ "name": "Bloqueado", "color": "#eb6263", "after": "En curso" }, "En revisión"], "update": [{ "name": "Por hacer", "newName": "Pendiente" }, { "name": "En curso", "limit": 3 }] },
+  { "property": "priority", "add": [{ "name": "Crítica", "color": "#eb6263" }], "remove": [{ "name": "Baja", "moveTo": "Media" }] } ] }
+\`\`\`
+
+- \`set\` gives the whole list at once, to change the structure: what is left out disappears. Rename with \`formerName\`.
+- \`remove\` with \`moveTo\` says where its entries go. \`order\` reorders.
+- A status also has \`meaning\` (${BOARD_STATUSES.join(', ')}) and \`limit\`. There must be one for what is pending and one that means Hecho.
+- Priorities go from least to most urgent.
+
 ## Changing one that exists
 
-read_page gives fields, columns and views with the same words you write here.
+read_page gives fields, columns, priorities and views with the same words you write here.
 
 \`\`\`json update_database
 { "pageId": "BOARD_ID",
-  "columns": [{ "name": "Ideas", "formerName": "Por hacer" }, { "name": "En curso", "limit": 3 }, { "name": "Revisión", "color": "purple", "status": "En curso" }, { "name": "Hecho" }],
+  "columns": [{ "name": "Ideas", "formerName": "Por hacer" }, { "name": "En curso", "limit": 3 }, { "name": "Revisión", "color": "#e24d8b", "status": "En curso" }, { "name": "Hecho" }],
   "addFields": [{ "name": "Esfuerzo", "type": "select", "options": ["Bajo", "Alto"] }, { "name": "Presupuesto", "type": "currency" }],
   "addViews": [{ "name": "Esta semana", "type": "table", "filters": [{ "property": "due", "operator": "this_week" }, { "property": "status", "operator": "is_not", "value": "Hecho" }], "sorts": [{ "property": "priority", "direction": "desc" }] }],
   "updateViews": [{ "name": "Tablero", "colorBy": "Esfuerzo" }], "activeView": "Tablero" }
 \`\`\`
 
-- \`columns\` and \`options\` are complete lists: what you leave out is removed. Rename with \`formerName\` or \`renameOptions\`, so that nothing loses its place. There must be a column for what is pending and one with status Hecho.
-- updateFields changes the name, type (values are converted), options, formula or format. deleteFields deletes the values too.
-- Views belong to the page: everyone who shares it sees the change. Prefer adding one to altering the one the user made.
+- \`columns\` and \`options\` are complete lists: what you leave out is removed. For a small change use \`choices\`.
+- updateFields changes the name, type (values are converted), options, formula, format, unit or \`better\`. deleteFields deletes the values too.
+- Views belong to the page: everyone who shares it sees the change. When the user asks for a new way of looking, add a view; when they ask to change one, change that one.
 - To order: \`sorts\` in a view shows it sorted and keeps it so. \`arrange\` moves the rows once, and move_entries places some by hand.
 
 \`\`\`json update_database
@@ -329,6 +365,68 @@ query_database calculates with the same rules as the screen. Never add up by han
 3. Two to four views with clear names in the language of the user. Colour by one property only.
 4. After creating, check with query_database that totals and formulas give what you expect, and tell the user what each view is for.`,
   },
+  charts: {
+    title: 'Charts, comparisons and benchmarks', about: 'Rankings, benchmarks, trends, scatter plots, result tables and dashboards. Read it before drawing any figure.', access: 'read',
+    text: `
+A chart is a view of a table: the rows are the data. Put each thing that is compared in a row and each figure in a property, and the chart follows every change.
+
+## Which one
+
+| The question | \`style\` | How |
+| --- | --- | --- |
+| Who is the best? | bars | \`groupBy: "title"\`, one measure |
+| How does everything do at everything? | matrix | \`groupBy: "title"\`, several measures. Each column is judged on its own scale |
+| Is quality worth its cost? | scatter | \`x\` and \`y\`. A dashed line joins those nobody beats at both |
+| How do versions compare in each test? | columns or bars | \`groupBy\` the test, \`splitBy\` the version |
+| How far apart are they, when all are close? | dots | the scale does not start at zero |
+| How does it change? | line, area, columns | \`groupBy\` a date, \`period\` |
+| What is the total made of? | donut, or bars with \`stack: "percent"\` | only sums and counts, few parts |
+| One figure to look at | number | one to four \`measures\`, with \`target\` if there is a goal |
+
+## A benchmark
+
+Units and \`better\` are what make it readable: with them the best comes first and is marked, and «menos es mejor» is written where it matters.
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "database", "title": "Benchmark de modelos", "icon": "gauge", "labels": { "title": "Modelo" },
+  "fields": [
+    { "name": "Precisión", "type": "percent", "decimals": 1, "better": "higher" }, { "name": "Latencia", "type": "number", "unit": "ms", "better": "lower" },
+    { "name": "Coste", "type": "currency", "currency": "USD", "better": "lower" }, { "name": "Tipo", "type": "select", "options": ["Abierto", "Cerrado"] } ],
+  "entries": [
+    { "title": "Modelo A", "fields": { "Precisión": 91.2, "Latencia": 420, "Coste": 3, "Tipo": "Cerrado" } },
+    { "title": "Modelo B", "fields": { "Precisión": 88.5, "Latencia": 180, "Coste": 0.8, "Tipo": "Abierto" } },
+    { "title": "Modelo C", "fields": { "Precisión": 84.1, "Latencia": 95, "Coste": 0.3, "Tipo": "Abierto" } } ],
+  "views": [
+    { "name": "Resumen", "type": "dashboard", "charts": ["Precisión", "Todo", "Calidad y coste"] },
+    { "name": "Precisión", "type": "chart", "tab": false, "groupBy": "title", "measure": { "property": "Precisión", "kind": "average" }, "chart": { "style": "bars", "baseline": "Modelo A" } },
+    { "name": "Todo", "type": "chart", "tab": false, "groupBy": "title", "chart": { "style": "matrix", "measures": [{ "property": "Precisión", "kind": "average" }, { "property": "Latencia", "kind": "average" }, { "property": "Coste", "kind": "average" }] } },
+    { "name": "Calidad y coste", "type": "chart", "tab": false, "colorBy": "Tipo", "chart": { "style": "scatter", "x": "Coste", "y": "Precisión" } },
+    { "name": "Datos", "type": "table", "properties": ["Tipo", "Precisión", "Latencia", "Coste"], "sorts": [{ "property": "Precisión", "direction": "desc" }] } ] }] }
+\`\`\`
+
+When each test has many runs, use one row per run, with a select for the test and another for the version: \`{ "groupBy": "Prueba", "measure": { "property": "Tiempo", "kind": "median" }, "chart": { "style": "columns", "splitBy": "Versión", "baseline": "v1" } }\`.
+
+## Settings
+
+- \`measures\`: up to 12. Different units, or sizes too far apart, are drawn in separate panels; \`panels\` decides it by hand. There are never two scales in one drawing.
+- \`order\`: auto, best, high, low, name, or natural (as in the table). \`limit\` keeps the first ones.
+- \`baseline\`: a group or series by name. The rest show how far they are from it.
+- \`colorBy\` of the view: a select paints each bar, column or point with the colour of its option, and a legend appears. Good for «abierto o cerrado» in a ranking.
+- \`target\`: a line. \`note\`: where the data comes from, or under which conditions it was measured.
+- \`filters\` of the view apply to the chart. In a dashboard, the filters of the dashboard too.
+
+## Doing it well
+
+1. Use only figures the user gave you or that you have found, and say in \`note\` where they come from. Never make them up: leave the cell empty.
+2. One question per chart, and its name says which: «Latencia por modelo», not «Gráfico 1».
+3. Averages or medians for scores and times, sums for amounts.
+4. Two to four charts in a dashboard, the most important first. Give the biggest one \`"size": "large"\`.
+5. Check it: query_database with \`view\` returns the figures a chart or dashboard shows, with the best marked ★.
+
+\`\`\`json query_database
+{ "pageId": "BOARD_ID", "groupBy": "priority", "measures": [{ "property": "title", "kind": "count" }], "limit": 0 }
+\`\`\``,
+  },
   whiteboards: {
     title: 'Whiteboards and diagrams', about: 'Flowcharts, mind maps, sticky notes and architecture diagrams, with automatic layout.', access: 'read',
     text: `
@@ -338,10 +436,10 @@ Give each shape an \`id\`, connect them with arrows by \`from\` and \`to\`, and 
 
 \`\`\`json create_pages
 { "pages": [{ "type": "whiteboard", "title": "Alta de usuario", "shapes": [
-  { "id": "inicio", "type": "ellipse", "text": "Inicio", "color": "green" },
-  { "id": "datos", "type": "rectangle", "text": "Pedir los datos", "color": "blue" },
-  { "id": "ok", "type": "diamond", "text": "¿Son válidos?", "color": "yellow" },
-  { "id": "fin", "type": "ellipse", "text": "Cuenta creada", "color": "green" },
+  { "id": "inicio", "type": "ellipse", "text": "Inicio", "color": "#b5ecb5" },
+  { "id": "datos", "type": "rectangle", "text": "Pedir los datos", "color": "#a9d3ff" },
+  { "id": "ok", "type": "diamond", "text": "¿Son válidos?", "color": "#ffe08a" },
+  { "id": "fin", "type": "ellipse", "text": "Cuenta creada", "color": "#b5ecb5" },
   { "type": "arrow", "from": "inicio", "to": "datos" },
   { "type": "arrow", "from": "datos", "to": "ok" },
   { "type": "arrow", "from": "ok", "to": "fin", "text": "Sí" },
@@ -350,7 +448,7 @@ Give each shape an \`id\`, connect them with arrows by \`from\` and \`to\`, and 
 \`\`\`
 
 - Types: rectangle, ellipse, diamond, note (sticky note), text (without a box), arrow and line.
-- \`color\` fills: yellow, blue, red, green, purple, orange, gray, none or #rrggbb. \`stroke\` is the outline. Use few colours, each with a meaning.
+- \`color\` fills with a hex colour, or none. Use pastel tones, on which text reads well: ${PASTEL_TONES.join(', ')}. \`stroke\` is the outline. Use few colours, each with a meaning.
 - Boxes grow to fit their text. Keep it to a few words, and put explanations in a document.
 - Flowchart: ellipse for start and end, rectangle for steps, diamond for questions, text on the arrows that leave them.
 - Mind map or left-to-right process: draw_whiteboard with \`direction: "right"\` on an empty whiteboard.
@@ -365,7 +463,7 @@ x grows to the right and y down; they are the top left corner. A normal box is a
 read_page returns its shapes with id, position and text. Moving a shape takes its text and its arrows with it.
 
 \`\`\`json draw_whiteboard
-{ "id": "WHITEBOARD_ID", "update": [{ "id": "a", "text": "Nuevo texto", "color": "orange" }], "add": [{ "id": "nota", "type": "note", "text": "Revisar con Ana" }, { "type": "arrow", "from": "nota", "to": "a" }] }
+{ "id": "WHITEBOARD_ID", "update": [{ "id": "a", "text": "Nuevo texto", "color": "#ffc9a3" }], "add": [{ "id": "nota", "type": "note", "text": "Revisar con Ana" }, { "type": "arrow", "from": "nota", "to": "a" }] }
 \`\`\`
 
 New shapes go below what is there. To rearrange a whole diagram, draw it again with \`clear: true\`. Do not do that to a drawing made by the user unless they ask for it.`,

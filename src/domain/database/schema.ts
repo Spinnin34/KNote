@@ -1,12 +1,15 @@
 import type { BoardStage, BoardStatus, DatabaseField, DatabaseSettings, FieldOption, FieldType, Tone, WorkspacePage } from '../workspace/types';
 import { walkTasks } from '../workspace/task-tree.js';
 import { compileFormula, displayFormula } from './formula.js';
-import { BUILT_IN_IDS, FIELD_TYPES, fold, optionIds, pageProperties, pageStages, parseNumber, TONES } from './properties.js';
+import { BUILT_IN_IDS, FIELD_TYPES, fold, isNumericField, optionIds, pagePriorities, pageProperties, pageStages, parseNumber, readTone, STRONG_TONES, type Property } from './properties.js';
 import { forgetProperty } from './views.js';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const STATUSES: readonly BoardStatus[] = ['Por hacer', 'En curso', 'Hecho'];
-const tone = (value: unknown): Tone => TONES.includes(value as Tone) ? value as Tone : 'gray';
+const tone = readTone;
+
+const readOptions = (value: unknown): FieldOption[] => (Array.isArray(value) ? value : []).flatMap((option: unknown): FieldOption[] => isRecord(option) && typeof option.id === 'string' && option.id && typeof option.name === 'string'
+  ? [{ id: option.id, name: option.name, color: tone(option.color) }] : []);
 
 /** Reads the properties stored by this or another version. */
 export function normalizeFields(value: unknown): DatabaseField[] | undefined {
@@ -14,14 +17,14 @@ export function normalizeFields(value: unknown): DatabaseField[] | undefined {
   return value.flatMap((raw: unknown): DatabaseField[] => {
     if (!isRecord(raw) || typeof raw.id !== 'string' || !/^field-[\w-]+$/.test(raw.id) || typeof raw.name !== 'string' || !FIELD_TYPES.includes(raw.type as FieldType)) return [];
     const type = raw.type as FieldType;
-    const options = Array.isArray(raw.options) ? raw.options.flatMap((option: unknown): FieldOption[] => isRecord(option) && typeof option.id === 'string' && /^[\w-]+$/.test(option.id) && typeof option.name === 'string'
-      ? [{ id: option.id, name: option.name, color: tone(option.color) }] : []) : undefined;
+    const options = Array.isArray(raw.options) ? readOptions(raw.options).filter((option) => /^[\w-]+$/.test(option.id)) : undefined;
     return [{
       id: raw.id, name: raw.name, type, ...(options ? { options } : {}),
       ...(typeof raw.currency === 'string' && /^[A-Z]{3}$/.test(raw.currency) ? { currency: raw.currency } : {}),
       ...(Number.isInteger(raw.decimals) && Number(raw.decimals) >= 0 && Number(raw.decimals) <= 6 ? { decimals: Number(raw.decimals) } : {}),
       ...(typeof raw.formula === 'string' ? { formula: raw.formula } : {}),
       ...(['number', 'currency', 'percent'].includes(String(raw.format)) ? { format: raw.format as DatabaseField['format'] } : {}),
+      ...(typeof raw.unit === 'string' && raw.unit.trim() ? { unit: raw.unit.trim().slice(0, 20) } : {}), ...(raw.better === 'higher' || raw.better === 'lower' ? { better: raw.better } : {}),
     }];
   });
 }
@@ -33,9 +36,10 @@ export function normalizeSettings(value: unknown): DatabaseSettings | undefined 
     seen.add(raw.id);
     return [{ id: raw.id, name: raw.name, color: tone(raw.color), status: raw.status as BoardStatus, ...(Number.isInteger(raw.limit) && Number(raw.limit) > 0 ? { limit: Number(raw.limit) } : {}) }];
   }).slice(0, 30);
+  const priorities = readOptions(value.priorities).filter((option, index, all) => all.findIndex((item) => item.id === option.id) === index).slice(0, 30);
   const labels = isRecord(value.labels) ? Object.fromEntries(BUILT_IN_IDS.flatMap((id) => { const label = (value.labels as Record<string, unknown>)[id]; return typeof label === 'string' && label.trim() ? [[id, label.slice(0, 120)]] : []; })) : {};
   const tagColors = (Array.isArray(value.tagColors) ? value.tagColors : []).flatMap((raw: unknown) => isRecord(raw) && typeof raw.name === 'string' ? [{ name: raw.name, color: tone(raw.color) }] : []);
-  return { ...(stages.length ? { stages } : {}), ...(Object.keys(labels).length ? { labels } : {}), ...(tagColors.length ? { tagColors } : {}) };
+  return { ...(stages.length ? { stages } : {}), ...(priorities.length ? { priorities } : {}), ...(Object.keys(labels).length ? { labels } : {}), ...(tagColors.length ? { tagColors } : {}) };
 }
 
 /** Every meaning needs a column: without one, finished entries would have nowhere to be. */
@@ -46,22 +50,74 @@ export function stagesProblem(stages: readonly BoardStage[]): string | null {
   if (!stages.some((stage) => stage.status === 'Hecho')) return 'Hace falta al menos una columna para lo terminado.';
   return null;
 }
-/** Saves the columns and keeps every entry in the one it was, or in the nearest with the same meaning. */
-export function setStages(page: WorkspacePage, stages: BoardStage[]): void {
+/** Saves the columns and keeps every entry in the one it was, where `moves` says, or in the nearest with the same meaning. */
+export function setStages(page: WorkspacePage, stages: BoardStage[], moves: ReadonlyMap<string, string> = new Map()): void {
   const before = pageStages(page);
   const places = new Map([...walkTasks(page.entries)].map((entry) => [entry, before.find((stage) => stage.id === entry.stage && stage.status === entry.status) ?? before.find((stage) => stage.status === entry.status)]));
   page.database = { ...page.database, stages };
   for (const [entry, former] of places) {
-    const kept = stages.find((stage) => stage.id === former?.id) ?? stages.find((stage) => stage.status === entry.status) ?? stages.find((stage) => stage.status !== 'Hecho') ?? stages[0];
+    const kept = stages.find((stage) => stage.id === former?.id) ?? stages.find((stage) => stage.id === moves.get(former?.id ?? '')) ?? stages.find((stage) => stage.status === entry.status) ?? stages.find((stage) => stage.status !== 'Hecho') ?? stages[0];
     entry.stage = kept.id;
     entry.status = kept.status;
     entry.done = kept.status === 'Hecho';
   }
+  forgetChoices(page, 'status', new Set([...stages.map((stage) => stage.id), ...STATUSES]), moves);
+}
+
+// ---- Choices. Columns, priorities and the options of a select are the same thing to whoever edits them.
+
+export interface ChoiceItem extends FieldOption { status?: BoardStatus; limit?: number }
+export const hasChoices = (property: Property): boolean => property.type === 'status' || property.type === 'priority' || property.type === 'select' || property.type === 'multiselect';
+export function choiceItems(page: WorkspacePage, property: Property): ChoiceItem[] {
+  if (property.type === 'status') return pageStages(page).map((stage) => ({ ...stage }));
+  if (property.type === 'priority') return pagePriorities(page).map((item) => ({ ...item }));
+  return (property.field?.options ?? []).map((item) => ({ ...item }));
+}
+export function choicesProblem(property: Property, items: readonly ChoiceItem[]): string | null {
+  if (property.type === 'status') return stagesProblem(items as readonly BoardStage[]);
+  if (items.some((item) => !item.name.trim())) return 'Todas las opciones necesitan un nombre.';
+  if (new Set(items.map((item) => fold(item.name))).size !== items.length) return 'Hay dos opciones con el mismo nombre.';
+  if (property.type === 'priority' && !items.length) return 'Hace falta al menos una prioridad.';
+  return null;
+}
+/** What pointed at a choice that is gone follows it to its new place, or stops asking for it. */
+function forgetChoices(page: WorkspacePage, property: string, kept: ReadonlySet<string>, moves: ReadonlyMap<string, string>): void {
+  for (const view of page.views ?? []) {
+    view.filters = view.filters.flatMap((rule) => {
+      if (rule.property !== property || !rule.value || kept.has(rule.value)) return [rule];
+      const next = moves.get(rule.value);
+      return next && kept.has(next) ? [{ ...rule, value: next }] : [];
+    });
+  }
+}
+/** Saves the whole list, in order. Entries with a choice that is gone go where `moves` says; without it they keep the nearest column, or no value. */
+export function setChoices(page: WorkspacePage, property: Property, items: ChoiceItem[], moves: ReadonlyMap<string, string> = new Map()): void {
+  const clean = items.map((item) => ({ ...item, name: item.name.trim().slice(0, 120) }));
+  if (property.type === 'status') { setStages(page, clean.map((item): BoardStage => ({ ...item, status: item.status ?? 'En curso' })), moves); return; }
+  const options = clean.map(({ id, name, color }): FieldOption => ({ id, name, color }));
+  const kept = new Set(options.map((item) => item.id));
+  const settle = (id: string): string[] => { if (kept.has(id)) return [id]; const next = moves.get(id); return next && kept.has(next) ? [next] : []; };
+  if (property.type === 'priority') {
+    page.database = { ...page.database, priorities: options };
+    for (const entry of walkTasks(page.entries)) if (entry.priority) { const [next] = settle(entry.priority); if (next) entry.priority = next; else delete entry.priority; }
+  } else {
+    const field = page.fields?.find((item) => item.id === property.id);
+    if (!field) return;
+    field.options = options;
+    for (const entry of walkTasks(page.entries)) {
+      const raw = entry.fields?.[field.id];
+      if (raw === undefined) continue;
+      const next = [...new Set(optionIds(raw).flatMap(settle))].join(',');
+      if (next === raw) continue;
+      const { [field.id]: _former, ...rest } = entry.fields!;
+      entry.fields = next ? { ...rest, [field.id]: next } : rest;
+    }
+  }
+  forgetChoices(page, property.id, kept, moves);
 }
 
 export function nextTone(options: readonly { color?: Tone }[]): Tone {
-  const cycle: Tone[] = ['blue', 'green', 'orange', 'purple', 'pink', 'yellow', 'teal', 'red', 'brown', 'gray'];
-  return cycle.find((color) => !options.some((option) => option.color === color)) ?? cycle[options.length % cycle.length];
+  return STRONG_TONES.find((color) => !options.some((option) => option.color === color)) ?? STRONG_TONES[options.length % STRONG_TONES.length];
 }
 /** Finds an option by id or name, and creates it when it is new. */
 export function ensureOption(field: DatabaseField, name: string, makeId: () => string): string {
@@ -82,6 +138,8 @@ export function convertField(page: WorkspacePage, field: DatabaseField, type: Fi
   if (!isChoice(type)) delete field.options;
   if (type !== 'formula') { delete field.formula; delete field.format; }
   if (!['currency', 'formula'].includes(type)) delete field.currency;
+  if (!['number', 'formula'].includes(type)) delete field.unit;
+  if (!isNumericField({ type })) delete field.better;
   if (isChoice(type)) field.options ??= [];
   for (const entry of walkTasks(page.entries)) {
     const raw = entry.fields?.[field.id];

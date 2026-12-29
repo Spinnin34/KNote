@@ -2,7 +2,7 @@ import { BOARD_STATUSES, DATABASE_VIEWS_STORAGE_KEY, DEFAULT_DATABASE_PROPERTIES
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 import { normalizeFields, normalizeSettings } from '@/domain/database/schema';
 import { normalizeViews } from '@/domain/database/views';
-import type { BoardStatus, DatabaseFilter, DatabaseProperty, DatabaseSort, DatabaseViewState, PageEntry, PageSubtask, PageType, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
+import type { BoardStatus, DatabaseFilter, DatabaseProperty, DatabaseSort, DatabaseViewState, PageEntry, PageSubtask, PageType, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
 import { getInitialWorkspaceValue, isDesktopRuntime } from '@/lib/desktop-vault';
 import { makeId } from '@/domain/workspace/ids';
 const now = Date.now();
@@ -33,7 +33,7 @@ export function entryTags(entry: PageEntry): string[] {
   const tags = entry.tags?.filter((tag) => tag.trim()) ?? [];
   return tags.length ? tags : entry.tag?.trim() ? [entry.tag.trim()] : [];
 }
-function normalizeEntry(value: unknown, fallbackId?: string): PageEntry | null {
+function normalizeEntry(value: unknown, priorities: ReadonlySet<unknown>, fallbackId?: string): PageEntry | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Partial<PageEntry>;
   const id = typeof raw.id === 'string' ? raw.id : fallbackId ?? makeId();
@@ -46,7 +46,7 @@ function normalizeEntry(value: unknown, fallbackId?: string): PageEntry | null {
     if (!isRecord(child) || typeof child.title !== 'string') return [];
     const title = child.title.trim();
     if (!title && typeof child.id !== 'string') return [];
-    const entry = normalizeEntry({ ...child, title }, `${id}-sub-${index}`);
+    const entry = normalizeEntry({ ...child, title }, priorities, `${id}-sub-${index}`);
     return entry ? [{ ...entry, done: Boolean(entry.done) }] : [];
   }).slice(0, 100) : [];
   return {
@@ -57,7 +57,7 @@ function normalizeEntry(value: unknown, fallbackId?: string): PageEntry | null {
     due: typeof raw.due === 'string' ? raw.due : undefined,
     tag: tags[0],
     tags,
-    priority: TASK_PRIORITIES.includes(raw.priority as TaskPriority) ? raw.priority as TaskPriority : undefined,
+    priority: priorities.has(raw.priority) ? raw.priority : undefined,
     content: typeof raw.content === 'string' ? raw.content : '',
     subtasks,
     ...(isRecord(raw.fields) ? { fields: Object.fromEntries(Object.entries(raw.fields).filter(([id, val]) =>
@@ -73,8 +73,10 @@ export function normalizePages(stored: unknown): WorkspacePage[] {
   const supportedTypes: readonly PageType[] = ['folder', 'doc', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks'];
   const normalized = stored.filter((page: unknown): page is Record<string, unknown> => isRecord(page) && typeof page.title === 'string').map((page) => {
     const type = typeof page.type === 'string' && supportedTypes.includes(page.type as PageType) ? page.type as PageType : 'doc';
+    const database = normalizeSettings(page.database);
+    const priorities = new Set<unknown>(database?.priorities?.map((item) => item.id) ?? TASK_PRIORITIES);
     const entries: PageEntry[] = Array.isArray(page.entries)
-      ? page.entries.map((entry: unknown) => normalizeEntry(entry)).filter((entry): entry is PageEntry => Boolean(entry))
+      ? page.entries.map((entry: unknown) => normalizeEntry(entry, priorities)).filter((entry): entry is PageEntry => Boolean(entry))
       : [];
     if (page.id === 'page-reading') {
       const legacyFormats: Record<string, string> = { 'reading-1': 'Libro', 'reading-2': 'Artículo', 'reading-3': 'Ensayo' };
@@ -101,7 +103,7 @@ export function normalizePages(stored: unknown): WorkspacePage[] {
       ...(typeof page.sortOrder === 'number' && Number.isFinite(page.sortOrder) ? { sortOrder: page.sortOrder } : {}),
       entries,
       ...(Array.isArray(page.tagOptions) ? { tagOptions: [...new Set(page.tagOptions.filter((tag): tag is string => typeof tag === 'string' && Boolean(tag.trim())))] } : {}),
-      ...Object.fromEntries(Object.entries({ fields: normalizeFields(page.fields), views: normalizeViews(page.views), database: normalizeSettings(page.database) }).filter(([, value]) => value !== undefined)),
+      ...Object.fromEntries(Object.entries({ fields: normalizeFields(page.fields), views: normalizeViews(page.views), database }).filter(([, value]) => value !== undefined)),
     } as WorkspacePage;
   });
   // Existing storage is authoritative: merging seed pages here resurrected pages

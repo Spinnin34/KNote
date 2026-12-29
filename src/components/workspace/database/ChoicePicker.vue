@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue';
-import { Check, Plus } from '@lucide/vue';
+import { Check, Pencil, Plus } from '@lucide/vue';
 import Icon from '@/components/ui/Icon.vue';
 import Popup from '@/components/ui/Popup.vue';
 import { fold, type Choice } from '@/domain/database/properties';
 import ChoiceChip from './ChoiceChip.vue';
 
-const props = defineProps<{ id: string; label: string; choices: readonly Choice[]; selected: readonly string[]; multiple?: boolean; required?: boolean; creatable?: boolean; placeholder?: string }>();
-const emit = defineEmits<{ change: [ids: string[]]; create: [name: string] }>();
+const props = defineProps<{ id: string; label: string; choices: readonly Choice[]; selected: readonly string[]; multiple?: boolean; required?: boolean; creatable?: boolean; editable?: boolean; placeholder?: string }>();
+const emit = defineEmits<{ change: [ids: string[]]; create: [name: string]; edit: [] }>();
 const open = ref(false);
 const query = ref('');
 const active = ref(0);
@@ -65,6 +65,7 @@ function onKey(event: KeyboardEvent, close: () => void): void {
         </button>
         <p v-if="!rows">{{ choices.length ? 'No hay ninguna con ese nombre.' : 'Todavía no hay opciones.' }}</p>
       </div>
+      <button v-if="editable" type="button" class="knote-choice-edit" @click="close(); emit('edit')"><Icon :icon="Pencil" size="xs" />Editar opciones</button>
     </template>
   </Popup>
 </template>

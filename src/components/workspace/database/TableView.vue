@@ -11,7 +11,7 @@ import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import { useLiveEntries } from '@/domain/live/context';
 import { fitFilters, placeEntry } from '@/domain/database/entries';
 import { propertyValue, type Property } from '@/domain/database/properties';
-import { canMoveBetweenGroups, entryTone, groupEntries, moveToGroup, summariesFor, summarize, SUMMARY_LABELS, type EntryGroup } from '@/domain/database/views';
+import { canMoveBetweenGroups, entryTone, groupEntries, moveToGroup, summariesFor, showsTotals, summarize, SUMMARY_LABELS, type EntryGroup } from '@/domain/database/views';
 import { makeId } from '@/domain/workspace/ids';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 import type { PageEntry, SummaryKind } from '@/domain/workspace/types';
@@ -132,6 +132,7 @@ function columnMenu(column: Property, index: number): MenuItem[] {
     { id: 'asc', label: 'Orden ascendente', disabled: direction(column.id) === 'ascending' },
     { id: 'desc', label: 'Orden descendente', disabled: direction(column.id) === 'descending' },
     ...(column.id !== 'title' && column.id !== 'content' && column.type !== 'image' ? [{ id: 'group', label: view.value.groupBy === column.id ? 'Dejar de agrupar' : 'Agrupar por esta propiedad' }] : []),
+    ...(column.id === 'title' ? [] : [{ id: 'total', label: summaries.value[column.id] ? 'Quitar el total' : 'Calcular el total' }]),
     { id: 'separator-2', type: 'separator' },
     { id: 'left', label: 'Mover a la izquierda', disabled: index === 0 },
     { id: 'right', label: 'Mover a la derecha', disabled: index === columns.value.length - 1 },
@@ -143,6 +144,7 @@ function onColumnMenu({ id }: MenuSelection, column: Property, index: number): v
   if (id === 'edit') database.editProperty(column.id);
   else if (id === 'asc' || id === 'desc') setView({ sorts: [{ property: column.id, direction: id }] });
   else if (id === 'group') setView({ groupBy: view.value.groupBy === column.id ? undefined : column.id });
+  else if (id === 'total') setSummary(column, { id: summaries.value[column.id] ? 'none' : summariesFor(column)[0] } as MenuSelection);
   else if (id === 'hide') setView({ hidden: [...view.value.hidden, column.id] });
   else if (id === 'reset') { const { [column.id]: _width, ...rest } = saved.value; setView({ columnWidths: rest }); }
   else { const target = columns.value[index + (id === 'left' ? -1 : 1)]; if (target) moveColumn(column.id, target.id); }
@@ -153,7 +155,8 @@ const wordy = computed(() => new Set(columns.value.filter((column) => column.typ
 const kindOf = (column: Property) => wordy.value.has(column.id) ? 'text' : column.kind;
 
 // ── Totals ──────────────────────────────────────────────────────────────────
-const summaries = computed(() => view.value.summaries ?? {});
+const totals = computed(() => showsTotals(view.value));
+const summaries = computed(() => totals.value ? view.value.summaries ?? {} : {});
 const hasSummaries = computed(() => columns.value.some((column) => summaries.value[column.id]));
 const summaryItems = (column: Property): MenuItem[] => [
   { id: 'none', label: 'Sin cálculo', type: 'radio', group: 'summary', checked: !summaries.value[column.id] },
@@ -161,7 +164,8 @@ const summaryItems = (column: Property): MenuItem[] => [
 ];
 function setSummary(column: Property, { id }: MenuSelection): void {
   const { [column.id]: _former, ...rest } = summaries.value;
-  setView({ summaries: id === 'none' ? rest : { ...rest, [column.id]: id as SummaryKind } });
+  // Somebody who calculates something wants to see it, even if the row had been put away.
+  setView({ summaries: id === 'none' ? rest : { ...rest, [column.id]: id as SummaryKind }, ...(id !== 'none' && view.value.totals === false ? { totals: undefined } : {}) });
 }
 const summaryText = (list: readonly PageEntry[], column: Property) => summaries.value[column.id] ? summarize(page.value, list, { property: column.id, kind: summaries.value[column.id] }).text : '';
 
@@ -383,7 +387,7 @@ function release(): void {
           </form>
         </td></tr>
       </tbody>
-      <template v-if="entries.length && (!readonly || hasSummaries)" #footer>
+      <template v-if="entries.length && totals && (!readonly || hasSummaries)" #footer>
         <tr class="knote-sheet-totals" :data-used="hasSummaries || undefined">
           <td v-for="column in columns" :key="column.id" :data-column="column.id" :data-kind="kindOf(column)">
             <DropdownMenu v-if="!readonly" :id="'summary-' + column.id" :label="'Cálculo de ' + column.name" :items="summaryItems(column)" align="end" variant="surface" @select="setSummary(column, $event)">

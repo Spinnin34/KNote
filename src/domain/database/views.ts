@@ -1,5 +1,5 @@
 import type {
-  BoardStatus, DatabaseView, DatabaseViewState, DatabaseViewType, FilterOperator, FilterRule, Measure, PageEntry, SortRule, SummaryKind, Tone, WorkspacePage,
+  BoardStatus, ChartSettings, DatabaseView, DatabaseViewState, DatabaseViewType, FilterOperator, FilterRule, Measure, PageEntry, SortRule, SummaryKind, Tone, WorkspacePage,
 } from '../workspace/types';
 import {
   applyStage, entryStage, entryText, findProperty, fold, formatDay, formatNumber, isNumericField, pageProperties, propertyChoices, propertyText, propertyValue, setPropertyValue, toNumber,
@@ -7,8 +7,14 @@ import {
 } from './properties.js';
 import { today } from './formula.js';
 
-export const VIEW_TYPE_LABELS: Record<DatabaseViewType, string> = { table: 'Tabla', board: 'Tablero', gallery: 'Galería', list: 'Lista', calendar: 'Calendario', chart: 'Gráfico' };
+export const VIEW_TYPE_LABELS: Record<DatabaseViewType, string> = { table: 'Tabla', board: 'Tablero', gallery: 'Galería', list: 'Lista', calendar: 'Calendario', chart: 'Gráfico', dashboard: 'Panel' };
 export const VIEW_TYPES = Object.keys(VIEW_TYPE_LABELS) as DatabaseViewType[];
+export const CHART_STYLE_LABELS: Record<NonNullable<ChartSettings['style']>, string> = {
+  bars: 'Barras', columns: 'Columnas', line: 'Líneas', area: 'Áreas', donut: 'Anillo', dots: 'Puntos', matrix: 'Matriz', scatter: 'Dispersión', number: 'Cifra',
+};
+export const CHART_STYLES = Object.keys(CHART_STYLE_LABELS) as NonNullable<ChartSettings['style']>[];
+export const CHART_ORDERS = ['auto', 'best', 'high', 'low', 'name', 'natural'] as const;
+export const CHART_PERIODS = ['day', 'week', 'month', 'quarter', 'year'] as const;
 export const SUMMARY_LABELS: Record<SummaryKind, string> = {
   count: 'Contar', sum: 'Suma', average: 'Media', min: 'Mínimo', max: 'Máximo', median: 'Mediana', filled: 'Con valor', empty: 'Vacíos', unique: 'Distintos', checked: 'Marcadas', percent_checked: '% marcadas',
 };
@@ -53,12 +59,24 @@ export function defaultViews(page: Pick<WorkspacePage, 'type' | 'fields'>, state
   };
   return page.type === 'database' ? [table, board] : [board, table];
 }
+/** The charts a dashboard shows: the ones chosen, or all of them. */
+export function dashboardPanels(page: Pick<WorkspacePage, 'views'>, view: Pick<DatabaseView, 'panels'>): DatabaseView[] {
+  const charts = (page.views ?? []).filter((item) => item.type === 'chart');
+  return view.panels ? view.panels.flatMap((id) => charts.find((item) => item.id === id) ?? []) : charts;
+}
+/** The ones with a tab. There is always one, even when all were put away. */
+export function tabViews(views: readonly DatabaseView[], active?: string): DatabaseView[] {
+  const shown = views.filter((view) => !view.tucked || view.id === active);
+  return shown.length ? shown : views.slice(0, 1);
+}
+/** The row of figures at the foot of a table is there when somebody asked for it. */
+export const showsTotals = (view: Pick<DatabaseView, 'totals' | 'summaries'>): boolean => view.totals ?? Object.keys(view.summaries ?? {}).length > 0;
 export function pageViews(page: WorkspacePage, state?: DatabaseViewState | null): DatabaseView[] {
   return page.views?.length ? page.views : defaultViews(page, state);
 }
 export function activeViewOf(page: WorkspacePage, state?: DatabaseViewState | null): DatabaseView {
   const views = pageViews(page, state);
-  return views.find((view) => view.id === state?.activeViewId) ?? (page.views?.length ? undefined : views.find((view) => view.type === state?.view)) ?? views[0];
+  return views.find((view) => view.id === state?.activeViewId) ?? (page.views?.length ? undefined : views.find((view) => view.type === state?.view)) ?? views.find((view) => !view.tucked) ?? views[0];
 }
 export function newView(type: DatabaseViewType, id: string, page: WorkspacePage, name = VIEW_TYPE_LABELS[type]): DatabaseView {
   const properties = pageProperties(page);
@@ -77,6 +95,20 @@ export function newView(type: DatabaseViewType, id: string, page: WorkspacePage,
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const texts = (value: unknown, limit = 500): string[] => Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === 'string'))].slice(0, limit) : [];
+const readMeasure = (raw: unknown): Measure | undefined => isRecord(raw) && typeof raw.property === 'string' && SUMMARY_KINDS.includes(raw.kind as SummaryKind) ? { property: raw.property, kind: raw.kind as SummaryKind } : undefined;
+function readChart(raw: unknown): ChartSettings | undefined {
+  if (!isRecord(raw)) return undefined;
+  const one = <T extends string>(value: unknown, list: readonly T[]): T | undefined => list.includes(value as T) ? value as T : undefined;
+  const text = (value: unknown) => typeof value === 'string' && value ? value.slice(0, 200) : undefined;
+  const measures = (Array.isArray(raw.measures) ? raw.measures : []).flatMap((item: unknown) => readMeasure(item) ?? []).slice(0, 12);
+  const chart: ChartSettings = {
+    style: one(raw.style, CHART_STYLES), measures: measures.length ? measures : undefined, splitBy: text(raw.splitBy), stack: one(raw.stack, ['stacked', 'percent']), panels: one(raw.panels, ['together', 'apart']),
+    order: one(raw.order, CHART_ORDERS), limit: Number.isInteger(raw.limit) && Number(raw.limit) > 0 ? Math.min(200, Number(raw.limit)) : undefined, period: one(raw.period, CHART_PERIODS), baseline: text(raw.baseline),
+    target: typeof raw.target === 'number' && Number.isFinite(raw.target) ? raw.target : undefined, highlight: typeof raw.highlight === 'boolean' ? raw.highlight : undefined, values: typeof raw.values === 'boolean' ? raw.values : undefined, x: text(raw.x), y: text(raw.y),
+  };
+  const filled = Object.fromEntries(Object.entries(chart).filter(([, value]) => value !== undefined)) as ChartSettings;
+  return Object.keys(filled).length ? filled : undefined;
+}
 /** Reads views that were stored by this or another version, leaving out what it does not understand. */
 export function normalizeViews(value: unknown): DatabaseView[] | undefined {
   if (!Array.isArray(value)) return undefined;
@@ -85,7 +117,8 @@ export function normalizeViews(value: unknown): DatabaseView[] | undefined {
     if (!isRecord(raw) || typeof raw.id !== 'string' || !raw.id || seen.has(raw.id) || !VIEW_TYPES.includes(raw.type as DatabaseViewType)) return [];
     seen.add(raw.id);
     const type = raw.type as DatabaseViewType;
-    const measure = isRecord(raw.measure) && typeof raw.measure.property === 'string' && SUMMARY_KINDS.includes(raw.measure.kind as SummaryKind) ? { property: raw.measure.property, kind: raw.measure.kind as SummaryKind } : undefined;
+    const measure = readMeasure(raw.measure);
+    const chart = readChart(raw.chart);
     return [{
       id: raw.id, name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.slice(0, 120) : VIEW_TYPE_LABELS[type], type,
       filters: (Array.isArray(raw.filters) ? raw.filters : []).flatMap((rule: unknown, index): FilterRule[] => isRecord(rule) && typeof rule.property === 'string' && FILTER_OPERATORS.includes(rule.operator as FilterOperator)
@@ -95,7 +128,8 @@ export function normalizeViews(value: unknown): DatabaseView[] | undefined {
       hidden: texts(raw.hidden),
       ...Object.fromEntries((['groupBy', 'colorBy', 'dateBy', 'cover'] as const).flatMap((key) => typeof raw[key] === 'string' && raw[key] ? [[key, raw[key]]] : [])),
       ...(['small', 'medium', 'large'].includes(String(raw.size)) ? { size: raw.size as DatabaseView['size'] } : {}), ...(raw.hideEmpty === true ? { hideEmpty: true } : {}),
-      ...(measure ? { measure } : {}),
+      ...(measure ? { measure } : {}), ...(chart ? { chart } : {}), ...(Array.isArray(raw.panels) ? { panels: texts(raw.panels, 50) } : {}), ...(raw.tucked === true ? { tucked: true } : {}), ...(typeof raw.totals === 'boolean' ? { totals: raw.totals } : {}),
+      ...(typeof raw.icon === 'string' && raw.icon ? { icon: raw.icon.slice(0, 60) } : {}), ...(typeof raw.note === 'string' && raw.note.trim() ? { note: raw.note.slice(0, 500) } : {}),
       ...(isRecord(raw.summaries) ? { summaries: Object.fromEntries(Object.entries(raw.summaries).filter(([, kind]) => SUMMARY_KINDS.includes(kind as SummaryKind))) as Record<string, SummaryKind> } : {}),
       ...(Array.isArray(raw.columnOrder) ? { columnOrder: texts(raw.columnOrder) } : {}),
       ...(isRecord(raw.columnWidths) ? { columnWidths: Object.fromEntries(Object.entries(raw.columnWidths).filter((item): item is [string, number] => typeof item[1] === 'number' && item[1] >= 96 && item[1] <= 700)) } : {}),
@@ -112,6 +146,10 @@ export function forgetProperty(view: DatabaseView, id: string): void {
   if (view.columnOrder) view.columnOrder = view.columnOrder.filter((item) => item !== id);
   for (const key of ['groupBy', 'colorBy', 'dateBy', 'cover'] as const) if (view[key] === id) delete view[key];
   if (view.measure?.property === id) delete view.measure;
+  if (view.chart) {
+    if (view.chart.measures) view.chart.measures = view.chart.measures.filter((item) => item.property !== id);
+    for (const key of ['splitBy', 'x', 'y'] as const) if (view.chart[key] === id) delete view.chart[key];
+  }
   if (view.summaries) delete view.summaries[id];
   if (view.columnWidths) delete view.columnWidths[id];
 }

@@ -7,11 +7,12 @@ import Input from '@/components/ui/Input.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Select from '@/components/ui/Select.vue';
 import type { CalendarModelValue } from '@/components/ui/Calendar.vue';
-import type { TaskPriority } from '@/domain/workspace/types';
-import { priorityOptions } from '@/domain/workspace/constants';
+import type { TaskPriority, WorkspacePage } from '@/domain/workspace/types';
+import { pagePriorities } from '@/domain/database/properties';
 import { CalendarDays, Flag, Tag } from '@lucide/vue';
 
-defineProps<{ dialogTitle: string }>();
+const props = defineProps<{ dialogTitle: string; page: WorkspacePage | null }>();
+const priorityOptions = computed(() => [{ label: 'Sin prioridad', value: 'Sin prioridad' }, ...pagePriorities(props.page ?? {}).map(({ id, name }) => ({ label: name, value: id }))]);
 const isOpen = defineModel<boolean>({ required: true });
 const title = defineModel<string>('entryTitle', { required: true });
 const due = defineModel<string>('entryDue', { required: true });

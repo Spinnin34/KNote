@@ -10,12 +10,6 @@ export const TASK_STORAGE_KEY = 'knote.today.v1';
 export const PREFERENCES_STORAGE_KEY = 'knote.preferences.v1';
 export const DATABASE_VIEWS_STORAGE_KEY = 'knote.database-views.v1';
 export const DEFAULT_DATABASE_PROPERTIES: DatabaseProperty[] = ['content', 'status', 'priority', 'due', 'tags'];
-export const priorityOptions = [
-  { label: 'Sin prioridad', value: 'Sin prioridad' },
-  ...TASK_PRIORITIES.map((priority) => ({ label: priority, value: priority })),
-];
-export const statusOptions = BOARD_STATUSES.map((status) => ({ label: status, value: status }));
-export const priorityCellOptions = priorityOptions;
 export const defaultPreferences: WorkspacePreferences = { glass: 'balanced', width: 'standard', density: 'comfortable' };
 export const glassOptions: { id: GlassStrength; label: string; description: string }[] = [
   { id: 'soft', label: 'Sutil', description: 'Menos desenfoque, más transparencia.' },

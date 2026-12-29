@@ -4,10 +4,11 @@ import { FileText } from '@lucide/vue';
 import Tabs from '@/components/ui/Tabs.vue';
 import { visibleEntries } from '@/domain/database/entries';
 import { pageProperties } from '@/domain/database/properties';
-import { activeViewOf, pageViews } from '@/domain/database/views';
+import { usePageTones } from '@/lib/tones';
+import { activeViewOf, pageViews, tabViews } from '@/domain/database/views';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 import type { DatabaseViewState, PageEntry, WorkspacePage } from '@/domain/workspace/types';
-import { databaseContextKey, READ_ONLY_CONTEXT, VIEW_ICONS } from './context';
+import { databaseContextKey, READ_ONLY_CONTEXT, viewIcon } from './context';
 import { VIEW_COMPONENTS } from './view-components';
 
 /** A published board or table: the same views, to look at. */
@@ -15,7 +16,8 @@ const props = defineProps<{ page: WorkspacePage; token: string }>();
 const emit = defineEmits<{ open: [entry: PageEntry] }>();
 const state = ref<DatabaseViewState>({ view: props.page.type === 'database' ? 'table' : 'board', query: '', filter: 'Todas', sort: 'manual', properties: ['content', 'status', 'priority', 'due', 'tags'], collapsedEntryIds: [] });
 const page = computed(() => props.page);
-const views = computed(() => pageViews(props.page));
+usePageTones(() => props.page);
+const views = computed(() => tabViews(pageViews(props.page), view.value.id));
 const view = computed(() => activeViewOf(props.page, state.value));
 const properties = computed(() => pageProperties(props.page));
 const visible = computed(() => {
@@ -33,7 +35,7 @@ provide(databaseContextKey, {
 
 <template>
   <div class="knote-database-shell knote-db">
-    <div v-if="views.length > 1" class="knote-db-bar"><div class="knote-db-tabs"><Tabs id="public-view-tabs" v-model="active" :items="views.map(({ id, name, type }) => ({ id, label: name, icon: VIEW_ICONS[type] }))" label="Vistas" type="underline" size="sm" :panel-surface="false" /></div></div>
+    <div v-if="views.length > 1" class="knote-db-bar"><div class="knote-db-tabs"><Tabs id="public-view-tabs" v-model="active" :items="views.map((item) => ({ id: item.id, label: item.name, icon: viewIcon(item) }))" label="Vistas" type="underline" size="sm" :panel-surface="false" /></div></div>
     <component :is="VIEW_COMPONENTS[view.type]" :key="view.id" />
   </div>
 </template>

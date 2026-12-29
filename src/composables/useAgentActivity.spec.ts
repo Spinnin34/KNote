@@ -19,7 +19,7 @@ describe('agent activity', () => {
     expect(agents.value[0].phase).toBe('working');
     receive(event('1', 'done'));
     vi.advanceTimersByTime(AGENT_LINGER + 500);
-    expect(agents.value[0]).toMatchObject({ phase: 'thinking', changes: 1, brand: 'claude' });
+    expect(agents.value[0]).toMatchObject({ phase: 'thinking', changes: 3, brand: 'claude' });
     expect([...places.value.keys()]).toEqual(['p']);
     vi.advanceTimersByTime(AGENT_SILENCE);
     expect(agents.value[0].phase).toBe('done');
@@ -30,7 +30,7 @@ describe('agent activity', () => {
   it('ignores what a reconnection repeats and starts again after finishing', () => {
     const { agents, receive } = open();
     receive(event('1', 'start')); receive(event('1', 'done')); receive(event('1', 'done', { ago: 3_000 })); receive(event('1', 'start'));
-    expect(agents.value[0]).toMatchObject({ changes: 1 });
+    expect(agents.value[0]).toMatchObject({ changes: 3 });
     expect(agents.value[0].steps).toHaveLength(1);
     vi.advanceTimersByTime(AGENT_SILENCE + 1_000);
     receive(event('2', 'start'));

@@ -1,22 +1,23 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Eye, EyeOff, GripVertical, Pencil, Plus } from '@lucide/vue';
+import { ArrowUp, Eye, EyeOff, GripVertical, Pencil, Plus } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Select from '@/components/ui/Select.vue';
 import { findProperty, type Property } from '@/domain/database/properties';
-import { summariesFor, SUMMARY_LABELS } from '@/domain/database/views';
+import { dashboardPanels, showsTotals, summariesFor, SUMMARY_LABELS } from '@/domain/database/views';
 import type { DatabaseView, SummaryKind } from '@/domain/workspace/types';
 import SegmentedChoice from '../SegmentedChoice.vue';
-import { PROPERTY_ICONS, useDatabase } from './context';
+import ChartSettings from './ChartSettings.vue';
+import { PROPERTY_ICONS, useDatabase, viewIcon } from './context';
 
-const { page, view, properties, visible, setView, editProperty } = useDatabase();
+const { page, view, properties, visible, setView, editProperty, addView } = useDatabase();
 const NONE = '-';
 const type = computed(() => view.value.type);
 const list = (test: (property: Property) => boolean, empty?: string) => [...(empty ? [{ value: NONE, label: empty }] : []), ...properties.value.filter(test).map((property) => ({ value: property.id, label: property.name }))];
 const groupable = (property: Property) => !['title', 'content'].includes(property.type) && property.kind !== 'image' && !(property.kind === 'text' && ['url', 'email', 'phone'].includes(property.type));
-const groups = computed(() => type.value === 'chart' ? list((property) => property.type === 'title' || groupable(property)) : list(groupable, type.value === 'board' ? undefined : 'Sin agrupar'));
+const groups = computed(() => list(groupable, type.value === 'board' ? undefined : 'Sin agrupar'));
 const colors = computed(() => list((property) => ['choice', 'choices', 'checkbox'].includes(property.kind), type.value === 'calendar' ? undefined : 'Sin color'));
 const covers = computed(() => [{ value: NONE, label: 'Sin portada' }, { value: 'content', label: 'Primera imagen del texto' }, ...list((property) => property.kind === 'image')]);
 const measurable = computed(() => [{ value: NONE, label: 'Número de elementos' }, ...list((property) => property.kind === 'number' || property.kind === 'checkbox')]);
@@ -24,9 +25,13 @@ const measured = computed(() => view.value.measure?.kind === 'count' ? undefined
 function choose(key: 'groupBy' | 'colorBy' | 'dateBy' | 'cover', value: unknown): void { setView({ [key]: value === NONE ? undefined : String(value) } as Partial<DatabaseView>); }
 function measure(value: string): void {
   const property = findProperty(page.value, value);
-  setView({ measure: property ? { property: property.id, kind: summariesFor(property)[0] } : type.value === 'chart' ? { property: 'title', kind: 'count' } : undefined });
+  setView({ measure: property ? { property: property.id, kind: summariesFor(property)[0] } : undefined });
 }
-const usesProperties = computed(() => !['chart', 'calendar'].includes(type.value));
+const usesProperties = computed(() => !['chart', 'calendar', 'dashboard'].includes(type.value));
+const charts = computed(() => (page.value.views ?? []).filter((item) => item.type === 'chart'));
+const panels = computed(() => dashboardPanels(page.value, view.value).map((item) => item.id));
+function togglePanel(id: string): void { setView({ panels: panels.value.includes(id) ? panels.value.filter((item) => item !== id) : [...panels.value, id] }); }
+function movePanel(id: string): void { const list = [...panels.value]; const at = list.indexOf(id); list.splice(at - 1, 0, ...list.splice(at, 1)); setView({ panels: list }); }
 const ordered = computed(() => {
   const order = view.value.columnOrder ?? [];
   const place = (id: string) => { const index = order.indexOf(id); return index < 0 ? Infinity : index; };
@@ -55,18 +60,32 @@ function moveKey(event: KeyboardEvent, index: number): void {
 
 <template>
   <div class="knote-panel knote-view-settings">
-    <Select v-if="type !== 'calendar'" id="view-group" :label="type === 'board' ? 'Columnas por' : 'Agrupar por'" :options="groups" :model-value="view.groupBy ?? (type === 'board' || type === 'chart' ? 'status' : NONE)" size="sm" @update:model-value="choose('groupBy', $event)" />
+    <ChartSettings v-if="type === 'chart'" />
+    <template v-else-if="type === 'dashboard'">
+      <h3>Gráficos del panel</h3>
+      <ul v-if="charts.length" class="knote-property-list">
+        <li v-for="item in [...panels.flatMap((id) => charts.find((chart) => chart.id === id) ?? []), ...charts.filter((chart) => !panels.includes(chart.id))]" :key="item.id" :data-hidden="!panels.includes(item.id) || undefined">
+          <Icon :icon="viewIcon(item)" size="sm" /><span>{{ item.name }}</span>
+          <Button v-if="panels.indexOf(item.id) > 0" variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="ArrowUp" :aria-label="'Subir ' + item.name" @click="movePanel(item.id)" />
+          <Button variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="panels.includes(item.id) ? Eye : EyeOff" :aria-pressed="panels.includes(item.id)" :aria-label="'Mostrar ' + item.name" @click="togglePanel(item.id)" />
+        </li>
+      </ul>
+      <p v-else>Todavía no hay gráficos en esta página.</p>
+      <Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="addView('chart')">Añadir un gráfico</Button>
+    </template>
+    <Select v-else-if="type !== 'calendar'" id="view-group" :label="type === 'board' ? 'Columnas por' : 'Agrupar por'" :options="groups" :model-value="view.groupBy ?? (type === 'board' ? 'status' : NONE)" size="sm" @update:model-value="choose('groupBy', $event)" />
     <Select v-else id="view-date" label="Colocar según" :options="list((property) => property.kind === 'date')" :model-value="view.dateBy ?? 'due'" size="sm" @update:model-value="choose('dateBy', $event)" />
-    <template v-if="type === 'board' || type === 'chart'">
-      <Select id="view-measure" :label="type === 'chart' ? 'Medir' : 'Total'" :options="measurable" :model-value="measured?.id ?? NONE" size="sm" @update:model-value="measure(String($event))" />
+    <template v-if="type === 'board'">
+      <Select id="view-measure" label="Total" :options="measurable" :model-value="measured?.id ?? NONE" size="sm" @update:model-value="measure(String($event))" />
       <Select v-if="measured" id="view-measure-kind" label="Cálculo" :options="summariesFor(measured).map((kind) => ({ value: kind, label: SUMMARY_LABELS[kind] }))" :model-value="view.measure!.kind" size="sm" @update:model-value="setView({ measure: { property: measured!.id, kind: $event as SummaryKind } })" />
     </template>
-    <Select v-if="type !== 'chart'" id="view-color" label="Color según" :options="colors" :model-value="view.colorBy ?? (type === 'calendar' ? 'status' : NONE)" size="sm" @update:model-value="choose('colorBy', $event)" />
+    <Select v-if="type !== 'chart' && type !== 'dashboard'" id="view-color" label="Color según" :options="colors" :model-value="view.colorBy ?? (type === 'calendar' ? 'status' : NONE)" size="sm" @update:model-value="choose('colorBy', $event)" />
     <template v-if="type === 'board' || type === 'gallery'">
       <Select id="view-cover" label="Portada" :options="covers" :model-value="view.cover ?? NONE" size="sm" @update:model-value="choose('cover', $event)" />
       <div class="knote-panel-row"><span>Tamaño</span><SegmentedChoice label="Tamaño de las tarjetas" :options="[{ id: 'small', label: 'S' }, { id: 'medium', label: 'M' }, { id: 'large', label: 'L' }]" :value="view.size ?? 'medium'" @change="setView({ size: $event })" /></div>
     </template>
     <Checkbox v-if="['board', 'table'].includes(type) && (type === 'board' || view.groupBy)" id="view-hide-empty" label="Ocultar grupos vacíos" size="sm" :model-value="view.hideEmpty ?? false" @update:model-value="setView({ hideEmpty: $event === true || undefined })" />
+    <Checkbox v-if="type === 'table'" id="view-totals" label="Fila de totales" size="sm" :model-value="showsTotals(view)" @update:model-value="setView({ totals: $event === true })" />
     <section v-if="usesProperties">
       <h3>Propiedades</h3>
       <ul class="knote-property-list">
@@ -78,6 +97,6 @@ function moveKey(event: KeyboardEvent, index: number): void {
         </li>
       </ul>
     </section>
-    <Button variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="editProperty()">Añadir propiedad</Button>
+    <Button v-if="type !== 'dashboard'" variant="soft" color="neutral" size="sm" :prefix-icon="Plus" @click="editProperty()">Añadir propiedad</Button>
   </div>
 </template>
