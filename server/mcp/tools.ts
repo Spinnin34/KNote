@@ -8,10 +8,16 @@ import { compareByPageOrder, descendantPageIds, effectiveParentId, movePage, mov
 import { walkTasks } from '../../src/domain/workspace/task-tree.js';
 import type { BoardStatus, DatabaseViewState, PageEntry, TaskPriority, WorkspacePage } from '../../src/domain/workspace/types.js';
 import { shareState, sharePage, stopSharingPage } from '../cloud-sharing.js';
+import { agentActed } from '../live-hub.js';
 import { answer, invite, personId, remove } from '../live.js';
 import { sharedPageRef } from '../../src/domain/live/shared-pages.js';
+import { buildDatabaseTemplate, DATABASE_TEMPLATE_IDS, DATABASE_TEMPLATES } from '../../src/domain/database/templates.js';
+import { activeViewOf } from '../../src/domain/database/views.js';
 import { addShapes, changeShapes, describeScene, readScene, removeShapes, sceneText } from './board.js';
-import { addEntries, adoptEntry, buildEntry, describeEntry, ENTRY_PAGES, entryTags, findEntry, findField, moveEntry, removeEntry, requireEntries, updateEntry } from './entries.js';
+import {
+  addFields, addView, arrange, changeFields, changeView, columnShape, deleteFields, deleteViews, describeSetup, fieldChange, fieldShape, filterShape, findField, findView, labels, measureShape, orderViews, query, resolveProperty, setColumns, setLabels, setTagColors, sortShape, viewChange, viewShape,
+} from './database.js';
+import { addEntries, adoptEntry, buildEntry, describeEntry, ENTRY_PAGES, entryTags, findEntry, moveEntry, removeEntry, requireEntries, updateEntry } from './entries.js';
 import { GUIDE, GUIDE_IDS, guideIndex, guideText } from './guide.js';
 import { readImage, saveImage } from './images.js';
 import { blocksContent, contentBlocks, contentMarkdown, contentText, markdownToContent, markdownToHtml, replaceInHtml } from './markdown.js';
@@ -31,6 +37,7 @@ export const INSTRUCTIONS = `KNote is the user's personal workspace: folders, do
 - read_page numbers the blocks of a document (lines, in a code page). edit_content changes only the blocks you name and keeps the rest intact: prefer it to rewriting the page.
 - Documents and task descriptions use Markdown plus: ==highlight==, ++underline++, :::callout idea #ffec99 … :::, :::toggle Title … :::, :::columns 2 / :::column … :::, :::definition Term … :::, $$ … $$, :::toc, :::page-break, ![alt|50](url "caption") for an image at 50 % width.
 - Boards, tables, calendars and task lists hold entries with status (Por hacer, En curso, Hecho), priority (Baja, Media, Alta, Urgente), due date (YYYY-MM-DD), tags, custom fields, a Markdown description and subtasks. "Today" is a separate short list.
+- Boards and tables do much more than tasks: catalogues with prices, budgets, sales, stock, content calendars. They have typed properties (currency, percent, select, date, rating, image, formula…), own board columns and saved views (table, board, gallery, list, calendar, chart) with filters, sorting, groups, colours and totals. create_pages can start from a template, update_database sets everything up and query_database filters and adds up. Read the tables topic first, and choose the view that shows the data best.
 - For diagrams, draw_whiteboard places shapes by itself when you leave out x and y and connect them with arrows.
 - Every edit and deletion can be undone for 30 days with get_history and restore_version. Say so when you delete something.
 - Write in the user's language. Publishing a page or inviting people exposes private content: do it only when the user asks for it.
@@ -52,11 +59,11 @@ const markdown = z.string().max(500_000);
 
 const entryShape = {
   title, status: status.optional(), done: z.boolean().optional().describe('Shortcut for status Hecho'), priority: priority.nullable().optional(), due: day.nullable().optional(),
-  tags: z.array(z.string().max(120)).max(12).optional(), fields: z.record(z.string(), z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()])).optional().describe('Custom property values by name'),
+  tags: z.array(z.string().max(120)).max(12).optional(), fields: z.record(z.string(), z.union([z.string().max(10_000), z.number(), z.boolean(), z.array(z.string().max(120)).max(50), z.null()])).optional().describe('Custom property values by name. Choices by their name (new ones are created), dates as YYYY-MM-DD, percentages out of 100'),
+  column: z.string().max(120).optional().describe('Board column by name, when the page has its own. It also sets the status'),
   content: markdown.optional().describe('Description in Markdown'), icon: icon.nullable().optional(), iconColor: hex.nullable().optional(),
 };
 const newEntry = z.strictObject({ ...entryShape, subtasks: z.array(z.strictObject(entryShape)).max(100).optional() });
-const fieldShape = z.strictObject({ name: z.string().trim().min(1).max(120), type: z.enum(['text', 'number', 'checkbox']) });
 const shape = z.strictObject({
   id: z.string().regex(/^[\w-]{1,64}$/).optional().describe('Your own name for it, to connect arrows'),
   type: z.enum(['rectangle', 'ellipse', 'diamond', 'note', 'text', 'arrow', 'line']),
@@ -191,6 +198,15 @@ function editCode(content: string, steps: Step[]): { content: string; replaced: 
   return { content: pieces.map((piece) => piece.source).join('\n'), replaced };
 }
 
+/** Which pages a call is about and how many things it handles: all the user's screens need to show it. */
+function subjectOf(tool: string, args: Record<string, unknown>, reply?: Reply): { pages: string[]; amount?: number } {
+  const ids = (list: unknown) => Array.isArray(list) ? list.map((item: unknown) => (typeof item === 'string' ? item : (item as { id?: unknown } | null)?.id)) : [];
+  const made = reply && typeof reply === 'object' ? reply as { created?: unknown; restored?: unknown; id?: unknown } : {};
+  const pages = [args.pageId, args.id, args.toPageId, ...(tool === 'delete_pages' ? ids(args.ids) : []), ...(tool === 'update_pages' ? ids(args.changes) : []), ...ids(made.created), ...ids([made.restored]), ...(tool === 'duplicate_page' ? [made.id] : [])];
+  const handled = [args.entries, args.updates, args.ids, args.changes, args.pages].find(Array.isArray);
+  return { pages: [...new Set(pages.filter((page): page is string => typeof page === 'string'))].slice(0, 100), ...(handled ? { amount: handled.length } : {}) };
+}
+
 async function unwrap<T>(response: Response): Promise<T> {
   const body = await response.json() as T & { error?: string };
   if (!response.ok) throw new ToolError(body.error ?? 'No se pudo completar la operación.');
@@ -211,11 +227,18 @@ export function createServer(session: Session): McpServer {
       ...(hints.output ? { outputSchema: hints.output as never } : {}), ...(hints.meta ? { _meta: hints.meta } : {}),
       annotations: { title: heading, readOnlyHint: access === 'read', destructiveHint: hints.destructive ?? false, idempotentHint: hints.idempotent ?? access === 'read', openWorldHint: hints.open ?? false },
     }, (async (args: z.infer<z.ZodObject<S>>): Promise<CallToolResult> => {
+      const step = randomUUID();
+      const tell = (state: 'start' | 'done' | 'failed', reply?: Reply) => {
+        if (session.agent) agentActed(session.owner, { type: 'agent', ...session.agent, step, tool: name, state, ...subjectOf(name, args, reply) });
+      };
+      tell('start');
       try {
         const reply = await run(args);
+        tell('done', reply);
         if (isContent(reply)) return { content: reply.content };
         return { content: [{ type: 'text', text: typeof reply === 'string' ? reply : JSON.stringify(reply) }], ...(hints.output && typeof reply === 'object' ? { structuredContent: reply } : {}) };
       } catch (error) {
+        tell('failed');
         // Anything unexpected may describe the database: the details stay on the server.
         if (!isSafeError(error)) console.error('[KNote MCP] Tool failed', { tool: name, errorType: error instanceof Error ? error.name : 'UnknownError' });
         return { isError: true, content: [{ type: 'text', text: isSafeError(error) ? error.message : 'No se pudo completar la operación en KNote.' }] };
@@ -314,7 +337,7 @@ export function createServer(session: Session): McpServer {
       if (matches(page.title)) results.push({ score: 3, hit: { ...base, match: 'title' } });
       else if (matches(page.title + ' ' + text)) results.push({ score: 1, hit: { ...base, match: 'content', snippet: snippet(text, terms.find((term) => fold(text).includes(term)) ?? terms[0]) } });
       for (const entry of walkTasks(page.entries)) {
-        const body = [contentText(entry.content ?? ''), ...entryTags(entry), ...Object.values(entry.fields ?? {}).filter((value) => typeof value === 'string')].join(' ');
+        const body = [contentText(entry.content ?? ''), ...entryTags(entry), ...Object.values(describeEntry(page, entry).fields ?? {}).filter((value) => typeof value !== 'boolean').flat()].join(' ');
         if (matches(entry.title + ' ' + body)) results.push({ score: matches(entry.title) ? 2 : 1, hit: { ...base, title: `${entry.title} · ${base.title}`, match: 'entry', entryId: entry.id, status: entry.status, ...(body.trim() ? { snippet: snippet(body, terms[0]) } : {}) } });
       }
     }
@@ -337,7 +360,7 @@ export function createServer(session: Session): McpServer {
     return `${JSON.stringify({
       id: pageId, title: page.title, type: page.type, parentId: page.parentId, revision: current, ...(page.favorite ? { favorite: true } : {}), ...(mine ? {} : { sharedWithMe: true }),
       ...(page.icon ? { icon: page.icon } : {}), ...(page.banner ? { banner: page.banner.startsWith('knote-asset:') ? page.banner : true } : {}),
-      ...(page.fields?.length ? { fields: page.fields.map(({ name, type }) => ({ name, type })) } : {}), ...(page.tagOptions?.length ? { tags: page.tagOptions } : {}),
+      ...(ENTRY_PAGES.has(page.type) ? describeSetup(page) : {}), ...(page.tagOptions?.length ? { tags: page.tagOptions } : {}),
       updatedAt: new Date(page.updatedAt).toISOString(), next: shown.next,
     })}\n\n${shown.text}`;
   });
@@ -362,6 +385,28 @@ export function createServer(session: Session): McpServer {
     if (sort === 'due') found.sort((left, right) => (left.entry.due ?? '9999').localeCompare(right.entry.due ?? '9999') || rank(right.entry) - rank(left.entry));
     if (sort === 'priority') found.sort((left, right) => rank(right.entry) - rank(left.entry));
     return { total: found.length, tasks: found.slice(0, limit).map(({ page, entry }) => { const { subtasks, ...task } = describeEntry(page, entry); return { pageId: page.id, page: page.title, ...task, ...(subtasks ? { subtasks: (subtasks as unknown[]).length } : {}) }; }) };
+  });
+
+  tool('read', 'query_database', 'Consultar una tabla', 'Ask a board or table: filter, sort, group and add up any property, also prices and formulas, or see exactly what a saved view shows. Use it instead of reading every row and calculating by hand.', {
+    pageId: id, view: z.string().max(120).optional().describe('Start from a saved view, with its filters and sorting'), filters: z.array(filterShape).max(30).default([]), match: z.enum(['all', 'any']).default('all'), sorts: z.array(sortShape).max(10).default([]),
+    text: z.string().max(200).default('').describe('Words in any property'), groupBy: z.string().max(160).optional(), measures: z.array(measureShape).max(20).default([]).describe('Totals of everything found, and of each group'),
+    properties: z.array(z.string()).max(100).optional().describe('Only these custom properties in each row'), subtasks: z.boolean().default(false).describe('Also look at subtasks, as rows of their own'),
+    limit: z.number().int().min(0).max(500).default(100).describe('0 = only the totals'), offset: z.number().int().min(0).default(0),
+  }, async ({ pageId, view, filters, match, sorts, text, groupBy, measures, properties, subtasks, limit, offset }) => {
+    const { page } = await readPage(session, pageId);
+    requireEntries(page);
+    const saved = view ? findView(page, view, (await readState(session)).databaseViewStates[pageId]) : undefined;
+    const found = query(page, { ...(saved ? { view: saved } : {}), filters, match, sorts, measures, text, subtasks, ...(groupBy ? { groupBy } : {}) });
+    const wanted = properties?.map((name) => resolveProperty(page, name).name);
+    return {
+      total: found.entries.length, next: limit && found.entries.length > offset + limit ? offset + limit : null, ...(measures.length ? { measures: found.measures } : {}),
+      ...(found.groups ? { groups: limit ? found.groups : found.groups.map(({ ids: _ids, ...group }) => group) } : {}),
+      ...(limit ? { rows: found.entries.slice(offset, offset + limit).map((entry) => {
+        const { subtasks: inside, fields, ...row } = describeEntry(page, entry);
+        const chosen = wanted && fields ? Object.fromEntries(Object.entries(fields).filter(([name]) => wanted.includes(name))) : fields;
+        return { ...row, ...(chosen ? { fields: chosen } : {}), ...(inside ? { subtasks: (inside as unknown[]).length } : {}) };
+      }) } : {}),
+    };
   });
 
   tool('read', 'read_image', 'Ver una imagen', 'Look at an image stored in KNote. Its id appears in pages as knote-asset:<id>.', { assetId: z.string().regex(/^(knote-asset:)?[\da-fA-F-]{20,64}$/) }, async ({ assetId }) => {
@@ -389,7 +434,9 @@ export function createServer(session: Session): McpServer {
       title, key: z.string().max(64).optional().describe('Name for referring to this page in parentKey'), parentId: id.nullable().optional().describe('Existing folder'), parentKey: z.string().max(64).optional().describe('Folder created earlier in this call'),
       content: markdown.optional().describe('Document: Markdown. Code: Python source'), icon: icon.optional(), iconColor: hex.optional(), favorite: z.boolean().optional(),
       fields: z.array(fieldShape).max(50).optional().describe('Custom properties of a board or table'), entries: z.array(newEntry).max(1_000).optional().describe('Tasks, cards or rows'),
-      view: z.enum(['board', 'table']).optional(), shapes: z.array(shape).max(500).optional().describe('What to draw on a whiteboard'),
+      template: z.enum(DATABASE_TEMPLATE_IDS).optional().describe('board or database already set up: ' + DATABASE_TEMPLATES.map((item) => `${item.id} (${item.description})`).join('; ')), examples: z.boolean().default(false).describe('Keep the example rows of the template'),
+      columns: z.array(columnShape).min(2).max(30).optional().describe('Own columns of a board, in order'), labels: labels.optional(), views: z.array(viewShape).max(20).optional().describe('Saved views; the first one opens. Without them there is a board and a table'),
+      view: z.enum(['board', 'table']).optional().describe('Which of the two default views opens'), shapes: z.array(shape).max(500).optional().describe('What to draw on a whiteboard'),
     })).min(1).max(50),
   }, async ({ pages: inputs }) => {
     if (session.access === 'create' && inputs.some((input) => input.parentId || input.parentKey)) throw new ToolError('Esta clave solo permite crear páginas en la raíz. Vuelve a autorizar el cliente en KNote para usar carpetas.');
@@ -408,9 +455,16 @@ export function createServer(session: Session): McpServer {
         id: newId(), title: input.title, type: input.type, parentId: parent?.id ?? input.parentId ?? null, favorite: input.favorite ?? false, createdAt: now + index, updatedAt: now, entries: [],
         content: input.content === undefined ? '' : input.type === 'code' ? input.content : markdownToContent(input.content),
         ...(input.icon ? { icon: input.icon } : {}), ...(input.iconColor ? { iconColor: input.iconColor } : {}),
-        ...(input.fields ? { fields: input.fields.map((field) => ({ id: 'field-' + randomUUID(), ...field })) } : {}),
       };
-      page.entries = (input.entries ?? []).map((entry) => buildEntry(page, entry));
+      const table = ['board', 'database'].includes(input.type);
+      if ((input.template || input.columns || input.labels || input.views || input.view) && !table) throw new ToolError(`Solo las páginas board y database llevan plantilla, columnas o vistas, no ${input.type}.`);
+      if (input.template) Object.assign(page, buildDatabaseTemplate(input.template, randomUUID, { examples: input.examples }));
+      if (input.columns) setColumns(page, input.columns);
+      if (input.labels) setLabels(page, input.labels);
+      if (input.fields) addFields(page, input.fields);
+      page.entries.push(...(input.entries ?? []).map((entry) => buildEntry(page, entry)));
+      // After the rows, whose values may bring new choices.
+      input.views?.forEach((view) => addView(page, view, null, !input.template));
       if (input.shapes?.length) { const scene = readScene(''); addShapes(scene, input.shapes); page.content = JSON.stringify({ ...scene, appState: {}, files: {} }); }
       if (input.key !== undefined) { if (keys.has(input.key)) throw new ToolError(`La key «${input.key}» está repetida.`); keys.set(input.key, page); }
       return page;
@@ -548,11 +602,12 @@ export function createServer(session: Session): McpServer {
     const target = await readPage(session, toPageId);
     requireEntries(source.page);
     if (source.mine !== target.mine || !source.mine) throw new ToolError('Solo se pueden mover tareas entre páginas propias.');
-    const entries = ids.map((entryId) => { const entry = clone(findEntry(source.page, entryId).entry); adoptEntry(entry, source.page, target.page); return entry; });
+    const entries = ids.map((entryId) => { return clone(findEntry(source.page, entryId).entry); });
     if (ids.some((entryId, index) => entries.some((entry, other) => other !== index && [...walkTasks([entry])].some((item) => item.id === entryId)))) throw new ToolError('No incluyas a la vez una tarea y sus subtareas: ya van juntas.');
     // Added first, removed after: if something fails in between, nothing is lost.
     await changePage(session, toPageId, 'move_entries', (page) => {
       requireEntries(page);
+      for (const entry of entries) adoptEntry(entry, source.page, page);
       const parent = parentEntryId ? findEntry(page, parentEntryId).entry : null;
       const siblings = parent ? parent.subtasks ??= [] : page.entries;
       siblings.splice(position ?? siblings.length, 0, ...entries.map((entry) => ({ ...entry, done: entry.status === 'Hecho' })));
@@ -566,46 +621,76 @@ export function createServer(session: Session): McpServer {
     return { deleted: result, undoWith: versionId };
   }, { destructive: true });
 
-  tool('edit', 'update_database', 'Configurar tablas y tableros', 'Change the custom properties and tags of a board or table, and how it is shown: view, sorting, filter and visible columns.', {
-    pageId: id, addFields: z.array(fieldShape).max(50).optional(), renameFields: z.array(z.strictObject({ name: z.string(), newName: z.string().trim().min(1).max(120) })).max(50).optional(),
-    deleteFields: z.array(z.string()).max(50).optional().describe('Also deletes their values'), addTags: z.array(z.string().trim().min(1).max(120)).max(100).optional(),
-    renameTags: z.array(z.strictObject({ name: z.string(), newName: z.string().trim().min(1).max(120) })).max(100).optional(), deleteTags: z.array(z.string()).max(100).optional(),
+  tool('edit', 'update_database', 'Configurar tablas y tableros', 'Set up a board or table: custom properties (prices, choices, dates, ratings, images, formulas…), board columns, tags, and saved views (table, board, gallery, list, calendar, chart) with their filters, sorting, groups, colours and totals. Everything goes by name. Order: delete, rename and change properties, add them, columns, tags, views. Read the tables topic of read_guide first.', {
+    pageId: id, addFields: z.array(fieldShape).max(50).optional(), updateFields: z.array(fieldChange).max(50).optional().describe('Rename, change type, options, formula or format'),
+    renameFields: z.array(z.strictObject({ name: z.string(), newName: z.string().trim().min(1).max(120) })).max(50).optional(),
+    deleteFields: z.array(z.string()).max(50).optional().describe('Also deletes their values'), fieldOrder: z.array(z.string()).max(200).optional().describe('Custom properties in the order wanted; the rest follow'),
+    columns: z.array(columnShape).min(2).max(30).optional().describe('Complete list of board columns, in order. Cards of one that is left out go to another with the same meaning'), labels: labels.optional(),
+    addTags: z.array(z.string().trim().min(1).max(120)).max(100).optional(), renameTags: z.array(z.strictObject({ name: z.string(), newName: z.string().trim().min(1).max(120) })).max(100).optional(),
+    deleteTags: z.array(z.string()).max(100).optional(), tagColors: z.record(z.string().max(120), z.enum(['gray', 'brown', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'red'])).optional(),
+    addViews: z.array(viewShape).max(20).optional(), updateViews: z.array(viewChange).max(50).optional().describe('Only what you pass changes; null clears'), deleteViews: z.array(z.string()).max(50).optional(),
+    viewOrder: z.array(z.string()).max(50).optional().describe('Views by name; the rest follow'), activeView: z.string().max(120).optional().describe('The view the user will see open'),
+    arrange: z.array(sortShape).min(1).max(10).optional().describe('Puts the rows in this order for good. To only show them sorted, use sorts in a view'),
     view: z.strictObject({
       view: z.enum(['board', 'table']).optional(), sort: z.enum(['manual', 'title', 'title-desc', 'due', 'due-desc', 'priority', 'status']).optional(), filter: z.enum(['Todas', ...BOARD_STATUSES] as [string, ...string[]]).optional(), query: z.string().max(240).optional(),
       properties: z.array(z.enum(DEFAULT_DATABASE_PROPERTIES as [string, ...string[]])).optional().describe('Visible built-in columns'), hiddenFields: z.array(z.string()).optional().describe('Custom properties to hide, by name'),
-    }).optional(),
-  }, async ({ pageId, addFields = [], renameFields = [], deleteFields = [], addTags = [], renameTags = [], deleteTags = [], view }) => {
-    const { result, versionId, page } = await changePage(session, pageId, 'update_database', (current) => {
+    }).optional().describe('Short form for the view that is open'),
+  }, async (input) => {
+    const { pageId, renameTags = [], deleteTags = [], addTags = [], view } = input;
+    const shows = Boolean(view || input.columns || input.labels || input.tagColors || input.addViews || input.updateViews || input.deleteViews || input.viewOrder || input.activeView);
+    const former = shows ? (await readState(session)).databaseViewStates[pageId] ?? null : null;
+    const { result, versionId } = await changePage(session, pageId, 'update_database', (current) => {
       requireEntries(current);
-      if (view && !['board', 'database'].includes(current.type)) throw new ToolError('Solo los tableros y las tablas tienen una vista configurable.');
-      for (const { name, newName } of renameFields) findField(current, name).name = newName;
-      for (const name of deleteFields) {
-        const field = findField(current, name);
-        current.fields = current.fields!.filter((item) => item !== field);
-        for (const entry of walkTasks(current.entries)) if (entry.fields) delete entry.fields[field.id];
-      }
-      if (addFields.length) current.fields = [...current.fields ?? [], ...addFields.map((field) => ({ id: 'field-' + randomUUID(), ...field }))];
+      if (shows && !['board', 'database'].includes(current.type)) throw new ToolError('Solo los tableros y las tablas tienen columnas y vistas configurables.');
+      if (input.deleteFields) deleteFields(current, input.deleteFields);
+      changeFields(current, [...input.renameFields ?? [], ...input.updateFields ?? []]);
+      if (input.addFields) addFields(current, input.addFields);
+      if (input.fieldOrder) { const first = input.fieldOrder.map((name) => findField(current, name)); current.fields = [...new Set([...first, ...current.fields ?? []])]; }
+      if (input.columns) setColumns(current, input.columns);
+      if (input.labels) setLabels(current, input.labels);
       const swaps = new Map<string, string>([...renameTags.map(({ name, newName }) => [name, newName] as const), ...deleteTags.map((name) => [name, ''] as const)]);
       if (swaps.size || addTags.length) {
         const all = [...new Set([...current.tagOptions ?? [], ...[...walkTasks(current.entries)].flatMap(entryTags)])];
-        current.tagOptions = [...new Set([...all.map((tag) => swaps.get(tag) ?? tag), ...addTags].filter(Boolean))];
+        const swap = (tag: string) => swaps.get(tag) ?? tag;
+        current.tagOptions = [...new Set([...all.map(swap), ...addTags].filter(Boolean))];
         for (const entry of walkTasks(current.entries)) {
           if (!entryTags(entry).some((tag) => swaps.has(tag))) continue;
-          entry.tags = [...new Set(entryTags(entry).map((tag) => swaps.get(tag) ?? tag).filter(Boolean))];
+          entry.tags = [...new Set(entryTags(entry).map(swap).filter(Boolean))];
           if (entry.tags.length) entry.tag = entry.tags[0]; else delete entry.tag;
         }
+        if (current.database?.tagColors) current.database.tagColors = current.database.tagColors.map((item) => ({ ...item, name: swap(item.name) })).filter((item) => item.name);
+        for (const item of current.views ?? []) item.filters = item.filters.map((rule) => (rule.property === 'tags' && rule.value ? { ...rule, value: swap(rule.value) } : rule)).filter((rule) => rule.property !== 'tags' || rule.value !== '');
       }
-      return { fields: (current.fields ?? []).map(({ name, type }) => ({ name, type })), tags: current.tagOptions ?? [] };
+      if (input.tagColors) setTagColors(current, input.tagColors);
+      input.addViews?.forEach((item) => addView(current, item, former));
+      input.updateViews?.forEach((item) => changeView(current, item, former));
+      if (input.deleteViews) deleteViews(current, input.deleteViews, former);
+      if (input.viewOrder) orderViews(current, input.viewOrder, former);
+      if (input.arrange) arrange(current, input.arrange);
+      const hiddenFields = view?.hiddenFields?.map((name) => findField(current, name).id);
+      let active = input.activeView ? findView(current, input.activeView, former).id : undefined;
+      if (view && current.views?.length) {
+        const wanted = view.view ?? activeViewOf(current, former).type;
+        const target = current.views.find((item) => item.id === active) ?? [activeViewOf(current, former), ...current.views].find((item) => item.type === wanted) ?? addView(current, { name: wanted === 'board' ? 'Tablero' : 'Tabla', type: wanted }, former);
+        const [sort, direction] = (view.sort ?? '').split('-');
+        if (view.sort) target.sorts = sort === 'manual' ? [] : [{ property: sort, direction: direction || sort === 'priority' ? 'desc' : 'asc' }];
+        if (view.filter) target.filters = [...target.filters.filter((rule) => rule.property !== 'status'), ...(view.filter === 'Todas' ? [] : [{ id: 'filter-status', property: 'status', operator: 'is' as const, value: view.filter }])];
+        const builtIn: string[] = [...DEFAULT_DATABASE_PROPERTIES];
+        if (view.properties) target.hidden = [...target.hidden.filter((item) => !builtIn.includes(item)), ...builtIn.filter((item) => !view.properties!.includes(item))];
+        if (hiddenFields) target.hidden = [...target.hidden.filter((item) => builtIn.includes(item)), ...hiddenFields];
+        active = target.id;
+      }
+      return { active, hiddenFields, setup: { ...describeSetup(current), tags: current.tagOptions ?? [] }, type: current.type };
     });
-    if (view) {
-      const { hiddenFields, ...rest } = view;
-      const hidden = hiddenFields?.map((name) => findField(page, name).id);
+    if (view || result.active) {
       await changeState(session, (state) => {
-        const current = state.databaseViewStates[pageId] ?? defaultView(page.type === 'database' ? 'table' : 'board');
-        state.databaseViewStates[pageId] = { ...current, ...rest as Partial<DatabaseViewState>, ...(hidden ? { hiddenFields: hidden } : {}) };
+        const { hiddenFields: _names, ...rest } = view ?? {};
+        const current = state.databaseViewStates[pageId] ?? defaultView(result.type === 'database' ? 'table' : 'board');
+        const legacy: Partial<DatabaseViewState> = result.active === 'view-board' ? { view: 'board' } : result.active === 'view-table' ? { view: 'table' } : {};
+        state.databaseViewStates[pageId] = { ...current, ...legacy, ...rest as Partial<DatabaseViewState>, ...(result.hiddenFields ? { hiddenFields: result.hiddenFields } : {}), ...(result.active ? { activeViewId: result.active } : {}) };
       });
     }
-    return { ...result, ...(versionId ? { undoWith: versionId } : {}) };
+    return { ...result.setup, ...(versionId ? { undoWith: versionId } : {}) };
   }, { destructive: true });
 
   tool('edit', 'update_today', 'Organizar hoy', 'Add, change, complete, reorder or delete tasks of the "Today" list on the home page.', {

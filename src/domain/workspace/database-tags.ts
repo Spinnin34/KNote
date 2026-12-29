@@ -9,6 +9,8 @@ export function databaseTags(page: WorkspacePage): string[] {
 
 export function updateDatabaseTag(page: WorkspacePage, former: string, next: string): void {
   page.tagOptions = databaseTags(page).map((tag) => tag === former ? next : tag).filter(Boolean);
+  const colors = page.database?.tagColors;
+  if (former && colors?.some((item) => item.name === former)) page.database = { ...page.database, tagColors: colors.flatMap((item) => item.name !== former ? [item] : next ? [{ ...item, name: next }] : []) };
   if (!former) { page.tagOptions.push(next); return; }
   for (const entry of walkTasks(page.entries)) {
     const tags = entryTags(entry);

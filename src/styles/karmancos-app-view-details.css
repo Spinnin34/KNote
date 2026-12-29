@@ -19,7 +19,6 @@
   .knote-canvas--board .knote-page-glyph-controls { min-height: 3.2rem; }
   .knote-canvas--board button[id^="page-icon-"][id$="-trigger"] { width: 3.2rem; height: 3.2rem; min-height: 3.2rem; }
   .knote-canvas--board button[id^="page-icon-"][id$="-trigger"] svg { width: 2.45rem; height: 2.45rem; }
-  .knote-database-toolbar { flex-wrap: wrap; }
 }
 
 /* Final layout contract: keep each view inside its column and scroll long views locally. */
@@ -40,9 +39,6 @@
 .knote-database-table[data-balsa="table"] { width: 100%; overscroll-behavior-inline: contain; }
 .knote-board { width: 100%; margin-inline: 0; overflow-x: auto; overscroll-behavior-inline: contain; }
 .knote-board:has(> .knote-board-column:only-child) { grid-template-columns: minmax(0, 1fr); }
-.knote-board-column:only-child .knote-board-cards {
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); align-items: start;
-}
 .knote-board-card { backdrop-filter: none; }
 .knote-block-editor li[data-task] input[type="checkbox"] {
   display: inline-grid; width: 1.1rem; height: 1.1rem; place-content: center; margin: 0 .48rem 0 0;
@@ -340,34 +336,10 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 }
 .knote-sheet :is(.knote-sheet-choice, .knote-tag-select)[data-balsa-control]:hover { background: var(--balsa-role-muted); }
 .knote-sheet :is(.knote-sheet-choice, .knote-tag-select) + [data-balsa="select-popover"] + [data-balsa="icon"] { right: .25rem; width: .75rem; }
-.knote-property-value { display: inline-flex; min-width: 0; max-width: 100%; align-items: center; gap: .37rem; font-size: .74rem; line-height: 1.2; white-space: nowrap; }
-.knote-property-value > i { width: .46rem; height: .46rem; flex: 0 0 auto; border-radius: 50%; background: currentColor; }
-.knote-property-value[data-status="Por hacer"], .knote-property-value[data-priority="Sin prioridad"] { color: var(--balsa-role-secondary); }
-/* Status and priority speak in black and white; red marks what is moving and what is urgent. */
-.knote-property-value[data-status="Hecho"] { color: var(--balsa-role-secondary); }
-.knote-property-value[data-status="Hecho"] > i { background: var(--balsa-role-foreground); }
-.knote-property-value[data-status="Por hacer"] > i { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
-.knote-property-value[data-status="En curso"] { color: var(--balsa-role-foreground); }
-.knote-property-value[data-status="En curso"] > i { background: var(--knote-red); }
-.knote-property-value[data-priority="Baja"] { color: var(--balsa-role-secondary); }
-.knote-property-value:is([data-priority="Media"], [data-priority="Alta"]) { color: var(--balsa-role-foreground); }
-.knote-property-value[data-priority="Alta"] > svg { fill: currentColor; }
-.knote-property-value[data-priority="Urgente"] { color: var(--knote-red); }
-.knote-property-value[data-priority="Urgente"] > svg { fill: currentColor; }
-.knote-tag-selection { display: flex; min-width: 0; align-items: center; gap: .24rem; overflow: hidden; }
-.knote-tag-chip { display: inline-block; max-width: 12rem; overflow: hidden; border-radius: .31rem; padding: .13rem .38rem;
-  background: var(--balsa-role-muted); color: var(--balsa-role-foreground); font-size: .73rem; line-height: 1.35; text-overflow: ellipsis; white-space: nowrap; }
-.knote-tag-selection small { flex-shrink: 0; color: var(--balsa-role-secondary); }
 .knote-tag-form { display: grid; gap: .6rem; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-.knote-tag-message { color: var(--balsa-role-secondary); margin-block: .55rem; }
 .knote-tag-list { display: grid; gap: 0; margin-top: .8rem; max-height: 45vh; overflow-y: auto; }
 .knote-tag-list li { display: flex; justify-content: space-between; align-items: center; gap: .5rem; padding: .35rem 0; border-top: 1px solid var(--balsa-role-border); }
 .knote-tag-list li > div { display: flex; gap: .3rem; }
-.knote-database-tools > [data-balsa="select"] { flex: 0 0 auto; width: auto; }
-.knote-database-tools #database-status-filter.knote-database-filter {
-  width: max-content; min-width: auto; min-height: 2rem; padding: .3rem .6rem !important; border-radius: .5rem !important;
-}
-.knote-database-tools .knote-database-select-value { overflow: visible; gap: .36rem; }
 .knote-subtask-tick { position: relative; flex: 0 0 auto; padding: .2rem; cursor: pointer; }
 .knote-subtask-tick > span:first-child { margin: 0; }
 .knote-subtask-tick [data-balsa="checkbox-control"] {
@@ -455,7 +427,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-entry-detail-title-row .knote-entry-inspector-title[data-balsa-control] { font-size: clamp(1.65rem, 2.5vw, 2.45rem) !important; }
 .knote-task-disclosure { margin-block: .2rem; }
 .knote-task-disclosure .knote-detail-property-row { min-height: 2.25rem; }
-.knote-detail-custom-field > [data-balsa="checkbox"] { grid-column: 2 / -1; justify-self: start; }
 .knote-entry-detail-content { margin-top: 1.25rem; gap: .9rem; border: 0; }
 .knote-entry-detail-content .knote-inspector-section-heading { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: .5rem; }
 .knote-entry-detail-content .knote-inspector-section-heading h2 { font-size: 1rem; color: var(--balsa-role-foreground); }
@@ -495,7 +466,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 
 .knote-entry-inspector-header-actions > [data-balsa="button"] { padding: .28rem !important; border-radius: .48rem; }
 .knote-entry-inspector-header-actions > [data-balsa="button"] svg { width: 1rem; height: 1rem; }
-.knote-detail-property-row .knote-tag-select[data-balsa-control] { padding-right: 1.4rem !important; }
 
 /* Headings keep a clear hierarchy: Tailwind's reset had left them at body weight. */
 .knote-block-editor :is(h1, h2, h3, h4),
@@ -564,8 +534,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 .knote-main--task-page .knote-task-path { visibility: hidden; }
 
 /* Every control on the right of a property row sits on the same axis as the section chevrons. */
-.knote-detail-property-row [data-balsa="select"] > .relative > svg[data-balsa="icon"],
-.knote-detail-property-row [data-balsa="select"] .knote-tag-select ~ svg[data-balsa="icon"] { right: 0 !important; width: 1rem; height: 1rem; }
+.knote-detail-property-row [data-balsa="select"] > .relative > svg[data-balsa="icon"] { right: 0 !important; width: 1rem; height: 1rem; }
 .knote-detail-property-row [data-balsa="popup"] > button { justify-content: space-between; padding-right: 0 !important; }
 .knote-detail-property-row [data-balsa="popup"] > button > svg { width: 1rem; height: 1rem; margin-right: -1px; color: var(--balsa-role-secondary); }
 .knote-task-disclosure > h3 > button > svg { width: 1rem; height: 1rem; }
@@ -579,16 +548,6 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
   background: color-mix(in oklab, var(--knote-block-background) 16%, var(--balsa-role-surface));
   border-color: var(--knote-block-background); padding: .65rem .9rem; border-radius: .45rem;
 }
-.knote-property-value[data-value] { display: inline-flex; align-items: center; gap: .55rem; font-size: .82rem; font-weight: 500; }
-.knote-property-value[data-value]::before {
-  content: ""; flex: 0 0 auto; width: .62rem; height: .62rem; border-radius: 50%;
-  border: 2px solid var(--property-color, var(--balsa-role-secondary));
-}
-.knote-property-value[data-value="Baja"] { --property-color: #6f6f76; }
-.knote-property-value[data-value="Media"] { --property-color: var(--balsa-role-secondary); }
-.knote-property-value:is([data-value="Hecho"], [data-value="Alta"]) { --property-color: var(--balsa-role-foreground); }
-.knote-property-value:is([data-value="En curso"], [data-value="Urgente"]) { --property-color: var(--knote-red); }
-.knote-property-value[data-value]:not([data-value="Por hacer"], [data-value="Sin prioridad"])::before { background: var(--property-color); }
 
 .knote-create-form .knote-import-option { margin-top: .75rem; }
 

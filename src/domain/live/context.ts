@@ -22,9 +22,9 @@ export const liveContextKey: InjectionKey<LiveContext> = Symbol('knote-live');
 /** Attributes that mark a row or a card as being used by someone else. */
 export function liveEntryAttributes(visitors: readonly LiveVisitor[], entryId: string): Record<string, unknown> {
   const here = visitors.filter(({ cursor }) => cursor?.entry === entryId);
-  if (!here.length) return {};
+  if (!here.length) return { 'data-entry-id': entryId };
   const names = [...new Set(here.map(({ person }) => person.username || person.name))];
-  return { 'data-live-client': here[0].client, 'data-live-name': names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0], style: { '--knote-person': here[0].color, '--knote-live-name': JSON.stringify(names[0]) } };
+  return { 'data-entry-id': entryId, 'data-live-client': here[0].client, 'data-live-name': names.length > 1 ? `${names[0]} +${names.length - 1}` : names[0], style: { '--knote-person': here[0].color, '--knote-live-name': JSON.stringify(names[0]) } };
 }
 export function useLiveEntries() {
   const live = inject(liveContextKey, null);

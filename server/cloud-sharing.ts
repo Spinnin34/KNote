@@ -149,6 +149,7 @@ function referencesAsset(value: unknown, assetId: string): boolean {
   // Documents point to their images with an attribute; whiteboards, with the source of a file.
   if (typeof value.content === 'string' && (value.content.includes(`data-asset-id="${assetId}"`)
     || value.content.includes(`"knote-asset:${assetId}"`))) return true;
+  if (isRecord(value.fields) && Object.values(value.fields).includes(`knote-asset:${assetId}`)) return true;
   return [value.entries, value.subtasks].some((items) => Array.isArray(items) && items.some((item) => referencesAsset(item, assetId)));
 }
 
@@ -160,10 +161,10 @@ export async function getPublicPage(_request: Request, token: string): Promise<R
     if (!share) return cloudError('Página no disponible.', 404);
     const document = await db.collection<PageDocument>('pages').findOne({ owner: share.owner, pageId: share.pageId });
     if (!document) return cloudError('Página no disponible.', 404);
-    const { type, title, content, banner, entries, fields } = document.page;
+    const { type, title, content, banner, entries, fields, views, database } = document.page;
     return new Response(jsonBody({
       type, title, content, banner: type === 'whiteboard' || type === 'code' ? null : banner ?? null,
-      ...(entryPageTypes.has(String(type)) ? { entries: entries ?? [], fields: fields ?? [] } : {}),
+      ...(entryPageTypes.has(String(type)) ? { entries: entries ?? [], fields: fields ?? [], ...(views ? { views } : {}), ...(database ? { database } : {}) } : {}),
       ...(type === 'folder' ? { children: await publicChildren(db, share) } : {}),
     }), { headers: jsonHeaders() });
   } catch (error) {

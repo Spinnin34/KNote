@@ -293,29 +293,11 @@ button[id^="page-icon-"][id$="-trigger"] svg { width: 3.15rem; height: 3.15rem; 
 .knote-block-editor h3 { font-size: 1.3rem; }
 
 .knote-board { grid-template-columns: repeat(3, minmax(15rem, 1fr)); gap: 1.1rem; width: 100%; margin: .2rem 0 0; }
-.knote-board-column { min-height: 27rem; padding: .65rem; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); border-radius: 1rem; background: color-mix(in oklab, var(--balsa-role-surface) 27%, transparent); }
-.knote-board-column-title { gap: .58rem; margin: 0 0 .8rem; padding: .15rem .15rem .7rem; border-bottom: 1px solid var(--balsa-role-border); }
-.knote-board-column-title h2 { font-size: .92rem; font-weight: 620; }
-.knote-board-column-title > [data-balsa="button"] { width: 1.95rem; height: 1.95rem; min-height: 1.95rem; border-color: transparent; background: transparent; }
-.knote-board-cards { gap: .55rem; min-height: 24rem; }
 .knote-board-card { padding: .9rem !important; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 10%, transparent) !important; border-radius: .85rem !important; background: color-mix(in oklab, var(--balsa-role-surface) 56%, var(--balsa-role-background)) !important; box-shadow: 0 5px 16px color-mix(in oklab, var(--balsa-role-background) 25%, transparent) !important; cursor: grab; user-select: none; transition: border-color 100ms ease, transform 100ms ease, opacity 100ms ease !important; }
 .knote-board-card:hover { border-color: color-mix(in oklab, var(--balsa-role-accent) 28%, transparent) !important; transform: translateY(-1px); }
 .knote-board-card:active { cursor: grabbing; }
-.knote-board-card--dragging { opacity: .38; transform: scale(.98); }
-.knote-board-card--drop-target { border-color: var(--balsa-role-accent) !important; box-shadow: inset 0 2px var(--balsa-role-accent), 0 8px 22px color-mix(in oklab, var(--balsa-role-background) 25%, transparent) !important; }
 .knote-board-card h3 { margin: 0; font-size: .97rem; font-weight: 570; line-height: 1.45; }
 .knote-board-card-content { margin: .5rem 0 0; color: var(--balsa-role-secondary); font-size: .8rem; line-height: 1.55; }
-.knote-board-card-meta { min-height: 1.35rem; align-items: center; gap: .5rem; margin: .72rem 0 .15rem; font-size: .75rem; }
-.knote-board-card-tags { display: flex; flex-wrap: wrap; gap: .28rem; }
-.knote-board-card-tags [data-balsa="badge"] { font-size: .66rem; }
-.knote-board-card-date { color: var(--balsa-role-secondary); white-space: nowrap; }
-.knote-entry-priority { display: inline-flex; align-items: center; gap: .35rem; color: var(--balsa-role-secondary); font-size: .72rem; }
-.knote-priority-dot { width: .42rem; height: .42rem; border-radius: 50%; background: var(--balsa-role-secondary); }
-.knote-entry-priority[data-priority="Baja"] .knote-priority-dot { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
-.knote-entry-priority[data-priority="Alta"] .knote-priority-dot { background: var(--balsa-role-foreground); }
-.knote-entry-priority[data-priority="Urgente"] { color: var(--balsa-role-foreground); }
-.knote-entry-priority[data-priority="Urgente"] .knote-priority-dot { background: var(--knote-red); }
-.knote-column-empty { display: grid; min-height: 4.8rem; place-items: center; border: 1px dashed color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent); border-radius: .75rem; color: var(--balsa-role-secondary); font-size: .8rem; text-align: center; }
 .knote-table-toolbar { margin-bottom: .9rem; font-size: .82rem; }
 .knote-table-toolbar [data-balsa="button"] { min-height: 2.45rem; }
 .knote-calendar-view { grid-template-columns: minmax(20rem, 1fr) minmax(18rem, .9fr); gap: 2rem; }
@@ -339,7 +321,6 @@ button[id^="page-icon-"][id$="-trigger"] svg { width: 3.15rem; height: 3.15rem; 
 
 @media (max-width: 940px) {
   .knote-board { grid-template-columns: repeat(3, minmax(14rem, 1fr)); overflow-x: auto; padding-bottom: .65rem; }
-  .knote-board-column { min-height: 22rem; }
   .knote-calendar-view { grid-template-columns: minmax(17rem, 1fr) minmax(15rem, .9fr); gap: 1rem; }
 }
 @media (max-width: 680px) {

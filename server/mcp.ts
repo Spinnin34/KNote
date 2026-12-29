@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import { agentName } from '../src/domain/live/agents.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, readJson, requireSameOrigin } from './cloud-http.js';
 import type { Access, Session } from './mcp/store.js';
 import { createServer } from './mcp/tools.js';
@@ -45,14 +46,15 @@ async function manage(request: Request) {
 }
 
 /** Keys created in the panel, or tokens of applications connected by signing in. */
-async function identify(token: string): Promise<Pick<Session, 'owner' | 'access'> | null> {
+async function identify(token: string, program: string | null): Promise<Pick<Session, 'owner' | 'access' | 'agent'> | null> {
+  const agent = (id: string, name: string) => ({ id: digest('agent:' + id).slice(0, 24), name: agentName(name, program) });
   const key = /^kn_([a-f0-9]{64})\.[a-f0-9]{64}$/i.exec(token);
   if (key) {
     const grant = await (await getDatabase()).collection<Grant>('mcp_grants').findOne({ _id: key[1], hash: digest(token), expires: { $gt: Date.now() } });
-    return grant && { owner: grant.owner, access: accessOf(grant) };
+    return grant && { owner: grant.owner, access: accessOf(grant), agent: agent(grant._id, grant.client) };
   }
   const grant = token.startsWith('kn_at_') ? await grantOf(token) : null;
-  return grant && { owner: grant.owner, access: grant.access };
+  return grant && { owner: grant.owner, access: grant.access, agent: agent(grant._id, grant.name) };
 }
 
 export async function serveNotes(request: Request, session: Session) {
@@ -72,7 +74,7 @@ export async function handleMcp(request: Request, path: string) {
   // Only the Authorization header counts here, never the cookies, so it does not matter which site a request comes from.
   const { origin } = new URL(request.url);
   const token = request.headers.get('authorization')?.match(/^Bearer +([\w.-]{1,300})$/i)?.[1];
-  const allowed = token ? await identify(token) : null;
+  const allowed = token ? await identify(token, request.headers.get('user-agent')) : null;
   if (!allowed) return cloudResponse({ error: 'Acceso MCP no válido o caducado' }, 401, { 'WWW-Authenticate': challenge(origin, Boolean(token)) });
   return serveNotes(request, { ...allowed, origin });
 }

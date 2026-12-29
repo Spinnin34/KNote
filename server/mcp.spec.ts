@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Db } from 'mongodb';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { agentKnows, type AgentEvent } from '../src/domain/live/agents';
 import type { WorkspacePage } from '../src/domain/workspace/types';
 import { liveConnections, type LiveConnection } from './live-hub';
 import { createMemoryDatabase } from './testing/memory-database';
@@ -193,6 +194,67 @@ describe('MCP tools', () => {
     expect((await stored(other)).entries[0].subtasks).toHaveLength(1);
   });
 
+  it('sets up a table with prices, formulas, own columns and views, and answers about it', async () => {
+    const { call } = await connect();
+    const id = await create(call, {
+      type: 'database', title: 'Pedidos', labels: { title: 'Pedido' }, columns: [{ name: 'Nuevo' }, { name: 'Preparando', limit: 2 }, { name: 'Entregado' }],
+      fields: [{ name: 'Total', type: 'formula', formula: '{Unidades} * {Precio} * (1 + {IVA})', format: 'currency' }, { name: 'Unidades', type: 'number' }, { name: 'Precio', type: 'currency' }, { name: 'IVA', type: 'percent' }, { name: 'Canal', type: 'select', options: ['Web'] }],
+      entries: [
+        { title: 'Uno', column: 'preparando', fields: { Unidades: 2, Precio: '10,50 €', IVA: 21, Canal: 'web' } }, { title: 'Dos', column: 'Entregado', fields: { Unidades: 1, Precio: 100, IVA: 10, Canal: 'Tienda' } }, { title: 'Tres' },
+      ],
+      views: [{ name: 'Ventas', type: 'chart', groupBy: 'Canal', measure: { property: 'Total', kind: 'sum' } }, { name: 'Todo', type: 'table', properties: ['Total', 'column'], summaries: { Total: 'sum' } }],
+    });
+    const page = await stored(id);
+    expect(page.entries.map((entry) => entry.status)).toEqual(['En curso', 'Hecho', 'Por hacer']);
+    expect(page.fields!.find((field) => field.name === 'Canal')!.options!.map((option) => option.name)).toEqual(['Web', 'Tienda']);
+    const read = (await call('read_page', { id }));
+    expect(read.data).toMatchObject({ columns: [{ name: 'Nuevo', status: 'Por hacer' }, { name: 'Preparando', status: 'En curso', limit: 2 }, { name: 'Entregado', status: 'Hecho' }], views: [{ name: 'Ventas', groupBy: 'Canal' }, { name: 'Todo', properties: ['Total', 'Estado'] }] });
+    expect(read.data.fields[0].formula).toBe('{Unidades} * {Precio} * (1 + {IVA})');
+    expect(read.text).toContain('"column":"Preparando","fields":{"Total":25.41,"Unidades":2,"Precio":10.5,"IVA":21,"Canal":"Web"}');
+    const answer = (await call('query_database', { pageId: id, filters: [{ property: 'Total', operator: 'gt', value: 20 }], sorts: [{ property: 'total', direction: 'desc' }], groupBy: 'Canal', measures: [{ property: 'Total', kind: 'sum' }], properties: ['Total'] })).data;
+    expect(answer).toMatchObject({ total: 2, next: null, measures: [{ value: 135.41, text: '135,41\u00a0€' }], groups: [{ name: 'Web', count: 1 }, { name: 'Tienda', count: 1 }], rows: [{ title: 'Dos', fields: { Total: 110 } }, { title: 'Uno' }] });
+    const reply = await call('update_database', {
+      pageId: id, columns: [{ name: 'Pendiente', formerName: 'Nuevo' }, { name: 'Entregado' }], updateFields: [{ name: 'Canal', renameOptions: [{ name: 'Web', newName: 'Internet' }] }],
+      addViews: [{ name: 'Caros', type: 'gallery', filters: [{ property: 'Precio', operator: 'gte', value: 50 }] }], updateViews: [{ name: 'Todo', newName: 'Tabla', sorts: [{ property: 'Precio', direction: 'desc' }] }], deleteViews: ['Ventas'], activeView: 'Caros', arrange: [{ property: 'title' }],
+    });
+    expect(reply.error, reply.text).toBe(false);
+    const changed = await stored(id);
+    expect(changed.views!.map((view) => view.name)).toEqual(['Tabla', 'Caros']);
+    expect(changed.entries.map((entry) => entry.title)).toEqual(['Dos', 'Tres', 'Uno']);
+    // A column that disappears leaves its cards in one that still exists.
+    expect((await call('query_database', { pageId: id, filters: [{ property: 'column', operator: 'is', value: 'Pendiente' }] })).data.total).toBe(2);
+    expect((await db().collection('user_state').findOne({ owner: 'ana' }))?.databaseViewStates[id].activeViewId).toBe(changed.views![1].id);
+    expect((await call('query_database', { pageId: id, view: 'caros', limit: 0 })).data).toEqual({ total: 1, next: null });
+  });
+
+  it('explains what is wrong with a table and leaves it as it was', async () => {
+    const { call } = await connect();
+    const id = await create(call, { type: 'database', title: 'T', fields: [{ name: 'Precio', type: 'currency' }, { name: 'Nota', type: 'rating' }, { name: 'Día', type: 'date' }, { name: 'Doble', type: 'formula', formula: '{Precio} * 2' }] });
+    const before = await stored(id);
+    for (const [change, words] of [
+      [{ addFields: [{ name: 'X', type: 'formula', formula: '{Nada} + 1' }] }, 'Nada'], [{ updateFields: [{ name: 'Doble', formula: '{Doble} + 1' }] }, 'sí misma'], [{ deleteFields: ['Precio'] }, 'Doble'], [{ addFields: [{ name: 'precio', type: 'text' }] }, 'Ya existe'],
+      [{ columns: [{ name: 'A', status: 'Por hacer' }, { name: 'B', status: 'En curso' }] }, 'terminado'], [{ addViews: [{ name: 'V', type: 'calendar', dateBy: 'Precio' }] }, 'fecha'], [{ addViews: [{ name: 'V', type: 'table', filters: [{ property: 'Precio', operator: 'contains', value: 'a' }] }] }, 'no admite'], [{ deleteViews: ['Tabla', 'Tablero'] }, 'al menos una'],
+    ] as const) {
+      const reply = await call('update_database', { pageId: id, ...change });
+      expect([reply.error, reply.text]).toEqual([true, expect.stringContaining(words)]);
+    }
+    for (const fields of [{ Precio: 'caro' }, { Nota: 7 }, { Día: '2027-02-30' }, { Doble: 3 }]) expect((await call('add_entries', { pageId: id, entries: [{ title: 'x', fields }] })).error).toBe(true);
+    expect(await stored(id)).toEqual(before);
+  });
+
+  it('starts from templates and moves rows between tables by name', async () => {
+    const { call } = await connect();
+    for (const template of ['catalogo', 'gastos', 'clientes', 'proyecto', 'contenido', 'inventario', 'lecturas', 'suscripciones']) {
+      const id = await create(call, { type: 'database', title: template, template, examples: true });
+      expect((await stored(id)).entries.length, template).toBeGreaterThan(2);
+      for (const view of (await call('read_page', { id })).data.views) expect((await call('query_database', { pageId: id, view: view.name })).error, `${template} ${view.name}`).toBe(false);
+    }
+    const from = await create(call, { type: 'board', title: 'A', columns: [{ name: 'Hoy' }, { name: 'Fin' }], fields: [{ name: 'Color', type: 'select', options: ['Rojo'] }], entries: [{ title: 'x', column: 'Fin', fields: { Color: 'Rojo' } }] });
+    const to = await create(call, { type: 'board', title: 'B', fields: [{ name: 'color', type: 'select', options: ['Azul'] }] });
+    await call('move_entries', { pageId: from, ids: [(await stored(from)).entries[0].id], toPageId: to });
+    expect((await call('query_database', { pageId: to })).data.rows).toMatchObject([{ title: 'x', status: 'Hecho', fields: { color: 'Rojo' } }]);
+  });
+
   it('organises, duplicates, deletes and brings back pages', async () => {
     const { call } = await connect();
     const folder = await create(call, { type: 'folder', title: 'F' });
@@ -311,5 +373,26 @@ describe('MCP tools', () => {
     expect((await client.readResource({ uri: `knote://page/${id}` })).contents[0]).toMatchObject({ text: '# Doc\n\n**hola**' });
     expect((await client.listPrompts()).prompts).toHaveLength(3);
     expect(JSON.stringify(await client.getPrompt({ name: 'planificar_semana', arguments: { tema: 'el viaje' } }))).toContain('el viaje');
+  });
+});
+
+describe('MCP live activity', () => {
+  it('tells the screens of the account, and only them, what the assistant does', async () => {
+    const heard: Record<string, AgentEvent[]> = { ana: [], bea: [] };
+    for (const subject of ['ana', 'bea']) liveConnections.set(subject, { client: subject, subject, person: { id: subject, name: subject, username: subject, picture: null }, page: null, cursor: null, audience: null, pointerTurn: 0, input: null, behind: () => false, close: () => undefined, send: (event: { type: string }) => { if (event.type === 'agent') heard[subject].push(event as AgentEvent); } } as unknown as LiveConnection);
+    try {
+      const { call, names } = await connect('ana');
+      expect(names.filter((name) => !agentKnows(name))).toEqual([]);
+      const id = await create(call, { type: 'database', title: 'Secreto' });
+      await call('add_entries', { pageId: id, entries: [{ title: 'Uno' }, { title: 'Dos' }] });
+      await call('read_page', { id: 'no-existe' });
+      expect(heard.ana.map(({ tool, state }) => `${tool} ${state}`)).toEqual(['create_pages start', 'create_pages done', 'add_entries start', 'add_entries done', 'read_page start', 'read_page failed']);
+      expect(heard.ana[1]).toMatchObject({ name: 'Codex', pages: [id], amount: 1 });
+      expect(heard.ana[3]).toMatchObject({ pages: [id], amount: 2, step: heard.ana[2].step });
+      expect(JSON.stringify(heard.ana)).not.toMatch(/Secreto|Uno/);
+      expect(heard.bea).toEqual([]);
+      const { recentAgents } = await import('./live-hub');
+      expect(recentAgents('ana').every((event) => event.state !== 'start')).toBe(true);
+    } finally { liveConnections.delete('ana'); liveConnections.delete('bea'); }
   });
 });

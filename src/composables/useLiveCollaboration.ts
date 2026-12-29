@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue';
 import { applyPagePatch, clone, diffPage, mergePage, OWNER_PAGE_FIELDS, sameValue, SHARED_PAGE_FIELDS, type PagePatch } from '@/domain/live/page-patch';
+import type { AgentEvent } from '@/domain/live/agents';
 import type { LiveCursor, LiveEvent, LiveInvitation, LiveLibrary, LiveMember, LivePageRef, LivePerson } from '@/domain/live/protocol';
 import { isSharedPageId, personColor, sharedPageId, sharedPageRef } from '@/domain/live/shared-pages';
 import { keepFieldCaret, writeFields } from '@/domain/live/write-fields';
@@ -28,6 +29,9 @@ interface LiveOptions {
   onInvitation: (invitation: LiveInvitation) => void;
   /** The person's own space changed outside this screen, or may have while it was disconnected. */
   onWorkspace?: () => void;
+  onAgent?: (event: AgentEvent) => void;
+  /** Around the changes of a shared page that come from outside. */
+  onRemote?: (id: string, apply: () => void) => void;
   onLost: (page: WorkspacePage) => void;
   onError: (page: WorkspacePage, message: string) => void;
 }
@@ -106,7 +110,7 @@ export function useLiveCollaboration(options: LiveOptions) {
     if (!page) return;
     const merged = mergePage(sync.base, clone(page), remote);
     agree(id, sync, remote, revision);
-    writePage(id, merged);
+    if (options.onRemote) options.onRemote(id, () => writePage(id, merged)); else writePage(id, merged);
     if (diffPage(remote, merged, fieldsOf(id))) schedule(id);
     else { sync.dirty = false; setState(id, 'saved'); }
   }
@@ -204,6 +208,7 @@ export function useLiveCollaboration(options: LiveOptions) {
       greeted = true;
     } else if (event.type === 'library') void refresh();
     else if (event.type === 'workspace') options.onWorkspace?.();
+    else if (event.type === 'agent') options.onAgent?.(event);
     else if (event.type === 'draft') { if (localId(event) === selectedId.value) pointer.receiveDraft(event, event.client, event.time); }
     else if (event.type === 'pointer') pointer.receive(event.client, event.pointer, event.time);
     else if (event.type === 'presence') {

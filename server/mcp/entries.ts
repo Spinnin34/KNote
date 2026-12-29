@@ -3,14 +3,18 @@ import { BOARD_STATUSES } from '../../src/domain/workspace/constants.js';
 import { taskPath, walkTasks } from '../../src/domain/workspace/task-tree.js';
 import type { BoardStatus, DatabaseField, PageEntry, PageSubtask, TaskPriority, WorkspacePage } from '../../src/domain/workspace/types.js';
 import { contentMarkdown, contentText, markdownToContent } from './markdown.js';
+import { applyStage, entryStage, fold, kindOfField, optionIds, pageProperties, parseNumber, propertyValue, safeLink } from '../../src/domain/database/properties.js';
+import { toDay } from '../../src/domain/database/schema.js';
+import { ensureOption, findField, resolveColumn } from './database.js';
 import { ToolError } from './store.js';
 
 export const ENTRY_PAGES: ReadonlySet<string> = new Set(['board', 'database', 'calendar', 'tasks']);
 const SUBTASK_LIMIT = 100;
 
+export type FieldInput = string | number | boolean | string[] | null;
 export interface EntryInput {
   title?: string; status?: BoardStatus; done?: boolean; priority?: TaskPriority | null; due?: string | null; tags?: string[];
-  fields?: Record<string, string | number | boolean | null>; content?: string; icon?: string | null; iconColor?: string | null;
+  fields?: Record<string, FieldInput>; column?: string; content?: string; icon?: string | null; iconColor?: string | null;
 }
 export interface NewEntry extends EntryInput { title: string; subtasks?: (EntryInput & { title: string })[] }
 
@@ -28,11 +32,31 @@ export function findEntry(page: WorkspacePage, id: string): { entry: PageEntry; 
   return { entry, path, siblings: path.length > 1 ? path.at(-2)!.subtasks! : page.entries };
 }
 
-export function findField(page: WorkspacePage, name: string): DatabaseField {
-  const wanted = name.trim().toLocaleLowerCase('es');
-  const field = page.fields?.find((item) => item.id === name) ?? page.fields?.find((item) => item.name.trim().toLocaleLowerCase('es') === wanted);
-  if (!field) throw new ToolError(`«${page.title}» no tiene la propiedad «${name}». Propiedades: ${page.fields?.map((item) => item.name).join(', ') || 'ninguna'}. Créala con update_database.`);
-  return field;
+/** Reads a value the way a person would write it, and says what is wrong instead of saving something the page cannot show. */
+function fieldValue(field: DatabaseField, value: Exclude<FieldInput, null>): string | boolean | null {
+  const wrong = (reason: string) => new ToolError(`«${field.name}» ${reason}, y «${String(value).slice(0, 80)}» no lo es.`);
+  if (field.type === 'formula') throw new ToolError(`«${field.name}» se calcula sola: cambia las propiedades que usa, o su fórmula con update_database.`);
+  if (field.type === 'checkbox') {
+    if (typeof value !== 'boolean') throw new ToolError(`«${field.name}» es una casilla: usa true o false.`);
+    return value;
+  }
+  if (field.type === 'multiselect') return [...new Set((Array.isArray(value) ? value : String(value).split(',')).map((item) => item.trim()).filter(Boolean).map((item) => ensureOption(field, item, randomUUID)))].join(',') || null;
+  if (Array.isArray(value)) throw new ToolError(`«${field.name}» admite un solo valor.`);
+  if (typeof value === 'boolean') throw new ToolError(`«${field.name}» no es una casilla.`);
+  const text = String(value).trim();
+  if (!text) return null;
+  if (kindOfField(field.type) === 'number') {
+    const number = Number.isFinite(Number(text)) ? Number(text) : /^[-+\d.,\s€$£%]+$/.test(text) ? parseNumber(text) : null;
+    if (number === null) throw wrong('es un número');
+    if (field.type === 'rating' && (number < 0 || number > 5)) throw new ToolError(`«${field.name}» va de 0 a 5.`);
+    if (field.type === 'progress' && (number < 0 || number > 100)) throw new ToolError(`«${field.name}» va de 0 a 100.`);
+    return String(field.type === 'rating' ? Math.round(number) : number);
+  }
+  if (field.type === 'select') return ensureOption(field, text, randomUUID);
+  if (field.type === 'date') { const date = toDay(text); if (!date) throw wrong('es una fecha (AAAA-MM-DD)'); return date; }
+  if (field.type === 'url' && !safeLink(text)) throw wrong('es un enlace');
+  if (field.type === 'image' && !/^(https:\/\/\S+|knote-asset:[\da-fA-F-]{20,64})$/.test(text)) throw wrong('es una imagen (dirección https o knote-asset:<id> de upload_image)');
+  return String(value);
 }
 
 function applyInput(page: WorkspacePage, entry: PageEntry, input: EntryInput): void {
@@ -40,6 +64,7 @@ function applyInput(page: WorkspacePage, entry: PageEntry, input: EntryInput): v
   // Checklists read `done` and boards read `status`; both describe the same thing.
   const status = input.status ?? (input.done === undefined ? undefined : input.done ? 'Hecho' : entry.status === 'Hecho' ? 'Por hacer' : entry.status);
   if (status) { entry.status = status; entry.done = status === 'Hecho'; }
+  if (input.column !== undefined) applyStage(page, entry, resolveColumn(page, input.column));
   if (input.priority !== undefined) { if (input.priority) entry.priority = input.priority; else delete entry.priority; }
   if (input.due !== undefined) { if (input.due) entry.due = input.due; else delete entry.due; }
   if (input.icon !== undefined) { if (input.icon) entry.icon = input.icon; else delete entry.icon; }
@@ -52,14 +77,8 @@ function applyInput(page: WorkspacePage, entry: PageEntry, input: EntryInput): v
   for (const [name, value] of Object.entries(input.fields ?? {})) {
     const field = findField(page, name);
     const values = { ...entry.fields };
-    if (value === null) delete values[field.id];
-    else if (field.type === 'checkbox') {
-      if (typeof value !== 'boolean') throw new ToolError(`«${field.name}» es una casilla: usa true o false.`);
-      values[field.id] = value;
-    } else {
-      if (field.type === 'number' && (typeof value === 'boolean' || String(value).trim() === '' || !Number.isFinite(Number(value)))) throw new ToolError(`«${field.name}» es un número y «${value}» no lo es.`);
-      values[field.id] = String(value);
-    }
+    const stored = value === null || value === '' ? null : fieldValue(field, value);
+    if (stored === null) delete values[field.id]; else values[field.id] = stored;
     entry.fields = values;
   }
 }
@@ -105,29 +124,44 @@ export function moveEntry(page: WorkspacePage, id: string, parentId: string | nu
   if (target) target.subtasks ??= [];
   place(target ? target.subtasks! : page.entries, [entry], position, Boolean(target));
 }
-/** Keeps the values of the properties that exist, by name, on both pages. */
+/** Keeps the values of the properties that exist, by name, on both pages; choices and columns are also matched by name. */
 export function adoptEntry(entry: PageEntry, from: WorkspacePage, to: WorkspacePage): void {
   for (const item of walkTasks([entry])) {
+    const column = entryStage(from, item);
+    const same = to.database?.stages?.find((stage) => stage.status === item.status && fold(stage.name) === fold(column.name));
+    if (same) item.stage = same.id; else delete item.stage;
     if (!item.fields) continue;
     const values: Record<string, string | boolean> = {};
     for (const [id, value] of Object.entries(item.fields)) {
       const field = from.fields?.find((candidate) => candidate.id === id);
-      const same = field && to.fields?.find((candidate) => candidate.type === field.type && candidate.name.trim().toLocaleLowerCase('es') === field.name.trim().toLocaleLowerCase('es'));
-      if (same) values[same.id] = value;
+      const target = field && to.fields?.find((candidate) => candidate.type === field.type && fold(candidate.name) === fold(field.name));
+      if (!target || target.type === 'formula') continue;
+      if (!field.options) { values[target.id] = value; continue; }
+      const chosen = optionIds(value).flatMap((option) => field.options!.find((known) => known.id === option)?.name ?? []).map((name) => ensureOption(target, name, randomUUID));
+      if (chosen.length) values[target.id] = chosen.join(',');
     }
     item.fields = values;
   }
 }
 
-export function describeEntry(page: WorkspacePage, entry: PageEntry, full = false): Record<string, unknown> {
-  const fields = Object.fromEntries((page.fields ?? []).flatMap((field) => {
-    const value = entry.fields?.[field.id];
-    return value === undefined || value === '' ? [] : [[field.name, field.type === 'number' && typeof value === 'string' && Number.isFinite(Number(value)) ? Number(value) : value]];
+/** Values as data and by name: choices are their names and formulas come calculated. */
+function describeFields(page: WorkspacePage, entry: PageEntry): Record<string, unknown> {
+  return Object.fromEntries(pageProperties(page).flatMap((property) => {
+    if (!property.field || (property.type !== 'formula' && entry.fields?.[property.id] === undefined)) return [];
+    const value = propertyValue(page, entry, property);
+    if (value === null || (Array.isArray(value) && !value.length)) return [];
+    const named = (id: string) => property.field!.options?.find((option) => option.id === id)?.name ?? id;
+    return [[property.name, Array.isArray(value) ? value.map(named) : property.kind === 'choice' ? named(String(value)) : value]];
   }));
+}
+
+export function describeEntry(page: WorkspacePage, entry: PageEntry, full = false): Record<string, unknown> {
+  const fields = describeFields(page, entry);
   const words = entry.content ? contentText(entry.content).replace(/\s+/g, ' ') : '';
   const tags = entryTags(entry);
   return {
     id: entry.id, title: entry.title, status: BOARD_STATUSES.includes(entry.status) ? entry.status : 'Por hacer',
+    ...(page.database?.stages?.length ? { column: entryStage(page, entry).name } : {}),
     ...(entry.priority ? { priority: entry.priority } : {}), ...(entry.due ? { due: entry.due } : {}), ...(tags.length ? { tags } : {}),
     ...(Object.keys(fields).length ? { fields } : {}),
     ...(words ? full ? { content: contentMarkdown(entry.content!) } : { summary: words.length > 160 ? words.slice(0, 160) + '…' : words } : {}),

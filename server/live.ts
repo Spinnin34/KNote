@@ -6,7 +6,7 @@ import type { LiveCursor, LivePointer, LiveEvent, LiveInvitation, LiveLibrary, L
 import type { WorkspacePage } from '../src/domain/workspace/types.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId, safePage } from './cloud-http.js';
 import type { KarmancosProfile } from './karmancos-auth.js';
-import { inOrder, liveConnections, sendTo, type LiveConnection, type LiveInput } from './live-hub.js';
+import { inOrder, liveConnections, recentAgents, sendTo, type LiveConnection, type LiveInput } from './live-hub.js';
 import { getDatabase } from './mongodb.js';
 
 type PersonDocument = { _id: string; subject: string; username: string | null; usernameKey: string | null; name: string; picture: string | null; seenAt: number };
@@ -304,6 +304,7 @@ async function openStream(request: Request, profile: KarmancosProfile, client: s
       liveConnections.set(client, created);
       write('retry: 2000\n\n');
       created.send({ type: 'ready' });
+      recentAgents(profile.subject).forEach((event) => created.send(event));
       heartbeat = setInterval(() => {
         write(': ping\n\n');
         beats += 1;

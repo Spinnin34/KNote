@@ -4,34 +4,24 @@ import { CircleCheck, CircleDashed } from '@lucide/vue';
 import Badge from '@/components/ui/Badge.vue';
 import Button from '@/components/ui/Button.vue';
 import Calendar from '@/components/ui/Calendar.vue';
-import Card from '@/components/ui/Card.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Modal from '@/components/ui/Modal.vue';
-import Table from '@/components/ui/Table.vue';
 import type { CalendarModelValue } from '@/components/ui/Calendar.vue';
-import { BOARD_STATUSES } from '@/domain/workspace/constants';
-import { entryDateLabel, entryDescription } from '@/domain/workspace/entry-text';
+import { pageProperties, propertyValue } from '@/domain/database/properties';
+import { entryDateLabel } from '@/domain/workspace/entry-text';
 import { entryTags } from '@/domain/workspace/normalizers';
-import type { DatabaseField, PageEntry, WorkspacePage } from '@/domain/workspace/types';
+import type { PageEntry, WorkspacePage } from '@/domain/workspace/types';
 import { renderPublicContent } from '@/lib/public-content';
+import PropertyValue from './database/PropertyValue.vue';
+import PublicDatabase from './database/PublicDatabase.vue';
 
 const props = defineProps<{ page: WorkspacePage; token: string }>();
 
-const rows = computed(() => {
-  const result: { entry: PageEntry; depth: number }[] = [];
-  const visit = (entries: readonly PageEntry[], depth: number) => entries.forEach((entry) => {
-    result.push({ entry, depth });
-    visit(entry.subtasks ?? [], depth + 1);
-  });
-  visit(props.page.entries, 0);
-  return result;
-});
-const fields = computed(() => props.page.fields ?? []);
-function fieldValue(entry: PageEntry, field: DatabaseField): string {
-  const value = entry.fields?.[field.id];
-  if (field.type === 'checkbox') return value ? 'Sí' : 'No';
-  return value === undefined || value === '' ? '—' : String(value);
-}
+const details = computed(() => detail.value ? pageProperties(props.page).filter((property) => {
+  if (property.id === 'title' || property.id === 'content' || (property.id === 'status' && !hasStatus.value)) return false;
+  const value = propertyValue(props.page, detail.value!, property);
+  return property.field ? value !== null : Array.isArray(value) ? value.length > 0 : value !== null;
+}) : []);
 
 const path = ref<PageEntry[]>([]);
 const detailOpen = ref(false);
@@ -61,52 +51,7 @@ const visibleEvents = computed(() => {
 
 <template>
   <div class="knote-public-entries">
-    <div v-if="page.type === 'board'" class="knote-board" aria-label="Tablero por estado">
-      <section v-for="status in BOARD_STATUSES" :key="status" class="knote-board-column" :data-status="status">
-        <div class="knote-board-column-title">
-          <span class="knote-property-value" :data-value="status" aria-hidden="true" />
-          <h2>{{ status }}</h2>
-          <Badge variant="outline" color="secondary" size="sm">{{ page.entries.filter((entry) => entry.status === status).length }}</Badge>
-        </div>
-        <div class="knote-board-cards">
-          <Card
-            v-for="entry in page.entries.filter((item) => item.status === status)" :key="entry.id" variant="glass" padding="sm" class="knote-board-card"
-            role="button" tabindex="0" :aria-label="'Abrir ' + entry.title"
-            @click="open(entry)" @keydown.enter.prevent="open(entry)" @keydown.space.prevent="open(entry)"
-          >
-            <h3>{{ entry.title || 'Sin título' }}</h3>
-            <p v-if="entryDescription(entry)" class="knote-board-card-content">{{ entryDescription(entry) }}</p>
-            <div v-if="entryTags(entry).length || entry.due" class="knote-board-card-meta">
-              <div class="knote-board-card-tags"><Badge v-for="tag in entryTags(entry)" :key="tag" variant="soft" color="secondary" size="sm">{{ tag }}</Badge></div>
-              <span v-if="entry.due" class="knote-board-card-date">{{ entryDateLabel(entry) }}</span>
-            </div>
-            <div v-if="entry.priority" class="knote-entry-priority" :data-priority="entry.priority"><span class="knote-priority-dot" />{{ entry.priority }} prioridad</div>
-          </Card>
-        </div>
-      </section>
-    </div>
-
-    <Table
-      v-else-if="page.type === 'database'" class="knote-public-database" :caption="'Elementos de ' + page.title" variant="surface" :hover="false"
-      :empty="!rows.length" empty-text="La tabla todavía no tiene tareas." :column-count="5 + fields.length"
-    >
-      <template #header>
-        <tr>
-          <th scope="col">Nombre</th><th scope="col">Estado</th><th scope="col">Prioridad</th><th scope="col">Fecha</th><th scope="col">Etiquetas</th>
-          <th v-for="field in fields" :key="field.id" scope="col">{{ field.name }}</th>
-        </tr>
-      </template>
-      <tr v-for="{ entry, depth } in rows" :key="entry.id">
-        <th scope="row" :style="{ paddingInlineStart: .5 + Math.min(depth, 4) * 1.25 + 'rem' }">
-          <Button variant="soft" color="neutral" size="sm" class="knote-public-entry-link" @click="open(entry)">{{ entry.title || 'Sin título' }}</Button>
-        </th>
-        <td><span class="knote-property-value" :data-value="entry.status">{{ entry.status }}</span></td>
-        <td>{{ entry.priority || '—' }}</td>
-        <td>{{ entry.due ? entryDateLabel(entry) : '—' }}</td>
-        <td><span class="knote-board-card-tags"><Badge v-for="tag in entryTags(entry)" :key="tag" variant="soft" color="secondary" size="sm">{{ tag }}</Badge></span></td>
-        <td v-for="field in fields" :key="field.id">{{ fieldValue(entry, field) }}</td>
-      </tr>
-    </Table>
+    <PublicDatabase v-if="page.type === 'board' || page.type === 'database'" :page="page" :token="token" @open="open" />
 
     <div v-else-if="page.type === 'calendar'" class="knote-calendar-view">
       <Calendar
@@ -143,12 +88,8 @@ const visibleEvents = computed(() => {
       <template v-if="detail">
         <Button v-if="path.length > 1" variant="soft" color="neutral" size="sm" @click="path = path.slice(0, -1)">Volver a {{ path.at(-2)?.title || 'Sin título' }}</Button>
         <dl class="knote-public-properties">
-          <template v-if="hasStatus"><dt>Estado</dt><dd>{{ detail.status }}</dd></template>
-          <template v-else-if="page.type === 'tasks'"><dt>Estado</dt><dd>{{ detail.done ? 'Completado' : 'Pendiente' }}</dd></template>
-          <template v-if="detail.priority"><dt>Prioridad</dt><dd>{{ detail.priority }}</dd></template>
-          <template v-if="detail.due"><dt>Fecha</dt><dd>{{ entryDateLabel(detail) }}</dd></template>
-          <template v-if="entryTags(detail).length"><dt>Etiquetas</dt><dd>{{ entryTags(detail).join(', ') }}</dd></template>
-          <template v-for="field in fields" :key="field.id"><dt>{{ field.name }}</dt><dd>{{ fieldValue(detail, field) }}</dd></template>
+          <template v-if="page.type === 'tasks' && !hasStatus"><dt>Estado</dt><dd>{{ detail.done ? 'Completado' : 'Pendiente' }}</dd></template>
+          <template v-for="property in details" :key="property.id"><dt>{{ property.name }}</dt><dd><PropertyValue :page="page" :entry="detail" :property="property" :token="token" /></dd></template>
         </dl>
         <div v-if="detailHtml" class="knote-public-content" v-html="detailHtml" />
         <section v-if="detail.subtasks?.length" class="knote-public-subtasks">

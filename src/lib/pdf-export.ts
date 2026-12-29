@@ -1,3 +1,4 @@
+import { entryStage, pageProperties, propertyText, type Property } from '@/domain/database/properties';
 import type { Content, ContentText, Style, TDocumentDefinitions } from 'pdfmake/interfaces';
 import { columnOffset, initialHtml, safeFontSize, tableCellHtml, tableColumnWidths, tableDataFromBlock, textAlignment } from '@/components/block-editor/content';
 import { entryTags } from '@/domain/workspace/normalizers';
@@ -162,25 +163,22 @@ export async function richPdfContent(value: string): Promise<Content[]> {
   return children(template.content, 495);
 }
 
+function pdfValue(page: WorkspacePage, entry: PageEntry, property: Property): string {
+  const text = propertyText(page, entry, property);
+  return property.kind === 'image' && text ? 'Imagen' : text || '—';
+}
+
 function databaseTables(page: WorkspacePage): Content[] {
   const entries = Array.from(walkTasks(page.entries));
   const children = new Set(entries.flatMap((entry) => (entry.subtasks || []).map((child) => child.id)));
-  const columns: { name: string; value: (entry: PageEntry) => string }[] = [
-    { name: 'Estado', value: (entry) => entry.status },
-    { name: 'Prioridad', value: (entry) => entry.priority || '—' },
-    { name: 'Fecha', value: (entry) => entry.due || '—' },
-    { name: 'Etiquetas', value: (entry) => entryTags(entry).join(', ') || '—' },
-    ...(page.fields || []).map((field) => ({
-      name: field.name,
-      value: (entry: PageEntry) => field.type === 'checkbox' ? (entry.fields?.[field.id] ? 'Sí' : 'No') : String(entry.fields?.[field.id] ?? '—'),
-    })),
-  ];
+  const columns = pageProperties(page).filter((property) => property.id !== 'title' && property.id !== 'content')
+    .map((property) => ({ name: property.name, value: (entry: PageEntry) => pdfValue(page, entry, property) }));
   const tables: Content[] = [];
   for (let offset = 0; offset < columns.length; offset += 4) {
     const group = columns.slice(offset, offset + 4);
     tables.push({
       table: { headerRows: 1, widths: [135, ...group.map(() => '*')], body: [
-        ['Nombre', ...group.map((column) => column.name)].map((text) => ({ text, bold: true, fillColor: '#eef1f3' })),
+        [pageProperties(page)[0].name, ...group.map((column) => column.name)].map((text) => ({ text, bold: true, fillColor: '#eef1f3' })),
         ...entries.map((entry) => [(children.has(entry.id) ? (entry.done ? '[x] ' : '[ ] ') : '') + (entry.title || 'Sin título'), ...group.map((column) => column.value(entry))]),
       ] },
       layout: 'lightHorizontalLines', fontSize: 9, wordBreak: 'break-all', margin: [0, 8, 0, 8],
@@ -191,11 +189,11 @@ function databaseTables(page: WorkspacePage): Content[] {
 
 async function entryContent(entry: PageEntry, page: WorkspacePage, includeChildren = true, depth = 0): Promise<Content[]> {
   const metadata = [
-    page.type === 'tasks' && !depth ? (entry.done ? 'Hecho' : 'Pendiente') : entry.status, depth ? (entry.done ? 'Subtarea completada' : 'Subtarea pendiente') : undefined, entry.priority, entry.due, ...entryTags(entry)].filter(Boolean);
+    page.type === 'tasks' && !depth ? (entry.done ? 'Hecho' : 'Pendiente') : entryStage(page, entry).name, depth ? (entry.done ? 'Subtarea completada' : 'Subtarea pendiente') : undefined, entry.priority, entry.due, ...entryTags(entry)].filter(Boolean);
   const content: Content[] = [
     { text: entry.title || 'Sin título', fontSize: depth ? 12 : 15, bold: true, margin: [Math.min(depth, 4) * 8, 12, 0, 3] },
     { text: metadata.join('   ·   '), style: 'caption' },
-    ...(page.fields || []).map((field) => ({ text: field.name + ' · ' + (field.type === 'checkbox' ? (entry.fields?.[field.id] ? 'Sí' : 'No') : String(entry.fields?.[field.id] ?? '—')), style: 'caption' })),
+    ...pageProperties(page).filter((property) => property.field).map((property) => ({ text: property.name + ' · ' + pdfValue(page, entry, property), style: 'caption' })),
     ...await richPdfContent(entry.content || ''),
   ];
   if (includeChildren) {

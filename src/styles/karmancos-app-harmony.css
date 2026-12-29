@@ -339,33 +339,6 @@
   .knote-topbar-actions > .knote-topbar-copy-link { width: var(--knote-control-height) !important; min-width: var(--knote-control-height) !important; padding: 0 !important; font-size: 0 !important; }
 }
 
-/* ── Database toolbar: every control shares height, type size and radius ─── */
-.knote-database-tools { gap: .3rem; }
-.knote-database-tools :is(.knote-database-filter[data-balsa-control], #database-status-filter, [data-balsa="dropdown-menu"] > button),
-.knote-database-tools > [data-balsa="button"] {
-  height: var(--knote-control-height) !important;
-  min-height: var(--knote-control-height) !important;
-  border-radius: .6rem !important;
-  font-size: .76rem !important;
-  font-weight: 520 !important;
-  transition: background-color var(--knote-dur-fast) ease, border-color var(--knote-dur-fast) ease, transform var(--knote-dur-fast) ease;
-}
-.knote-database-tools :is([data-balsa="dropdown-menu"] > button, .knote-database-filter[data-balsa-control], #database-status-filter):not(:hover):not([aria-expanded="true"]) {
-  border-color: transparent !important;
-  background: transparent !important;
-}
-.knote-database-tools :is([data-balsa="dropdown-menu"] > button, #database-status-filter):hover { background: var(--knote-hover-wash-strong) !important; }
-.knote-database-tools > [data-balsa="button"] { padding-inline: .6rem .8rem !important; gap: .35rem; }
-.knote-database-tools > [data-balsa="button"] svg { width: .95rem; height: .95rem; }
-.knote-database-tools > [data-balsa="button"]:active,
-.knote-database-tools [data-balsa="dropdown-menu"] > button:active { transform: scale(.96); }
-.knote-database-search { border-radius: .6rem; }
-.knote-database-search:focus-within { border-color: var(--knote-focus-border); box-shadow: 0 0 0 3px var(--knote-focus-halo); }
-.knote-database-count { margin-right: .25rem; font-variant-numeric: tabular-nums; }
-
-/* Status / priority pills inside the table read as one tidy token. */
-.knote-property-value[data-priority] > svg { flex: 0 0 auto; width: .8rem; height: .8rem; }
-
 /* ── Agenda list without the doubled rule under the heading ───────────────── */
 .knote-agenda-list > li:first-child { border-top: 0; }
 .knote-agenda-list > li { padding-inline: .55rem; margin-inline: -.55rem; }
@@ -390,8 +363,6 @@
   color: var(--balsa-role-muted-foreground);
   font-size: .8rem;
 }
-
-.knote-view-tabs [role="tab"] { font-size: .78rem !important; }
 
 /* ── Dialogs and menus use the same type scale as the rest of the app ────── */
 [data-balsa="modal-panel"] [data-balsa="button"]:not([data-shape="fab"]):not(.knote-settings-card),
@@ -551,12 +522,6 @@
 
 /* ── Board: columns as tall as their work, quiet headers ──────────────────── */
 .knote-board { align-items: start; }
-.knote-board-column { min-height: 14rem; padding: .5rem; border-color: transparent; border-radius: .9rem; }
-.knote-board-column[data-status] { background: color-mix(in oklab, var(--balsa-role-foreground) 3.5%, var(--balsa-role-background)); }
-.knote-board-column-title { padding: .3rem .4rem .45rem; border-bottom: 0; }
-.knote-board-column-title h2 { font-size: .84rem; font-weight: 580; }
-.knote-board-column-title [data-balsa="badge"] { border-color: transparent !important; background: transparent !important; color: var(--balsa-role-secondary) !important; font-variant-numeric: tabular-nums; }
-.knote-board-cards { min-height: 9rem; gap: .5rem; padding: 0; }
 .knote-board-card { background: var(--balsa-role-surface) !important; }
 .knote-board-card:hover { background: color-mix(in oklab, var(--balsa-role-foreground) 4%, var(--balsa-role-surface)) !important; }
 .knote-board-card h3 { font-size: .86rem; font-weight: 540; line-height: 1.45; letter-spacing: -.005em; }

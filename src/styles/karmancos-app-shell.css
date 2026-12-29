@@ -535,17 +535,10 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 .knote-folder-list > li { min-height: 3.1rem; }
 .knote-list-icon { display: grid; width: 1.25rem; place-items: center; color: var(--knote-page-icon-color, var(--knote-icon)); }
 .knote-folder-list > li > a { min-width: 0; flex: 1; justify-content: flex-start; }
-.knote-empty-row, .knote-column-empty {
+.knote-empty-row {
   padding: 1.1rem 0;
   color: var(--balsa-role-secondary);
   font-size: .78rem;
-}
-.knote-view-tabs { display: block; margin-top: 1.8rem; }
-.knote-view-tabs [role="tabpanel"] {
-  padding-top: 1.25rem;
-  border: 0 !important;
-  background: transparent !important;
-  box-shadow: none !important;
 }
 .knote-board {
   display: grid;
@@ -557,14 +550,8 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
   overflow-x: auto;
   overscroll-behavior-inline: contain;
 }
-.knote-board-column { min-width: 0; }
-.knote-board-column-title { display: flex; align-items: center; gap: .45rem; margin-bottom: .7rem; }
-.knote-board-column-title h2 { margin: 0; flex: 1; color: var(--balsa-role-foreground); font-size: .77rem; font-weight: 610; }
-.knote-board-column-title > [data-balsa="button"] { flex: 0 0 auto; }
-.knote-status-mark { color: var(--balsa-role-secondary); }
 .knote-status-active { color: var(--knote-red); }
 .knote-status-done { color: var(--balsa-role-foreground); }
-.knote-board-cards { display: flex; flex-direction: column; gap: .6rem; }
 .knote-board-card {
   border-color: var(--balsa-role-border) !important;
   border-radius: var(--balsa-radius-control) !important;
@@ -573,8 +560,6 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
   box-shadow: inset 0 1px color-mix(in oklab, var(--balsa-role-foreground) 5%, transparent), 0 8px 22px color-mix(in oklab, var(--balsa-role-background) 20%, transparent) !important;
 }
 .knote-board-card h3 { margin: 0 0 .75rem; color: var(--balsa-role-foreground); font-size: .78rem; font-weight: 550; line-height: 1.5; }
-.knote-board-card-meta { display: flex; align-items: center; justify-content: space-between; gap: .4rem; margin-bottom: .65rem; color: var(--balsa-role-secondary); font-size: .68rem; }
-.knote-board-card-actions { display: flex; align-items: center; justify-content: flex-end; gap: .35rem; }
 .knote-table-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .7rem; color: var(--balsa-role-secondary); font-size: .72rem; }
 .knote-calendar-view { display: grid; grid-template-columns: minmax(17rem, 1fr) minmax(14rem, .85fr); align-items: start; gap: 1.5rem; }
 .knote-calendar-agenda { padding-top: .45rem; }

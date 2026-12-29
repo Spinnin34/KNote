@@ -3,7 +3,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, p
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { LucideIcon } from '@lucide/vue';
 import {
-  ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, CircleDot, Code2, Presentation, Copy, FileText, Flag, Folder, FolderInput, House, LayoutDashboard,
+  ChevronRight, Download, Maximize2, Minimize2, ArrowUpRight, CalendarDays, CircleAlert, Code2, Presentation, Copy, FileText, Folder, FolderInput, House, LayoutDashboard,
   Keyboard, Link2, ListTodo, LogIn, LogOut, Menu, MoreHorizontal, NotebookPen, PanelLeftClose, PanelLeftOpen, Paperclip, PenLine, Plus, Search, Settings, UserPlus,
   Star, Table2, Tag, Trash2, Users, X,
 } from '@lucide/vue';
@@ -16,20 +16,18 @@ import Calendar from '@/components/ui/Calendar.vue';
 import Card from '@/components/ui/Card.vue';
 import Collapsible from '@/components/ui/Collapsible.vue';
 import ContextMenu from '@/components/ui/ContextMenu.vue';
-import TagsSelect from '@/components/workspace/DatabaseTagsSelect.vue';
-import { databaseTags, updateDatabaseTag } from '@/domain/workspace/database-tags';
-import FieldInput from '@/components/workspace/DatabaseFieldInput.vue';
+import PropertyCell from '@/components/workspace/database/PropertyCell.vue';
+import { PROPERTY_ICONS } from '@/components/workspace/database/context';
+import { pageProperties } from '@/domain/database/properties';
 import Checkbox from '@/components/ui/Checkbox.vue';
 import CommandMenu from '@/components/ui/CommandMenu.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
-import DatePicker from '@/components/ui/DatePicker.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Input from '@/components/ui/Input.vue';
 import Link from '@/components/ui/Link.vue';
 import Textarea from '@/components/ui/Textarea.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Progress from '@/components/ui/Progress.vue';
-import Select from '@/components/ui/Select.vue';
 import Sidebar from '@/components/ui/Sidebar.vue';
 import ToastViewport, { type ToastItem } from '@/components/ui/ToastViewport.vue';
 import Attachment from '@/components/ui/Attachment.vue';
@@ -50,6 +48,10 @@ import CloudConflictDialog from '@/components/workspace/CloudConflictDialog.vue'
 import SaveCloud, { type SaveCloudState } from '@/components/workspace/SaveCloud.vue';
 import PageShareDialog from '@/components/workspace/PageShareDialog.vue';
 import PublicPage from '@/components/workspace/PublicPage.vue';
+import AgentDock from '@/components/agents/AgentDock.vue';
+import AgentLogo from '@/components/agents/AgentLogo.vue';
+import AgentSpot from '@/components/agents/AgentSpot.vue';
+import { AGENT_COLORS } from '@/components/agents/agent-logos';
 import InvitationCard from '@/components/live/InvitationCard.vue';
 import LivePresence from '@/components/live/LivePresence.vue';
 import PageAccess from '@/components/live/PageAccess.vue';
@@ -72,12 +74,14 @@ import { getDesktopVaultError, isDesktopRuntime } from '@/lib/desktop-vault';
 import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
 import type { ImportedPdf } from '@/lib/pdf-import';
 import type { PreparedWorkspaceTransfer } from '@/lib/workspace-transfer';
-import type { BoardStatus, DatabaseViewState, PageEntry, PageType, SidebarMode, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
-import { DATABASE_VIEWS_STORAGE_KEY, defaultPreferences, PAGE_STORAGE_KEY, PAGE_TYPE_LABELS, PREFERENCES_STORAGE_KEY, TASK_STORAGE_KEY, priorityOptions, statusOptions } from '@/domain/workspace/constants';
+import type { DatabaseViewState, PageEntry, PageType, SidebarMode, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
+import { DATABASE_VIEWS_STORAGE_KEY, defaultPreferences, PAGE_STORAGE_KEY, PAGE_TYPE_LABELS, PREFERENCES_STORAGE_KEY, TASK_STORAGE_KEY } from '@/domain/workspace/constants';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 import { entryTags, normalizeDatabaseViewStates, normalizePages, normalizePreferences, normalizeTodayTasks, readPages, readPreferences, readTodayTasks, readDatabaseViewStates } from '@/domain/workspace/normalizers';
 import { useWorkspacePersistence } from '@/composables/useWorkspacePersistence';
 import { useCloudWorkspace } from '@/composables/useCloudWorkspace';
+import { useAgentActivity, type Agent } from '@/composables/useAgentActivity';
+import { playScene, readScene } from '@/lib/agent-motion';
 import { useLiveCollaboration } from '@/composables/useLiveCollaboration';
 import { useDatabaseWorkspace } from '@/composables/useDatabaseWorkspace';
 import { useKarmancosAuth } from '@/composables/useKarmancosAuth';
@@ -157,14 +161,10 @@ const accountModalOpen = ref(false);
 const profileMayHaveChanged = ref(false);
 const dataTransferOpen = ref(false);
 const entryModalOpen = ref(false);
-const entryEditingId = ref<string | null>(null);
 const entryTitle = ref('');
 const entryTag = ref('');
-const entryTagSelection = ref<string[]>([]);
 const entryPriority = ref<TaskPriority | 'Sin prioridad'>('Media');
 const entryDue = ref('');
-const entryStatus = ref<BoardStatus>('Por hacer');
-const nonDatabaseActiveView = ref('board');
 const entryInspectorOpen = ref(false);
 const expandedTask = ref(false);
 const propertiesOpen = ref(true);
@@ -176,9 +176,6 @@ const detailPageId = ref<string | null>(null);
 const detailEntryId = ref<string | null>(null);
 const entryInspectorScroll = ref<HTMLElement | null>(null);
 const newSubtaskTitle = ref('');
-const newTableEntryTitle = ref('');
-const draggedEntryId = ref<string | null>(null);
-const dropTargetEntryId = ref<string | null>(null);
 const createTitle = ref('');
 const createType = ref<PageType>('doc');
 const createParentId = ref<string | null>(null);
@@ -246,6 +243,7 @@ async function signOutAndCloseAccount(close: () => void): Promise<void> {
   await signOutFromKarmancos();
   if (!karmancosAuthError.value) {
     live.stop();
+    agentActivity.clear();
     cloudWorkspace.activateGuest(readGuestSnapshot());
     persistenceEnabled.value = true;
     persist();
@@ -268,7 +266,7 @@ const calendarEventDays = computed(() => new Set(activePage.value?.type === 'cal
 const selectedDateLabel = computed(() => selectedDate.value instanceof Date
   ? new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(selectedDate.value)
   : 'Próximas fechas');
-const entryDialogTitle = computed(() => entryEditingId.value ? 'Editar elemento' : activePage.value?.type === 'calendar' ? 'Añadir evento' : activePage.value?.type === 'tasks' ? 'Añadir paso' : 'Añadir elemento');
+const entryDialogTitle = computed(() => activePage.value?.type === 'calendar' ? 'Añadir evento' : 'Añadir paso');
 const focusProject = computed(() => sortedPages.value.find((page) =>
   (page.type === 'board' || page.type === 'database') && page.entries.some((entry) => entry.status !== 'Hecho'),
 ) ?? sortedPages.value.find((page) =>
@@ -331,7 +329,7 @@ function sidebarItemsFor(parentId: string | null): SidebarGroup['items'] {
   return orderedPages.value.filter((page) => effectiveParentId(pages.value, page) === parentId && (parentId || !isSharedPageId(page.id))).map((page) => {
     const children = sidebarItemsFor(page.id);
     return {
-      ...livePeopleFor(page),
+      ...livePeopleFor(page), ...(agentActivity.places.value.has(page.id) ? { agents: agentActivity.places.value.get(page.id) } : {}),
       id: page.id, label: page.title || 'Sin título', icon: pageIcon(page), iconColor: pageAppearance(pages.value, page).iconColor,
       kind: page.type === 'folder' && !isSharedPageId(page.id) ? 'folder' as const : 'page' as const, menu: true, draggable: !isSharedPageId(page.id),
       ...(children.length ? { children } : {}),
@@ -527,14 +525,49 @@ function applyCloudSnapshot(snapshot: CloudSnapshot): void {
   databaseViewStates.value = normalizeDatabaseViewStates(snapshot.databaseViewStates);
   if (selectedId.value !== 'home' && !pages.value.some((page) => page.id === selectedId.value)) selectedId.value = 'home';
 }
-const cloudWorkspace = useCloudWorkspace({ pages, todayTasks, preferences, databaseViewStates, applySnapshot: applyCloudSnapshot, notify, isLivePage: (id) => live.isLive(id) });
+const cloudWorkspace = useCloudWorkspace({ pages, todayTasks, preferences, databaseViewStates, applySnapshot: applyCloudSnapshot, notify, isLivePage: (id) => live.isLive(id), beforeRemote: () => showAgentChanges() });
 const postponedInvitations = ref(new Set<string>());
+// ---- Connected assistants
+const agentStepsOpen = ref(false);
+const followAgent = ref(false);
+const agentSpot = ref<{ element: Element; name: string; brand: Agent['brand']; turn: number } | null>(null);
+let agentDestination: string | null = null;
+const agentActivity = useAgentActivity({
+  onWrite: (step) => {
+    agentDestination = step.pages[0] ?? null;
+    goWithAgent();
+  },
+});
+const agents = agentActivity.agents;
+watch(agentStepsOpen, (open) => { agentActivity.held.value = open; });
+const agentsHere = computed(() => agentActivity.places.value.get(selectedId.value) ?? []);
+const titleOfPage = (id: string) => { const page = pages.value.find((item) => item.id === id); return page ? page.title.trim() || 'Sin título' : null; };
+/** A page that has just been created is reached as soon as it arrives. */
+function goWithAgent(): void {
+  if (!followAgent.value || !agentDestination || titleOfPage(agentDestination) === null) return;
+  if (agentDestination !== selectedId.value) setActive(agentDestination);
+  agentDestination = null;
+}
+/** Remembers the page as it is and, once the changes are drawn, plays the difference. */
+function showAgentChanges(pageId = selectedId.value): void {
+  const page = activePage.value;
+  if (!page || page.id !== pageId || document.hidden || !agents.value.length) return;
+  const scene = readScene(page);
+  void Promise.resolve().then(() => nextTick()).then(() => {
+    const [now, agent] = [activePage.value, agentActivity.lastWriter(pageId)];
+    if (!now || now.id !== scene.pageId || !agent) return;
+    const element = playScene(scene, now, AGENT_COLORS[agent.brand]);
+    if (element) agentSpot.value = { element, name: agent.name, brand: agent.brand, turn: (agentSpot.value?.turn ?? 0) + 1 };
+  });
+}
 const live = useLiveCollaboration({
   pages, selectedId,
   ownVersion: cloudWorkspace.pageVersion, acceptOwnVersion: cloudWorkspace.acceptPageVersion, settled: async () => { await cloudWorkspace.settled(); },
   released: () => { persist(); },
   onInvitation: () => undefined,
   onWorkspace: () => { void bringChanges(); },
+  onAgent: agentActivity.receive,
+  onRemote: (id, apply) => { showAgentChanges(id); apply(); },
   onLost: (page) => {
     if (detailPageId.value === page.id) entryInspectorOpen.value = false;
     if (selectedId.value === page.id) { shareDialogOpen.value = false; setActive('home'); }
@@ -553,6 +586,7 @@ async function bringChanges(): Promise<void> {
     setActive('home');
     notify('Página eliminada', `«${title || 'Sin título'}» se eliminó desde otra conexión.`, 'info');
   }
+  goWithAgent();
   // A page that arrived in a shared folder joins the live connection.
   void live.refresh();
 }
@@ -644,24 +678,22 @@ const saveCloudState = computed<SaveCloudState>(() => {
   return page === 'pending' || status === 'pending' ? 'pending' : status === 'error' ? 'error' : 'saved';
 });
 const {
-  defaultDatabaseViewState, parseEntryTags, touchDetailEntry,
-  databaseQuery, databaseStatusFilter, databaseColumnOrder, databaseColumnWidths, visibleDatabaseProperties, collapsedTableEntries, activeView,
-  detailPage, detailEntry, detailParent, visibleBoardStatuses, boardViewTabs, databaseViewTabs, databaseStatusOptions,
-  databaseSortItems, databasePropertyItems, entriesForStatus, databaseEntries, databaseChildEntries, reorderTableEntries, databaseEntryCount,
-  toggleTableEntry, addTableSubtask, visibleFields, updateFieldValue, closeEntryDetails,
-  addTableEntry, handleDatabaseSort, handleDatabaseProperty, entrySubtasks, entryDescription,
-  detailSubtaskProgress, entryTagsLabel, openEntryDetails, duplicateDetailEntry, deleteDetailEntry,
-  updateDetailTitle, updateDetailDue, detailDateValue, detailDueIsDate, updateDetailDueFromPicker,
-  updateEntryDueFromPicker, setEntryStatus, setEntryPriority,
-  updateDetailContent, addDetailSubtask, focusNewSubtask, setDetailSubtaskTitle,
-  setDetailSubtaskDone, setDetailPriority, setDetailStatus,
-  handleBoardDragStart, handleBoardDragOver, dropBoardEntry, handleBoardDragEnd,
+  defaultDatabaseViewState, databaseState, updateDatabaseState, parseEntryTags, touchDetailEntry,
+  detailPage, detailEntry, detailParent, closeEntryDetails, entrySubtasks, entryDescription,
+  detailSubtaskProgress, openEntryDetails, duplicateDetailEntry, deleteDetailEntry,
+  updateDetailTitle, updateDetailContent, addDetailSubtask, focusNewSubtask, setDetailSubtaskTitle, setDetailSubtaskDone,
   entryDateLabel, entryCalendarDate, entriesForSelectedDate, upcomingEntries, entryDoneChanged,
 } = useDatabaseWorkspace({
-  pages, selectedId, databaseViewStates, activePage, nonDatabaseActiveView, entryInspectorOpen,
+  pages, selectedId, databaseViewStates, activePage, entryInspectorOpen,
   deleteEntryModalOpen, detailPageId, detailEntryId, entryInspectorScroll,
-  newSubtaskTitle, newTableEntryTitle,
-  draggedEntryId, dropTargetEntryId, selectedDate, touchPage, notify,
+  newSubtaskTitle, selectedDate, touchPage, notify,
+});
+/** What an entry has besides its title and its document, in the words of its page. */
+const detailProperties = computed(() => {
+  const page = detailPage.value;
+  if (!page) return [];
+  const isDatabase = page.type === 'board' || page.type === 'database';
+  return pageProperties(page).filter(({ id }) => id !== 'title' && id !== 'content' && (isDatabase || (id !== 'tags' && (id !== 'status' || Boolean(detailParent.value)))));
 });
 function updateDetailTags(value: string[]) {
   if (!detailEntry.value) return;
@@ -682,14 +714,13 @@ function setActive(id: string, updateHistory = true): void {
   if (id !== 'home' && !pages.value.some((page) => page.id === id)) id = 'home';
   entryInspectorOpen.value = false;
   deleteEntryModalOpen.value = false;
-  newTableEntryTitle.value = '';
   selectedId.value = id;
   bannerFiles.value = [];
   mobileSidebarOpen.value = false;
   const page = pages.value.find((item) => item.id === id);
   if (page?.type === 'database' || page?.type === 'board') {
     if (!databaseViewStates.value[page.id]) databaseViewStates.value[page.id] = defaultDatabaseViewState(page);
-  } else nonDatabaseActiveView.value = page?.type === 'calendar' ? 'calendar' : 'board';
+  }
   if (page?.type === 'calendar') selectedDate.value = new Date();
   if (updateHistory) {
     const fragment = id === 'home' ? '' : '#' + encodeURIComponent(id);
@@ -802,16 +833,14 @@ function openCreatePage(type: PageType = 'doc', parentId: string | null = active
 function dateInputValue(date: Date): string {
   return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
 }
-function openEntryModal(status: BoardStatus = 'Por hacer', entry?: PageEntry): void {
+/** Dated entries of a calendar and steps of a list. Boards and tables create theirs in place. */
+function openEntryModal(): void {
   const page = activePage.value;
   if (!page) return;
-  entryEditingId.value = entry?.id ?? null;
-  entryTitle.value = entry?.title ?? '';
-  entryTagSelection.value = entry ? entryTags(entry) : [];
-  entryTag.value = entryTagSelection.value.join(', ');
-  entryPriority.value = entry?.priority ?? (entry ? 'Sin prioridad' : 'Media');
-  entryDue.value = entry?.due ?? (page.type === 'calendar' && selectedDate.value instanceof Date ? dateInputValue(selectedDate.value) : '');
-  entryStatus.value = page.type === 'calendar' || page.type === 'tasks' ? 'Por hacer' : entry?.status ?? status;
+  entryTitle.value = '';
+  entryTag.value = '';
+  entryPriority.value = 'Media';
+  entryDue.value = page.type === 'calendar' && selectedDate.value instanceof Date ? dateInputValue(selectedDate.value) : '';
   entryModalOpen.value = true;
 }
 function saveEntry(close?: () => void): void {
@@ -821,28 +850,15 @@ function saveEntry(close?: () => void): void {
     notify('Falta un nombre', 'Escribe un título para guardar este elemento.', 'warning');
     return;
   }
-  const tags = page.type === 'database' || page.type === 'board' ? entryTagSelection.value : parseEntryTags(entryTag.value);
-  const selectedPriority: TaskPriority | undefined = entryPriority.value === 'Sin prioridad' ? undefined : entryPriority.value;
-  const existing = entryEditingId.value ? page.entries.find((entry) => entry.id === entryEditingId.value) : undefined;
-  if (existing) {
-    existing.title = title;
-    existing.tags = tags;
-    existing.tag = existing.tags[0];
-    existing.priority = selectedPriority;
-    existing.due = entryDue.value.trim() || undefined;
-    if (page.type === 'tasks') existing.done = Boolean(existing.done);
-    else { existing.status = entryStatus.value; existing.done = entryStatus.value === 'Hecho'; }
-  } else {
-    page.entries.unshift({
-      id: makeId(), title, tag: tags[0], tags, priority: selectedPriority,
-      due: entryDue.value.trim() || undefined, status: entryStatus.value, content: '',
-      ...(page.type === 'tasks' ? { done: false } : {}),
-    });
-  }
+  const tags = parseEntryTags(entryTag.value);
+  const priority: TaskPriority | undefined = entryPriority.value === 'Sin prioridad' ? undefined : entryPriority.value;
+  page.entries.unshift({
+    id: makeId(), title, tag: tags[0], tags, priority, due: entryDue.value.trim() || undefined, status: 'Por hacer', content: '', ...(page.type === 'tasks' ? { done: false } : {}),
+  });
   touchPage(page);
   entryModalOpen.value = false;
   close?.();
-  notify(existing ? 'Elemento actualizado' : 'Elemento añadido', title);
+  notify('Elemento añadido', title);
 }
 function defaultEntries(type: PageType): PageEntry[] {
   // New databases and boards start empty. Seed content is only for the demo workspace.
@@ -1648,6 +1664,7 @@ onBeforeUnmount(() => {
           <div v-if="activePage?.type === 'code'" id="knote-code-actions-target" class="knote-code-actions-target" />
           <SaveCloud id="page-save-state" :state="saveCloudState" :can-retry="!activeShared" :can-sign-in="!isDesktopRuntime()"
             @retry="persist()" @resolve="conflictDialogOpen = true" @sign-in="signInWithKarmancos" />
+          <button v-if="agentsHere.length" type="button" class="knote-agent-here" :style="{ '--agent': AGENT_COLORS[agentsHere[0].brand] }" :aria-label="agentsHere[0].name + ' está trabajando en esta página. Ver los pasos'" @click="agentStepsOpen = true"><AgentLogo :brand="agentsHere[0].brand" size="sm" busy /><span>Trabajando</span></button>
           <LivePresence v-if="activePage && activeMembers.length" :members="activeMembers" :me="live.me.value" :present="presentIds" @select="goToPerson" @more="shareDialogOpen = true" />
           <Button v-if="activePage" variant="soft" color="neutral" size="sm" :prefix-icon="activeMembers.length ? Users : UserPlus" aria-label="Compartir página" title="Invita a otras personas a editar o publica la página con un enlace." class="knote-topbar-copy-link" @click="shareDialogOpen = true">Compartir</Button>
           <Button v-if="activePage && !activeShared" variant="soft" color="neutral" size="sm" :prefix-icon="Star" :aria-pressed="activePage.favorite" :aria-label="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" :title="activePage.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos'" class="knote-topbar-favorite" :class="{ 'knote-is-favorite': activePage.favorite }" @click="toggleFavorite(activePage)" />
@@ -1655,6 +1672,7 @@ onBeforeUnmount(() => {
             <template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template>
           </DropdownMenu>
         </div>
+        <span v-if="agentsHere.length" class="knote-agent-beam" :style="{ '--agent': AGENT_COLORS[agentsHere[0].brand] }" aria-hidden="true" />
       </header>
 
       <main id="knote-content" :key="selectedId" tabindex="-1" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard', 'knote-canvas--tasks': activePage?.type === 'tasks', 'knote-canvas--reading': activePage?.type === 'doc' || activePage?.type === 'folder' || activePage?.type === 'tasks', 'knote-canvas--wide': activePage?.type === 'board' || activePage?.type === 'database' || activePage?.type === 'calendar' }]" @pointerdown="pressCanvas" @click.self="writeAtEnd">
@@ -1766,74 +1784,25 @@ onBeforeUnmount(() => {
                 <section class="knote-calendar-agenda">
                   <div class="knote-agenda-heading"><h2>{{ selectedDateLabel }}</h2><div class="knote-section-actions"><Button v-if="!selectedDateIsToday" variant="glass" color="neutral" size="sm" @click="selectedDate = new Date()">Hoy</Button><Button variant="glass" color="neutral" size="sm" :prefix-icon="Plus" @click="openEntryModal()">Añadir evento</Button></div></div>
                   <ul class="knote-agenda-list">
-                    <li v-for="entry in entriesForSelectedDate(activePage)" :key="entry.id" v-bind="entryPresence(entry.id)" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ entryTagsLabel(entry) }}</span></small></div></li>
+                    <li v-for="entry in entriesForSelectedDate(activePage)" :key="entry.id" v-bind="entryPresence(entry.id)" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ (entryTags(entry).join(', ') || '—') }}</span></small></div></li>
                     <li v-if="!entriesForSelectedDate(activePage).length" class="knote-empty-row">No hay eventos este día.</li>
                   </ul>
                   <template v-if="upcomingEntries(activePage).length">
                     <h3 class="knote-agenda-upcoming">Próximos eventos</h3>
                     <ul class="knote-agenda-list">
-                      <li v-for="entry in upcomingEntries(activePage)" :key="entry.id" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ entryTagsLabel(entry) }}</span></small></div></li>
+                      <li v-for="entry in upcomingEntries(activePage)" :key="entry.id" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ (entryTags(entry).join(', ') || '—') }}</span></small></div></li>
                     </ul>
                   </template>
                 </section>
               </div>
             </template>
 
-            <DatabaseWorkspace :key="activePage.id" v-else-if="activePage.type === 'board' || activePage.type === 'database'"
-              v-model:active-view="activeView"
-              v-model:database-query="databaseQuery"
-              v-model:database-status-filter="databaseStatusFilter"
-              v-model:collapsed-table-entries="collapsedTableEntries"
-              v-model:new-table-entry-title="newTableEntryTitle"
-              v-model:column-order="databaseColumnOrder"
-              v-model:column-widths="databaseColumnWidths"
-              :active-page="activePage"
-              :visible-board-statuses="visibleBoardStatuses"
-              :board-view-tabs="boardViewTabs"
-              :database-view-tabs="databaseViewTabs"
-              :database-status-options="databaseStatusOptions"
-              :visible-database-properties="visibleDatabaseProperties"
-              :database-entries="databaseEntries"
-              :database-entry-count="databaseEntryCount"
-              :database-sort-items="databaseSortItems"
-              :database-property-items="databasePropertyItems"
-              :entry-inspector-open="entryInspectorOpen"
-              :detail-page-id="detailPageId"
-              :detail-entry-id="detailEntryId"
-              :dragged-entry-id="draggedEntryId"
-              :drop-target-entry-id="dropTargetEntryId"
-              :entries-for-status="entriesForStatus"
-              :entry-icon="entryIcon"
-              :entry-icon-style="entryIconStyle"
-              :set-entry-icon="setEntryIcon"
-              :set-entry-icon-color="setEntryIconColor"
-              :entry-subtasks="entrySubtasks"
-              :entry-description="entryDescription"
-              :entry-date-label="entryDateLabel"
-              :entry-calendar-date="entryCalendarDate"
-              :entry-tags="entryTags"
-              :handle-board-drag-start="handleBoardDragStart"
-              :handle-board-drag-over="handleBoardDragOver"
-              :drop-board-entry="dropBoardEntry"
-              :handle-board-drag-end="handleBoardDragEnd"
-              :open-entry-details="openEntryDetails"
-              :open-entry-modal="openEntryModal"
-              :set-entry-status="setEntryStatus"
-              :set-entry-priority="setEntryPriority"
-              :update-entry-due-from-picker="updateEntryDueFromPicker"
-              :toggle-table-entry="toggleTableEntry"
-              :add-table-subtask="addTableSubtask"
-              :add-table-entry="addTableEntry"
-              :handle-database-sort="handleDatabaseSort"
-              :handle-database-property="handleDatabaseProperty"
-              :database-child-entries="databaseChildEntries"
-              :reorder-table-entries="reorderTableEntries"
-              @set-fields="(fields) => { if (activePage) { activePage.fields = fields; touchPage(activePage); } }"
-              @set-tag="(former, next) => { if (activePage) { updateDatabaseTag(activePage, former, next); touchPage(activePage); } }"
-              @description-conflict="notify('Se actualizó la descripción', 'Abre la celda de nuevo para editar la última versión.', 'warning')"
-              :visible-fields="visibleFields"
-              :touch-page="touchPage"
-              :update-field-value="updateFieldValue"
+            <DatabaseWorkspace v-else-if="databaseState && (activePage.type === 'board' || activePage.type === 'database')" :key="activePage.id"
+              :page="activePage" :state="databaseState" :selected-entry-id="entryInspectorOpen && detailPageId === activePage.id ? detailEntryId : null"
+              :entry-icon="entryIcon" :entry-icon-style="entryIconStyle"
+              @change="activePage && touchPage(activePage)" @state="updateDatabaseState" @open="(entry) => activePage && openEntryDetails(activePage, entry)"
+              @set-icon="(entry, icon) => activePage && setEntryIcon(activePage, entry, icon)" @set-icon-color="(entry, color) => activePage && setEntryIconColor(activePage, entry, color)"
+              @notify="notify"
             />
           </template>
         </template>
@@ -1862,34 +1831,14 @@ onBeforeUnmount(() => {
 
             <Collapsible id="task-properties" v-model="propertiesOpen" title="Propiedades" size="sm" class="knote-task-disclosure">
               <div class="knote-entry-detail-properties">
-                <div v-if="detailParent || (detailPage.type !== 'calendar' && detailPage.type !== 'tasks')" class="knote-detail-property-row">
-                  <Icon :icon="CircleDot" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
-                  <Select id="entry-detail-status" :model-value="detailEntry.status" label="Estado" :options="statusOptions" size="sm" variant="surface" @update:model-value="setDetailStatus">
-                    <template #selected="{ text }"><span class="knote-property-value" :data-value="text">{{ text }}</span></template>
-                    <template #option="{ option }"><span class="knote-property-value" :data-value="option.label">{{ option.label }}</span></template>
-                  </Select>
+                <div v-for="property in detailProperties" :key="detailEntry.id + property.id" class="knote-detail-property-row knote-detail-cell">
+                  <Icon :icon="PROPERTY_ICONS[property.type]" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
+                  <span class="knote-detail-property-label" aria-hidden="true" :title="property.name">{{ property.name }}</span>
+                  <div class="knote-detail-cell-value"><PropertyCell :id="'detail-' + property.id" :page="detailPage" :entry="detailEntry" :property="property" :label="property.name" @change="touchDetailEntry" /></div>
                 </div>
-                <div class="knote-detail-property-row">
-                  <Icon :icon="Flag" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
-                  <Select id="entry-detail-priority" :model-value="detailEntry.priority || 'Sin prioridad'" label="Prioridad" :options="priorityOptions" size="sm" variant="surface" @update:model-value="setDetailPriority">
-                    <template #selected="{ text }"><span class="knote-property-value" :data-value="text">{{ text }}</span></template>
-                    <template #option="{ option }"><span class="knote-property-value" :data-value="option.label">{{ option.label }}</span></template>
-                  </Select>
-                </div>
-                <div class="knote-detail-property-row">
-                  <Icon :icon="CalendarDays" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
-                  <DatePicker v-if="detailDueIsDate(detailEntry)" id="entry-detail-due" :model-value="detailDateValue(detailEntry)" label="Fecha" locale="es-ES" :display-format="{ day: 'numeric', month: 'short', year: 'numeric' }" placeholder="Sin fecha" clear-label="Quitar fecha" @update:model-value="updateDetailDueFromPicker" />
-                  <Input v-else id="entry-detail-due-note" :model-value="detailEntry.due" label="Fecha" placeholder="Escribe una fecha o una nota" size="sm" variant="surface" @update:model-value="updateDetailDue" />
-                </div>
-                <div class="knote-detail-property-row">
+                <div v-if="detailPage.type === 'calendar' || detailPage.type === 'tasks'" class="knote-detail-property-row">
                   <Icon :icon="Tag" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
-                  <TagsSelect v-if="detailPage.type === 'board' || detailPage.type === 'database'" id="entry-detail-tags" label="Etiquetas"
-                    :tags="entryTags(detailEntry)" :options="databaseTags(detailPage)" @change="updateDetailTags" />
-                  <Input v-else id="entry-detail-tags" :model-value="detailTagsText" label="Etiquetas" placeholder="Añadir etiquetas…" size="sm" variant="surface" @update:model-value="updateDetailTagsText" />
-                </div>
-                <div v-for="field in detailPage.fields" :key="field.id" class="knote-detail-property-row knote-detail-custom-field">
-                  <Icon :icon="field.type === 'checkbox' ? ListTodo : FileText" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
-                  <FieldInput :id="'detail-' + field.id" :field="field" :entry="detailEntry" @change="(value) => detailPage && detailEntry && updateFieldValue(detailPage, detailEntry, field, value)" />
+                  <Input id="entry-detail-tags" :model-value="detailTagsText" label="Etiquetas" placeholder="Añadir etiquetas…" size="sm" variant="surface" @update:model-value="updateDetailTagsText" />
                 </div>
               </div>
             </Collapsible>
@@ -1971,12 +1920,9 @@ onBeforeUnmount(() => {
             <PageEntryDialog
         v-model="entryModalOpen"
         v-model:entry-title="entryTitle"
-        v-model:entry-status="entryStatus"
         v-model:entry-due="entryDue"
         v-model:entry-tag="entryTag"
-        v-model:entry-tag-selection="entryTagSelection"
         v-model:entry-priority="entryPriority"
-        :active-page="activePage"
         :dialog-title="entryDialogTitle"
         @save="saveEntry"
       />
@@ -2002,6 +1948,8 @@ onBeforeUnmount(() => {
         <InvitationCard v-if="openInvitation" :key="openInvitation.id" :invitation="openInvitation" :icon="pageTypeIcon(openInvitation.type)" :type-label="pageTypeLabel(openInvitation.type)"
           :waiting="live.invitations.value.length" :answer="answerInvitation" @later="postponeInvitation(openInvitation.id)" />
       </Transition>
+      <AgentSpot :spot="agentSpot" />
+      <AgentDock v-model:open="agentStepsOpen" v-model:follow="followAgent" :agents="agents" :title-of="titleOfPage" :current="selectedId" @go="setActive" @dismiss="agentActivity.dismiss" />
       <ToastViewport v-model="toasts" position="bottom-end" :limit="3" label="Avisos de KNote" @dismiss="removeToast" @action="runToastAction" />
     </div>
     </div>

@@ -1,4 +1,5 @@
 import type { WorkspacePage } from '../workspace/types';
+import type { AgentEvent } from './agents';
 import type { BoardDraft } from './board-drafts';
 import type { PagePatch } from './page-patch';
 
@@ -38,6 +39,7 @@ export type LiveEvent =
   | { type: 'library' }
   /** Something outside this screen, like a connected agent, changed the person's own space. */
   | { type: 'workspace' }
+  | AgentEvent
   | ({ type: 'change'; client: string; from: number; revision: number; patch: PagePatch } & LivePageRef)
   | ({ type: 'stale'; revision: number } & LivePageRef)
   /** The time is the one of the device where it happened, to repeat the movement at its pace. */

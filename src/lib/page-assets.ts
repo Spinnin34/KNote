@@ -11,6 +11,9 @@ export function pageAssetIds(page: Partial<WorkspacePage>): string[] {
   };
   collect(page.banner);
   collect(page.content);
-  for (const entry of walkTasks(page.entries)) collect(entry.content);
+  for (const entry of walkTasks(page.entries)) {
+    collect(entry.content);
+    Object.values(entry.fields ?? {}).forEach(collect);
+  }
   return [...ids];
 }

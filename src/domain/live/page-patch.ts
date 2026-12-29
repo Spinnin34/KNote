@@ -10,7 +10,7 @@ export interface PagePatch {
 }
 
 /** What everyone invited to a page can change. Where it lives and its star belong to the owner. */
-export const SHARED_PAGE_FIELDS = ['title', 'content', 'entries', 'tagOptions', 'fields', 'icon', 'iconColor', 'banner', 'updatedAt'] as const;
+export const SHARED_PAGE_FIELDS = ['title', 'content', 'entries', 'tagOptions', 'fields', 'views', 'database', 'icon', 'iconColor', 'banner', 'updatedAt'] as const;
 export const OWNER_PAGE_FIELDS = [...SHARED_PAGE_FIELDS, 'favorite', 'parentId', 'sortOrder'] as const;
 
 type Fields = Record<string, unknown>;
@@ -141,6 +141,9 @@ export function mergeEntry(base: PageEntry | undefined, local: PageEntry, remote
   return merged;
 }
 
+const mergeItems = (base: Identified[] | undefined, local: Identified[], remote: Identified[]) => mergeList(base ?? [], local, remote, (original, mine, theirs) => mergeFields(original, mine, theirs, {}));
+const mergeProperty = (base: Identified | undefined, local: Identified, remote: Identified) => mergeFields(base, local, remote, { options: mergeItems });
+
 export interface SceneElement extends Identified { version?: number; versionNonce?: number; index?: string | null }
 interface Scene { elements: SceneElement[]; appState?: Fields; files?: Fields }
 
@@ -186,7 +189,9 @@ export function mergePage(base: WorkspacePage, local: WorkspacePage, remote: Wor
     entries: (before: PageEntry[] | undefined, mine: PageEntry[], theirs: PageEntry[]) => mergeList(before ?? [], mine, theirs, mergeEntry),
     tagOptions: mergeTags,
     fields: (before: Identified[] | undefined, mine: Identified[], theirs: Identified[]) =>
-      mergeList(before ?? [], mine, theirs, (original, left, right) => pick(original, left, right) as Identified),
+      mergeList(before ?? [], mine, theirs, mergeProperty),
+    views: (before: Identified[] | undefined, mine: Identified[], theirs: Identified[]) => mergeList(before ?? [], mine, theirs, (original, left, right) => mergeFields(original, left, right, {})),
+    database: (before: Fields | undefined, mine: Fields, theirs: Fields) => mergeFields(before, mine, theirs, { stages: mergeItems }),
   });
   return { ...merged, id: local.id, type: remote.type, updatedAt: Math.max(local.updatedAt, remote.updatedAt) };
 }

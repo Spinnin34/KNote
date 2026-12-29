@@ -110,8 +110,6 @@
 .knote-public-document .knote-folder-list > li > a { padding-inline: 0; }
 .knote-public-private-child { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .knote-public-private-child small { margin-left: .4rem; color: var(--balsa-role-secondary); }
-.knote-public-entries .knote-board-column,
-.knote-public-entries .knote-board-cards { min-height: 8rem; }
 .knote-public-entries .knote-board-card { cursor: pointer; }
 .knote-public-entry-link[data-balsa="button"] { min-width: 0; height: auto; justify-content: flex-start; padding: .3rem .4rem; background: transparent; box-shadow: none; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .knote-public-entry-link[data-balsa="button"]:hover { text-decoration: underline; text-underline-offset: .2em; }

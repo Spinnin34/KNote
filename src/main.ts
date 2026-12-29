@@ -12,6 +12,8 @@ import './styles/karmancos-app-ink.css';
 import './styles/karmancos-app-home.css';
 import './styles/karmancos-app-touch.css';
 import './styles/karmancos-app-phone.css';
+import './styles/karmancos-app-views.css';
+import './styles/karmancos-app-agents.css';
 import './styles/karmancos-app-access.css';
 import { karmancosTheme } from '@/themes/karmancos';
 import { createDesignThemeStore } from '@/theme/theme-store';

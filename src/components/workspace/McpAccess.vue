@@ -2,7 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Button from '@/components/ui/Button.vue';
 import Select from '@/components/ui/Select.vue';
+import AgentLogo from '@/components/agents/AgentLogo.vue';
 import SegmentedChoice from '@/components/workspace/SegmentedChoice.vue';
+import { agentBrand } from '@/domain/live/agents';
 import { mcpLevels, type McpLevel } from '@/domain/live/mcp-access';
 
 const levels = mcpLevels;
@@ -93,8 +95,8 @@ async function copy(text: string, done: string) {
 <template>
   <section class="mcp" aria-label="Acceso MCP">
     <strong>Conexiones MCP</strong>
-    <p>Conecta una IA para que trabaje en tu KNote. Verás sus cambios al momento.</p>
-    <Select id="mcp-client" v-model="client" label="Cliente" :options="options" :disabled="busy" size="sm" />
+    <p>Conecta una IA para que trabaje en tu KNote. Verás cada paso que da y sus cambios al momento.</p>
+    <div class="mcp-client"><AgentLogo :brand="agentBrand(client)" size="md" /><Select id="mcp-client" v-model="client" label="Cliente" :options="options" :disabled="busy" size="sm" /></div>
     <template v-if="signsIn[client]">
       <p>{{ signsIn[client] }}</p>
       <div><Button size="sm" @click="copy(endpoint, 'Dirección copiada.')">Copiar dirección</Button></div>
@@ -124,6 +126,7 @@ async function copy(text: string, done: string) {
       <strong>Aplicaciones conectadas</strong>
       <ul>
         <li v-for="app in apps" :key="app.id">
+          <AgentLogo :brand="agentBrand(app.name)" size="md" />
           <span>{{ app.name }}<small>{{ levels.find(item => item.id === app.access)?.label }} · {{ app.place }} · desde el {{ day(app.createdAt) }}</small></span>
           <Button size="sm" color="destructive" variant="soft" :disabled="busy" :aria-label="'Desconectar ' + app.name" @click="loadApps(app)">Desconectar</Button>
         </li>
@@ -139,7 +142,9 @@ async function copy(text: string, done: string) {
 .mcp > div:not([role]) { display: flex; flex-wrap: wrap; gap: .5rem; }
 .mcp ul { display: grid; gap: .5rem; margin: 0; padding: 0; list-style: none; }
 .mcp li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.mcp li span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.mcp > .mcp-client { flex-wrap: nowrap; align-items: end; }
+.mcp-client > :last-child { min-width: 0; flex: 1; }
+.mcp li > span:not(.knote-agent-logo) { display: grid; min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .mcp li small { color: var(--balsa-role-secondary); font-size: .76rem; }
 .mcp :deep(label[for="mcp-client"]) { align-self: center; }
 </style>

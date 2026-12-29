@@ -27,6 +27,8 @@ interface CloudWorkspaceOptions {
   notify: (title: string, description: string, color?: ToastItem['color']) => void;
   /** Pages edited together are saved by the live connection, change by change. */
   isLivePage?: (pageId: string) => boolean;
+  /** Called just before writing what changed outside this screen. */
+  beforeRemote?: () => void;
 }
 
 function cloneSnapshot(snapshot: CloudSnapshot): CloudSnapshot {
@@ -472,6 +474,7 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
       const arrived: WorkspacePage[] = [];
       const removed: string[] = [];
       let pending = false;
+      options.beforeRemote?.();
       for (const [id, page] of theirs) {
         const [base, local] = [agreed.get(id), mine.get(id)];
         const revision = remote.revisions[id];

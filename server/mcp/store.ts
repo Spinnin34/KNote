@@ -21,7 +21,8 @@ export function isSafeError(error: unknown): error is Error {
 
 /** 'create' is what keys issued before there were levels allow: reading, and adding private documents. */
 export type Access = 'read' | 'create' | 'edit' | 'full';
-export interface Session { owner: string; access: Access; origin: string }
+/** `agent` says which application is connected, so that the user can see it work. */
+export interface Session { owner: string; access: Access; origin: string; agent?: { id: string; name: string } }
 
 type HistoryDocument = {
   _id: string; owner: string; pageId: string; by: string; action: string; deleted: boolean;

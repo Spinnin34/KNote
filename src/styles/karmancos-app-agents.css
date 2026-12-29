@@ -1,0 +1,76 @@
+/* A connected assistant at work: its mark, the dock that tells what it does and the signs it leaves on the page. */
+.knote-agent-logo { position: relative; display: inline-grid; flex: 0 0 auto; width: 1.3rem; height: 1.3rem; place-items: center; border-radius: 32%; background: color-mix(in oklab, var(--agent) 17%, var(--balsa-role-background)); color: var(--agent); }
+.knote-agent-logo svg { width: 64% !important; height: 64% !important; color: var(--agent) !important; }
+.knote-agent-logo[data-size="xs"] { width: 1.1rem; height: 1.1rem; }
+.knote-agent-logo[data-size="md"] { width: 2.1rem; height: 2.1rem; }
+.knote-agent-logo[data-busy]::after { position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 0 1.5px var(--agent); animation: knote-agent-pulse 1.5s ease-out infinite; content: ""; }
+.knote-agent-logo[data-busy] svg { animation: knote-agent-breathe 1.5s ease-in-out infinite; }
+@keyframes knote-agent-pulse { from { opacity: .85; transform: scale(1); } to { opacity: 0; transform: scale(1.24); } }
+@keyframes knote-agent-breathe { 50% { transform: scale(.88) rotate(8deg); } }
+
+.knote-agent-dock { position: fixed; z-index: 36; bottom: 1.1rem; left: calc(50% + var(--knote-agent-shift, 0px)); display: grid; width: min(27rem, calc(100vw - 1.5rem)); overflow: hidden; border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 15%, transparent); border-radius: 1.15rem; background: color-mix(in oklab, var(--balsa-role-foreground) 7%, var(--balsa-role-background)); box-shadow: 0 .8rem 2.4rem rgb(0 0 0 / .5); translate: -50% 0; }
+body:has(.knote-shell[data-sidebar="fixed"]:not([data-sidebar-hidden])) .knote-agent-dock { --knote-agent-shift: calc(var(--knote-sidebar-width) / 2); }
+.knote-agent-bar { display: flex; min-width: 0; align-items: center; gap: .65rem; padding: .55rem .6rem; }
+.knote-agent-summary { display: grid; min-width: 0; min-height: 2.3rem; flex: 1; align-content: center; border-radius: .5rem; line-height: 1.35; text-align: start; cursor: pointer; }
+.knote-agent-summary:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
+.knote-agent-summary strong { font-size: .84rem; font-weight: 600; }
+.knote-agent-summary em { margin-left: .35rem; color: var(--balsa-role-secondary); font-size: .74rem; font-style: normal; font-weight: 500; }
+.knote-agent-summary > span { overflow: hidden; color: var(--balsa-role-secondary); font-size: .78rem; text-overflow: ellipsis; white-space: nowrap; }
+.knote-agent-summary > span[data-live] { animation: knote-agent-shimmer 1.7s ease-in-out infinite; }
+@keyframes knote-agent-shimmer { 50% { color: var(--balsa-role-foreground); } }
+.knote-agent-dock .knote-agent-go[data-balsa] { min-height: 2rem; height: 2rem; padding-inline: .8rem; border-radius: .6rem; font-size: .8rem; }
+.knote-agent-dock .knote-quiet-button[data-balsa] { min-width: 1.9rem; height: 1.9rem; min-height: 1.9rem; padding: 0; border: 0 !important; background: transparent !important; }
+.knote-agent-dock .knote-quiet-button[data-balsa]:hover { background: var(--knote-hover-wash-strong) !important; }
+
+.knote-agent-panel { display: grid; border-bottom: 1px solid var(--knote-hairline); animation: knote-agent-unfold 260ms var(--knote-ease-out); }
+@keyframes knote-agent-unfold { from { opacity: 0; transform: translateY(.6rem); } }
+.knote-agent-panel ol { display: grid; max-height: min(17rem, 45vh); margin: 0; padding: .55rem .6rem; overflow-y: auto; overscroll-behavior: contain; list-style: none; }
+.knote-agent-panel ol:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: -3px; border-radius: 1rem; }
+.knote-agent-panel li { display: grid; min-height: 1.95rem; grid-template-columns: 1.3rem minmax(0, 1fr) auto; align-items: center; gap: .55rem; padding-inline: .35rem; font-size: .79rem; animation: knote-agent-unfold 240ms var(--knote-ease-out); }
+.knote-agent-panel li > :is(button, span:nth-child(2)) { overflow: hidden; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
+.knote-agent-panel li > button { padding-block: .25rem; border-radius: .35rem; cursor: pointer; }
+.knote-agent-panel li > button:hover { text-decoration: underline; text-underline-offset: .2em; }
+.knote-agent-panel li > button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: -2px; }
+.knote-agent-panel time { color: var(--balsa-role-secondary); font-size: .7rem; font-variant-numeric: tabular-nums; }
+.knote-agent-step-mark { --knote-mark: .95rem; display: grid; place-items: center; color: var(--balsa-role-secondary); }
+.knote-agent-step-mark > [data-balsa="spinner"] { zoom: .74; }
+.knote-agent-step-mark svg { width: var(--knote-mark); height: var(--knote-mark); }
+.knote-agent-panel footer label { font-size: .79rem; font-weight: 450; }
+.knote-agent-panel li[data-state="done"] .knote-agent-step-mark { color: var(--agent); }
+.knote-agent-panel li[data-state="failed"] .knote-agent-step-mark { color: var(--knote-red); }
+.knote-agent-panel footer { padding: .5rem .95rem .65rem; border-top: 1px solid var(--knote-hairline); font-size: .79rem; }
+.knote-agent-others { display: flex; gap: .3rem; padding: .55rem .6rem 0; overflow-x: auto; }
+.knote-agent-others button { display: inline-flex; min-height: 2rem; align-items: center; gap: .4rem; padding: .2rem .6rem .2rem .35rem; border-radius: .6rem; color: var(--balsa-role-secondary); font-size: .77rem; white-space: nowrap; cursor: pointer; }
+.knote-agent-others button[aria-pressed="true"] { background: var(--knote-hover-wash-strong); color: var(--balsa-role-foreground); }
+
+.knote-agent-dock-enter-active, .knote-agent-dock-leave-active { transition: opacity 260ms ease, transform 380ms var(--knote-ease-out); }
+.knote-agent-dock-enter-from, .knote-agent-dock-leave-to { opacity: 0; transform: translateY(1.4rem) scale(.97); }
+.knote-agent-line-enter-active, .knote-agent-line-leave-active { transition: opacity 130ms ease, transform 180ms var(--knote-ease-out); }
+.knote-agent-line-enter-from { opacity: 0; transform: translateY(.35rem); }
+.knote-agent-line-leave-to { opacity: 0; transform: translateY(-.35rem); }
+
+/* On the page: who is here, a line of light under the bar and the mark beside what has just changed. */
+.knote-agent-here { display: inline-flex; min-width: 0; height: 1.9rem; align-items: center; gap: .4rem; padding: 0 .65rem 0 .3rem; border-radius: .65rem; background: color-mix(in oklab, var(--agent) 13%, transparent); font-size: .77rem; font-weight: 540; white-space: nowrap; cursor: pointer; }
+.knote-agent-here:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
+.knote-agent-beam { position: absolute; z-index: 3; right: 0; bottom: -1px; left: 0; height: 2px; overflow: hidden; pointer-events: none; }
+.knote-agent-beam::after { position: absolute; inset: 0; width: 38%; background: linear-gradient(90deg, transparent, var(--agent), transparent); animation: knote-agent-beam 1.7s cubic-bezier(.45, 0, .55, 1) infinite; content: ""; }
+@keyframes knote-agent-beam { from { transform: translateX(-100%); } to { transform: translateX(265%); } }
+.knote-tree-agent { display: inline-flex; flex: 0 0 auto; margin-left: auto; }
+.knote-agent-spot { position: fixed; z-index: 35; top: 0; left: 0; pointer-events: none; transition: transform 460ms var(--knote-ease-out), opacity 200ms ease; }
+.knote-agent-spot > span { display: inline-flex; align-items: center; gap: .3rem; padding: .16rem .5rem .16rem .2rem; border-radius: .2rem .7rem .7rem .7rem; background: var(--agent); color: #101012; font-size: .72rem; font-weight: 620; white-space: nowrap; box-shadow: 0 .25rem .8rem rgb(0 0 0 / .4); }
+.knote-agent-spot .knote-agent-logo { background: rgb(255 255 255 / .32); }
+.knote-agent-spot .knote-agent-logo svg { color: #101012 !important; }
+.knote-agent-spot-enter-from, .knote-agent-spot-leave-to { opacity: 0; }
+
+@media (max-width: 900px) { .knote-agent-here > span:last-child { display: none; } .knote-agent-here { padding: 0 .3rem; background: transparent; } }
+body:has(.knote-tabbar) .knote-agent-dock { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
+html[data-keyboard] body .knote-agent-dock { display: none; }
+body:has(.knote-agent-dock) [data-balsa="toast-viewport"] { bottom: 5.4rem; }
+body:has(.knote-tabbar):has(.knote-agent-dock) [data-balsa="toast-viewport"] { bottom: calc(9rem + env(safe-area-inset-bottom)); }
+@media (prefers-reduced-motion: reduce) {
+  .knote-agent-logo[data-busy]::after { animation: none; opacity: .8; }
+  .knote-agent-logo[data-busy] svg, .knote-agent-panel, .knote-agent-panel li { animation: none; }
+  .knote-agent-summary > span[data-live] { animation: none; }
+  .knote-agent-beam::after { width: 100%; background: var(--agent); animation: none; }
+  .knote-agent-spot, .knote-agent-dock-enter-active, .knote-agent-dock-leave-active { transition: opacity 120ms ease; }
+}

@@ -1,0 +1,345 @@
+/*
+ * Boards and tables: the bar of views, the six ways of looking at a page and
+ * the panels that shape them. Colours chosen by people come from one scale.
+ */
+[data-tone] { --tone: #a2a2a8; }
+[data-tone="gray"] { --tone: #a2a2a8; }
+[data-tone="brown"] { --tone: #c79a6f; }
+[data-tone="orange"] { --tone: #f79550; }
+[data-tone="yellow"] { --tone: #e6c14a; }
+[data-tone="green"] { --tone: #5cc583; }
+[data-tone="teal"] { --tone: #43c0b8; }
+[data-tone="blue"] { --tone: #6ba6f7; }
+[data-tone="purple"] { --tone: #ab8df5; }
+[data-tone="pink"] { --tone: #ee82b8; }
+[data-tone="red"] { --tone: #fb6f77; }
+
+/* ── Values ───────────────────────────────────────────────────────────────── */
+.knote-chip { display: inline-block; max-width: 100%; overflow: hidden; padding: .1rem .42rem; border-radius: .36rem; background: var(--balsa-role-muted); color: var(--balsa-role-foreground); font-size: .74rem; font-weight: 520; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+.knote-chip[data-tone] { background: color-mix(in oklab, var(--tone) 20%, var(--balsa-role-background)); color: color-mix(in oklab, var(--tone) 62%, white); }
+.knote-choice-value { display: inline-flex; min-width: 0; max-width: 100%; gap: .25rem; overflow: hidden; }
+.knote-choice-value > .knote-chip { flex: 0 1 auto; min-width: 1.6rem; }
+.knote-rating { display: inline-flex; color: color-mix(in oklab, var(--balsa-role-foreground) 22%, transparent); }
+.knote-rating svg { width: .92rem; height: .92rem; }
+.knote-rating svg[data-on] { color: #e6c14a; fill: currentColor; }
+.knote-rating button { padding: .18rem .07rem; border-radius: .25rem; cursor: pointer; }
+.knote-rating button:hover { transform: scale(1.18); }
+.knote-rating button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+.knote-value-number, .knote-value-progress, .knote-formula-cell { font-variant-numeric: tabular-nums; }
+.knote-value-number[data-price] { color: var(--balsa-role-foreground); font-weight: 620; }
+.knote-value-date, .knote-value-check { display: inline-flex; align-items: center; gap: .28rem; white-space: nowrap; }
+.knote-value-date[data-late] { color: var(--knote-red); }
+.knote-value-check:not([data-on]) { opacity: .6; }
+.knote-value-link { overflow: hidden; color: inherit; text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 35%, transparent); text-overflow: ellipsis; text-underline-offset: .18em; white-space: nowrap; }
+.knote-value-text { overflow-wrap: anywhere; }
+.knote-value-progress { display: inline-flex; min-width: 6rem; align-items: center; gap: .5rem; }
+.knote-value-progress > i { position: relative; flex: 1; height: .32rem; overflow: hidden; border-radius: 1rem; background: var(--knote-hover-wash-strong); }
+.knote-value-progress > i::after { position: absolute; inset: 0; width: var(--knote-fill); border-radius: inherit; background: var(--balsa-role-foreground); content: ""; }
+.knote-image-thumb { display: inline-grid; width: 2rem; height: 2rem; overflow: hidden; place-items: center; border-radius: .4rem; background: var(--balsa-role-muted); color: var(--balsa-role-secondary); }
+.knote-image-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.knote-image-thumb[data-empty] { background: transparent; }
+.knote-image-missing { padding: .3rem; color: var(--balsa-role-secondary); font-size: .62rem; text-align: center; }
+
+/* Small buttons that wait beside what they change. */
+.knote-shell .knote-quiet-button[data-balsa], :is(.knote-db-tabs, .knote-kanban-column > header) > [data-balsa="dropdown-menu"] > button,
+[data-balsa="popup-panel"] .knote-quiet-button[data-balsa], [data-balsa="modal-panel"] .knote-quiet-button[data-balsa] {
+  min-width: 1.75rem; min-height: 1.75rem; height: 1.75rem; gap: 0; padding: 0 .35rem; border: 0 !important; border-radius: .45rem !important; background: transparent !important; box-shadow: none !important; color: var(--balsa-role-secondary) !important; font-size: .76rem;
+}
+:is(.knote-shell, [data-balsa="popup-panel"], [data-balsa="modal-panel"]) .knote-quiet-button[data-balsa]:not(:disabled):hover, :is(.knote-db-tabs, .knote-kanban-column > header) > [data-balsa="dropdown-menu"] > button:is(:hover, [aria-expanded="true"]) { background: var(--knote-hover-wash-strong) !important; color: var(--balsa-role-foreground) !important; }
+.knote-quiet-button svg { margin: 0; }
+
+/* ── Bar ──────────────────────────────────────────────────────────────────── */
+.knote-db.knote-database-shell { display: flex; flex-direction: column; align-items: stretch; gap: .9rem; margin-top: .8rem; container: database / inline-size; }
+.knote-db-bar { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: .4rem 1rem; border-bottom: 1px solid var(--knote-hairline); }
+.knote-db-tabs { display: flex; min-width: 7rem; flex: 1 1 auto; align-items: center; gap: .1rem; }
+.knote-db-tabs > [data-balsa="tabs"] { min-width: 0; }
+.knote-db-tabs [data-balsa="tabs-list"] { border: 0 !important; scrollbar-width: none; }
+.knote-db-tabs [role="tab"] { height: 2.6rem; gap: .4rem; padding-inline: .65rem; font-size: .82rem; font-weight: 540; }
+.knote-db-tabs [role="tab"] svg { width: .95rem; height: .95rem; }
+.knote-db-tools { display: flex; min-width: 0; flex: 0 0 auto; align-items: center; gap: .15rem; }
+.knote-db-count { margin-right: .35rem; color: var(--balsa-role-secondary); font-size: .74rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.knote-db-tools :is([data-balsa="popup"], [data-balsa="dropdown-menu"]) > button { min-width: var(--knote-control-height); min-height: var(--knote-control-height); height: var(--knote-control-height); gap: .35rem; padding-inline: .55rem; border: 0; border-radius: .55rem; background: transparent; box-shadow: none; color: var(--balsa-role-secondary); font-size: .77rem; font-weight: 520; white-space: nowrap; }
+.knote-db-tools :is([data-balsa="popup"], [data-balsa="dropdown-menu"]) > button:is(:hover, [aria-expanded="true"]) { background: var(--knote-hover-wash-strong); color: var(--balsa-role-foreground); }
+.knote-db-tools > [data-balsa="popup"] > button > b { display: grid; min-width: 1.05rem; height: 1.05rem; padding-inline: .25rem; place-items: center; border-radius: 1rem; background: var(--balsa-role-foreground); color: var(--balsa-role-background); font-size: .64rem; font-weight: 650; }
+.knote-db-tools > [data-balsa="button"] { height: var(--knote-control-height); min-height: var(--knote-control-height); margin-left: .35rem; padding-inline: .6rem .8rem; border-radius: .6rem !important; font-size: .78rem; }
+.knote-db-search { display: flex; width: 7.6rem; height: var(--knote-control-height); align-items: center; gap: .35rem; padding-inline: .5rem; border: 1px solid transparent; border-radius: .55rem; color: var(--balsa-role-secondary); transition: width var(--knote-dur) var(--knote-ease-out); }
+.knote-db-search:focus-within, .knote-db-search:has(input:not(:placeholder-shown)) { width: 11rem; border-color: var(--knote-focus-border); }
+.knote-db-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--balsa-role-foreground); font-size: .78rem; }
+.knote-db-search input::placeholder { color: var(--balsa-role-secondary); }
+@container database (max-width: 60rem) { .knote-db-bar { flex-wrap: wrap; } .knote-db-tabs { flex-basis: 100%; } .knote-db-tools { width: 100%; padding-bottom: .5rem; } .knote-db-count { margin-right: auto; } }
+@container database (max-width: 38rem) {
+  .knote-db-count { display: none; }
+  .knote-db-search { flex: 1 1 auto; width: auto !important; }
+  .knote-db-tools > [data-balsa="popup"] > button > span, .knote-db-new { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 680px) { .knote-db-search input { font-size: 1rem; } }
+.knote-view-empty { padding: 2.5rem 1rem; color: var(--balsa-role-secondary); font-size: .84rem; text-align: center; }
+.knote-more[data-balsa] { align-self: center; }
+
+/* ── Groups ───────────────────────────────────────────────────────────────── */
+.knote-group-title { display: inline-flex; min-width: 0; align-items: center; gap: .45rem; font-size: .84rem; font-weight: 580; }
+.knote-group-title > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knote-group-title > .knote-chip { font-size: .78rem; font-weight: 580; }
+.knote-group-title > small { color: var(--balsa-role-secondary); font-size: .74rem; font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.knote-group-title > small[data-over] { color: var(--knote-red); font-weight: 650; }
+.knote-group-toggle { display: inline-flex; min-width: 0; align-items: center; gap: .3rem; padding: .2rem .35rem .2rem .1rem; border-radius: .45rem; cursor: pointer; }
+.knote-group-toggle:hover { background: var(--knote-hover-wash); }
+.knote-group-toggle:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+
+/* ── Cards ────────────────────────────────────────────────────────────────── */
+.knote-card[data-balsa="card"] { overflow: hidden; border: 1px solid var(--knote-hairline) !important; border-radius: .75rem !important; background: var(--balsa-role-surface) !important; box-shadow: none; cursor: pointer; transition: border-color var(--knote-dur-fast) ease, background-color var(--knote-dur-fast) ease, transform var(--knote-dur-fast) ease; }
+.knote-card[data-balsa="card"][data-tone] { border-color: color-mix(in oklab, var(--tone) 30%, transparent) !important; background: color-mix(in oklab, var(--tone) 11%, var(--balsa-role-surface)) !important; }
+.knote-card[data-balsa="card"]:hover { border-color: color-mix(in oklab, var(--tone, var(--balsa-role-foreground)) 42%, transparent) !important; }
+.knote-card[data-balsa="card"]:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 2px; }
+.knote-card[data-dragging] { opacity: .4; }
+.knote-card[data-balsa="card"][data-drop] { box-shadow: 0 -3px 0 -1px var(--knote-red) !important; }
+.knote-card-body { display: grid; gap: .45rem; padding: .7rem .75rem; }
+.knote-card .knote-board-card-heading { margin: 0; color: var(--balsa-role-foreground); font-size: .87rem; font-weight: 560; line-height: 1.4; }
+.knote-card[data-done] .knote-board-card-heading { color: var(--balsa-role-secondary); }
+.knote-card .knote-board-card-content { margin: 0; }
+.knote-card .knote-board-subtasks { margin: 0; padding: 0; border: 0; }
+.knote-card-cover { height: 7.5rem; background: color-mix(in oklab, var(--balsa-role-foreground) 5%, var(--balsa-role-surface)); }
+.knote-card-cover img { width: 100%; height: 100%; object-fit: cover; }
+.knote-card-cover[data-empty] { display: grid; place-items: center; opacity: .55; }
+.knote-card-properties { display: flex; margin: 0; flex-wrap: wrap; align-items: center; gap: .32rem .6rem; color: var(--balsa-role-secondary); font-size: .76rem; }
+.knote-card-properties > div { display: flex; min-width: 0; max-width: 100%; align-items: center; gap: .35rem; }
+.knote-card-properties dd { display: flex; min-width: 0; margin: 0; }
+.knote-card-properties > div:has(> dt:not(.sr-only)) { flex: 1 1 100%; justify-content: space-between; }
+.knote-card-properties .knote-image-thumb { width: 2.6rem; height: 2.6rem; }
+
+/* ── Board ────────────────────────────────────────────────────────────────── */
+.knote-kanban { --knote-column: 17.5rem; display: flex; align-items: flex-start; gap: .75rem; padding-bottom: .8rem; overflow-x: auto; overscroll-behavior-inline: contain; scroll-snap-type: x proximity; }
+.knote-kanban[data-size="small"] { --knote-column: 14.5rem; }
+.knote-kanban[data-size="large"] { --knote-column: 22rem; }
+.knote-kanban-column { flex: 1 0 var(--knote-column); min-width: 0; max-width: calc(var(--knote-column) * 1.6); padding: .5rem; border-radius: .95rem; background: color-mix(in oklab, var(--tone, var(--balsa-role-foreground)) 4%, var(--balsa-role-background)); scroll-snap-align: start; transition: background-color var(--knote-dur-fast) ease; }
+.knote-kanban-column[data-over] { background: color-mix(in oklab, var(--tone, var(--balsa-role-foreground)) 13%, var(--balsa-role-background)); }
+.knote-kanban-column > header { display: flex; min-height: 2rem; align-items: center; gap: .1rem; padding: .1rem .1rem .1rem .35rem; }
+.knote-kanban-column > header h2 { display: flex; min-width: 0; margin: 0; flex: 1; }
+.knote-kanban-total { margin: .05rem .4rem .35rem; color: var(--balsa-role-foreground); font-size: 1.02rem; font-weight: 620; font-variant-numeric: tabular-nums; letter-spacing: -.015em; }
+.knote-kanban-cards { display: flex; min-height: 6rem; flex-direction: column; gap: .5rem; padding-top: .3rem; }
+.knote-kanban-empty { display: grid; min-height: 5rem; margin: 0; padding: .8rem; place-items: center; border: 1px dashed color-mix(in oklab, var(--balsa-role-foreground) 13%, transparent); border-radius: .75rem; color: var(--balsa-role-secondary); font-size: .76rem; text-align: center; }
+.knote-kanban-folded[data-balsa] { flex: 0 0 2.6rem; height: auto; min-height: 12rem; flex-direction: column; justify-content: flex-start; gap: .6rem; padding: .7rem 0 !important; border: 0 !important; border-radius: .95rem !important; background: color-mix(in oklab, var(--tone, var(--balsa-role-foreground)) 9%, var(--balsa-role-background)) !important; color: var(--balsa-role-foreground) !important; font-size: .8rem; }
+.knote-kanban-folded > span { writing-mode: vertical-rl; }
+.knote-kanban-add[data-balsa] { flex: 0 0 auto; min-height: 2.4rem; border: 0 !important; background: transparent !important; color: var(--balsa-role-secondary) !important; font-size: .8rem; }
+.knote-kanban-add[data-balsa]:hover { background: var(--knote-hover-wash) !important; color: var(--balsa-role-foreground) !important; }
+
+/* ── Gallery ──────────────────────────────────────────────────────────────── */
+.knote-gallery-view, .knote-list-view { display: flex; flex-direction: column; gap: 1.5rem; }
+.knote-gallery-view h2, .knote-list-view h2 { margin: 0 0 .6rem; }
+.knote-gallery { --knote-card: 14.5rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--knote-card)), 1fr)); gap: .85rem; }
+.knote-gallery[data-size="small"] { --knote-card: 10.5rem; }
+.knote-gallery[data-size="large"] { --knote-card: 20rem; }
+.knote-gallery .knote-card-cover { height: auto; aspect-ratio: 4 / 3; }
+.knote-gallery-add[data-balsa] { width: 100%; height: 100%; min-height: 8rem; border: 1px dashed color-mix(in oklab, var(--balsa-role-foreground) 15%, transparent) !important; border-radius: .75rem !important; background: transparent !important; color: var(--balsa-role-secondary) !important; font-size: .82rem; }
+.knote-gallery-add[data-balsa]:hover { background: var(--knote-hover-wash) !important; color: var(--balsa-role-foreground) !important; }
+@container database (max-width: 30rem) { .knote-gallery:not([data-size="large"]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; } }
+
+/* ── List ─────────────────────────────────────────────────────────────────── */
+.knote-list-view ul { margin: 0; padding: 0; list-style: none; }
+.knote-list-view li { display: flex; min-height: 2.7rem; align-items: center; gap: .55rem; padding-inline: .45rem; border-bottom: 1px solid var(--knote-hairline); }
+.knote-list-view li[data-tone] { background: color-mix(in oklab, var(--tone) 9%, transparent); }
+.knote-list-view li:hover { background: var(--knote-hover-wash); }
+.knote-list-open { display: flex; min-width: 0; min-height: 2.6rem; flex: 1 1 12rem; align-items: center; gap: .5rem; text-align: start; cursor: pointer; }
+.knote-list-open > span { overflow: hidden; font-size: .87rem; font-weight: 520; text-overflow: ellipsis; white-space: nowrap; }
+.knote-list-open svg { flex: 0 0 auto; }
+.knote-list-open:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: -2px; border-radius: .4rem; }
+.knote-list-view li[data-done] .knote-list-open > span { color: var(--balsa-role-secondary); text-decoration: line-through; }
+.knote-list-values { display: flex; min-width: 0; max-width: 62%; align-items: center; justify-content: flex-end; gap: .8rem; overflow: hidden; color: var(--balsa-role-secondary); font-size: .78rem; white-space: nowrap; }
+.knote-list-add[data-balsa] { margin-top: .3rem; border: 0 !important; background: transparent !important; color: var(--balsa-role-secondary) !important; font-size: .8rem; }
+@container database (max-width: 38rem) { .knote-list-view li { flex-wrap: wrap; padding-block: .25rem; } .knote-list-open { flex-basis: 70%; } .knote-list-values { max-width: 100%; flex-basis: 100%; flex-wrap: wrap; justify-content: flex-start; gap: .3rem .7rem; padding: 0 0 .45rem 2rem; } }
+
+/* ── Calendar ─────────────────────────────────────────────────────────────── */
+.knote-month { display: flex; flex-direction: column; gap: .8rem; }
+.knote-month > header { display: flex; align-items: center; gap: .2rem; }
+.knote-month > header h2 { margin: 0 auto 0 0; font-size: 1.1rem; font-weight: 620; letter-spacing: -.015em; }
+.knote-month > header h2::first-letter { text-transform: uppercase; }
+.knote-month-grid { display: grid; overflow: hidden; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--knote-hairline); border-radius: .9rem; background: var(--knote-hairline); }
+.knote-month-grid > * { background: var(--balsa-role-background); }
+.knote-month-weekday { padding: .45rem .55rem; color: var(--balsa-role-secondary); font-size: .72rem; font-weight: 540; }
+.knote-month-day { position: relative; min-height: 6.6rem; padding: .25rem; transition: background-color var(--knote-dur-fast) ease; }
+.knote-month-day[data-outside] { background: color-mix(in oklab, var(--balsa-role-foreground) 2.5%, var(--balsa-role-background)); }
+.knote-month-day[data-outside] .knote-month-number { opacity: .5; }
+.knote-month-day[data-over] { background: color-mix(in oklab, var(--balsa-role-foreground) 11%, var(--balsa-role-background)); }
+.knote-month-number { display: flex; padding: .1rem; align-items: center; gap: .3rem; border-radius: .4rem; font-size: .76rem; font-variant-numeric: tabular-nums; cursor: pointer; }
+.knote-month-number > span { display: grid; min-width: 1.5rem; height: 1.5rem; place-items: center; border-radius: 50%; }
+.knote-month-number > i { display: none; }
+.knote-month-number:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+.knote-month-day[data-today] .knote-month-number > span { background: var(--knote-red-fill); color: #fff; font-weight: 650; }
+.knote-month-add[data-balsa] { position: absolute; top: .25rem; right: .25rem; min-width: 1.5rem; min-height: 1.5rem; height: 1.5rem; padding: 0; border: 0 !important; background: transparent !important; color: var(--balsa-role-secondary) !important; opacity: 0; }
+.knote-month-day:is(:hover, :focus-within) .knote-month-add { opacity: 1; }
+.knote-month-day > div { display: grid; gap: .15rem; margin-top: .15rem; }
+.knote-month-entry { display: block; min-width: 0; max-width: 100%; overflow: hidden; padding: .16rem .4rem; border-radius: .35rem; background: color-mix(in oklab, var(--tone, #a2a2a8) 21%, var(--balsa-role-background)); color: color-mix(in oklab, var(--tone, #a2a2a8) 45%, white); font-size: .74rem; font-weight: 520; line-height: 1.45; text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.knote-month-entry:hover { background: color-mix(in oklab, var(--tone, #a2a2a8) 32%, var(--balsa-role-background)); }
+.knote-month-entry:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+.knote-month-entry[data-done] { opacity: .68; }
+.knote-month-more { padding: .05rem .4rem; color: var(--balsa-role-secondary); font-size: .7rem; text-align: start; cursor: pointer; }
+.knote-month-agenda, .knote-month-undated { padding: .8rem; border: 1px solid var(--knote-hairline); border-radius: .9rem; }
+.knote-month-agenda { display: none; gap: .35rem; }
+.knote-month-agenda[data-always] { display: grid; }
+.knote-month :is(.knote-month-agenda, .knote-month-undated) h3 { margin: 0 0 .5rem; color: var(--balsa-role-secondary); font-size: .78rem; font-weight: 560; }
+.knote-month-agenda h3::first-letter { text-transform: uppercase; }
+.knote-month-agenda p { margin: 0; color: var(--balsa-role-secondary); font-size: .82rem; }
+.knote-month-agenda > [data-balsa="button"] { justify-self: start; }
+.knote-month-undated > div { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; }
+@container database (max-width: 44rem) {
+  .knote-month-day { min-height: 3.1rem; padding: .1rem; }
+  .knote-month-day > div, .knote-month-add[data-balsa] { display: none; }
+  .knote-month-number { width: 100%; min-height: 2.9rem; flex-direction: column; justify-content: flex-start; gap: .1rem; }
+  .knote-month-number > i { display: block; min-width: 1rem; border-radius: 1rem; background: var(--knote-hover-wash-strong); font-size: .62rem; font-style: normal; line-height: 1rem; text-align: center; }
+  .knote-month-day[data-selected] { background: color-mix(in oklab, var(--balsa-role-foreground) 9%, var(--balsa-role-background)); }
+  .knote-month-weekday { padding: .35rem 0; text-align: center; }
+  .knote-month-agenda { display: grid; }
+  .knote-month-agenda .knote-month-entry { min-height: 2.5rem; padding: .5rem .7rem; font-size: .84rem; }
+}
+
+/* ── Chart: one hue, thin bars, every value written down ──────────────────── */
+.knote-chart { display: flex; margin: 0; flex-direction: column; gap: 1.1rem; }
+.knote-chart figcaption { font-size: 1.02rem; font-weight: 600; letter-spacing: -.01em; }
+.knote-chart-tiles { display: flex; margin: 0; flex-wrap: wrap; gap: .5rem 2.4rem; }
+.knote-chart-tiles dt { color: var(--balsa-role-secondary); font-size: .76rem; }
+.knote-chart-tiles dd { margin: .1rem 0 0; font-size: 1.25rem; font-weight: 620; letter-spacing: -.02em; }
+.knote-chart-tiles > div:first-child dd { font-size: 1.85rem; line-height: 1.15; }
+.knote-chart-bars { display: grid; margin: 0; padding: 0; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr) max-content; list-style: none; }
+.knote-chart-bars > li { position: relative; display: grid; min-height: 2.3rem; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; column-gap: .9rem; border-radius: .45rem; }
+.knote-chart-bars > li:is(:hover, :focus-visible) { background: var(--knote-hover-wash); outline: none; }
+.knote-chart-name { display: flex; min-width: 0; max-width: 15rem; align-items: center; gap: .5rem; overflow: hidden; padding-left: .3rem; font-size: .82rem; text-overflow: ellipsis; white-space: nowrap; }
+.knote-chart-name > i { flex: 0 0 auto; width: .5rem; height: .5rem; border-radius: 50%; background: var(--tone); }
+.knote-chart-track { display: block; height: .95rem; border-left: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 24%, transparent); }
+.knote-chart-track > i { display: block; width: max(2px, calc(var(--knote-bar) * 100%)); height: 100%; border-radius: 0 4px 4px 0; background: var(--knote-red); transition: width var(--knote-dur-slow) var(--knote-ease-out); }
+.knote-chart-bars > li[data-negative] .knote-chart-track > i { background: var(--balsa-role-secondary); }
+.knote-chart-bars b { padding-right: .4rem; font-size: .82rem; font-weight: 600; font-variant-numeric: tabular-nums; text-align: end; }
+.knote-chart-tip { position: absolute; z-index: 5; bottom: calc(100% - .2rem); left: 40%; display: none; padding: .4rem .6rem; border: 1px solid var(--balsa-role-border); border-radius: .5rem; background: var(--balsa-role-muted); color: var(--balsa-role-foreground); font-size: .76rem; white-space: nowrap; pointer-events: none; }
+.knote-chart-tip strong { margin-right: .5rem; font-weight: 600; }
+.knote-chart-bars > li:is(:hover, :focus-visible) .knote-chart-tip { display: block; }
+.knote-chart-bars > li:first-child .knote-chart-tip { top: calc(100% - .2rem); bottom: auto; }
+.knote-chart-note { margin: 0; color: var(--balsa-role-secondary); font-size: .76rem; }
+@container database (max-width: 38rem) { .knote-chart-bars { grid-template-columns: minmax(4rem, 34%) minmax(0, 1fr) max-content; } .knote-chart-tiles { gap: .5rem 1.4rem; } }
+
+/* ── Table ────────────────────────────────────────────────────────────────── */
+.knote-table-view { min-width: 0; }
+.knote-sheet tbody tr[data-tone] > :is(th, td) { background: color-mix(in oklab, var(--tone) 9%, var(--balsa-role-background)) !important; }
+.knote-sheet .knote-column-add { padding: 0 !important; text-align: center !important; }
+.knote-sheet :is(td, th)[data-kind="number"] { text-align: end; font-variant-numeric: tabular-nums; }
+.knote-sheet td[data-kind="number"] input[data-balsa-control] { text-align: end; }
+.knote-sheet td [data-balsa="input"] > div { min-width: 0; }
+.knote-sheet :is(.knote-number-cell, .knote-text-cell) { position: relative; display: flex; min-width: 0; align-items: center; }
+.knote-sheet :is(.knote-number-cell, .knote-text-cell) > [data-balsa="input"] { min-width: 0; flex: 1; }
+:is(.knote-sheet, .knote-detail-cell-value) :is(.knote-number-cell, .knote-text-cell) [data-balsa-control] { width: 100%; min-height: 1.95rem; padding: .2rem .35rem !important; border-color: transparent !important; background: transparent !important; box-shadow: none !important; font-size: .81rem; }
+:is(.knote-sheet, .knote-detail-cell-value) :is(.knote-number-cell, .knote-text-cell) [data-balsa-control]:hover { background: var(--knote-hover-wash) !important; }
+:is(.knote-sheet, .knote-detail-cell-value) :is(.knote-number-cell, .knote-text-cell) [data-balsa-control]:focus { background: var(--balsa-role-background) !important; border-color: var(--knote-focus-border) !important; }
+:is(.knote-sheet, .knote-detail-cell-value) [data-balsa-control][aria-invalid="true"] { border-color: var(--knote-red) !important; }
+.knote-text-cell > a { flex: 0 0 auto; padding: .3rem; border-radius: .35rem; color: var(--balsa-role-secondary); }
+.knote-text-cell > a:hover { background: var(--knote-hover-wash-strong); color: var(--balsa-role-foreground); }
+.knote-number-cell[data-progress] > i { position: absolute; right: .35rem; bottom: .08rem; left: .35rem; height: .2rem; overflow: hidden; border-radius: 1rem; background: var(--knote-hover-wash-strong); pointer-events: none; }
+.knote-number-cell[data-progress] > i::after { display: block; width: var(--knote-fill); height: 100%; border-radius: inherit; background: var(--balsa-role-foreground); content: ""; }
+.knote-formula-cell { display: block; overflow: hidden; padding-inline: .35rem; font-size: .81rem; font-weight: 560; text-overflow: ellipsis; white-space: nowrap; }
+:is(.knote-sheet td, .knote-detail-cell-value) > [data-balsa="popup"] { display: flex; width: 100%; min-width: 0; }
+:is(.knote-sheet td, .knote-detail-cell-value) > [data-balsa="popup"] > button { width: 100%; min-width: 0; min-height: 1.95rem; justify-content: flex-start; padding: .1rem .35rem; border: 0; border-radius: .4rem; background: transparent; box-shadow: none; font-size: .81rem; font-weight: 450; }
+:is(.knote-sheet td, .knote-detail-cell-value) > [data-balsa="popup"] > button:is(:hover, [aria-expanded="true"]) { background: var(--knote-hover-wash); }
+.knote-cell-checkbox { width: fit-content; }
+.knote-cell-checkbox > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.knote-sheet td > .knote-cell-checkbox { margin-inline: .35rem; }
+.knote-sheet .knote-sheet-group > :is(th, td) { height: 2.7rem; border-right-color: transparent !important; background: color-mix(in oklab, var(--balsa-role-foreground) 4%, var(--balsa-role-background)) !important; font-weight: 500; }
+.knote-group-cell { display: flex; min-width: 0; align-items: center; gap: .2rem; }
+.knote-group-summary { color: var(--balsa-role-secondary); font-size: .78rem; font-variant-numeric: tabular-nums; }
+.knote-sheet tfoot td { height: 2.5rem; border-top: 1px solid var(--balsa-role-border) !important; border-bottom: 0 !important; border-right-color: transparent !important; background: var(--balsa-role-background); text-align: end !important; }
+.knote-sheet tfoot td [data-balsa="dropdown-menu"] { display: flex; width: 100%; }
+.knote-sheet tfoot td button, .knote-sheet tfoot td > .knote-summary { display: flex; width: 100%; min-width: 0; min-height: 1.9rem; align-items: baseline; justify-content: flex-end; gap: .4rem; padding: .3rem; border: 0; border-radius: .4rem; background: transparent; box-shadow: none; overflow: hidden; white-space: nowrap; }
+.knote-sheet tfoot td button:hover { background: var(--knote-hover-wash); }
+.knote-sheet tfoot td small { color: var(--balsa-role-secondary); font-size: .71rem; font-weight: 450; }
+.knote-sheet tfoot td b { font-size: .82rem; font-weight: 640; font-variant-numeric: tabular-nums; }
+@media (hover: hover) { .knote-sheet tfoot td button:not(:has(b)):not(:focus-visible, [aria-expanded="true"]) small { opacity: 0; } .knote-sheet tfoot td:hover button small { opacity: 1 !important; } }
+.knote-sheet.knote-public-database :is(td, th) { padding: .35rem .6rem !important; }
+.knote-sheet.knote-public-database td { overflow: hidden; }
+
+/* ── Entry panel ──────────────────────────────────────────────────────────── */
+.knote-detail-cell { align-items: center; }
+.knote-detail-cell > .knote-detail-property-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knote-detail-cell-value { display: flex; min-width: 0; min-height: 1.95rem; grid-column: 3; grid-row: 1; align-items: center; }
+.knote-detail-cell-value > :is(.knote-number-cell, .knote-text-cell, [data-balsa]) { position: relative; width: 100%; min-width: 0; }
+.knote-detail-cell-value > :is(.knote-number-cell, .knote-text-cell) { display: flex; align-items: center; }
+.knote-detail-cell-value > :is(.knote-number-cell, .knote-text-cell) > [data-balsa="input"] { flex: 1; }
+.knote-detail-cell-value :is([data-balsa="input"], [data-balsa="date-picker"]) > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.knote-detail-cell-value > [data-balsa="date-picker"] > [data-balsa="popup"], .knote-detail-cell-value > [data-balsa="date-picker"] > [data-balsa="popup"] > button { width: 100%; }
+.knote-detail-cell-value > [data-balsa="date-picker"] > [data-balsa="popup"] > button { min-height: 1.95rem; padding: .1rem .35rem; border: 0; background: transparent; box-shadow: none; font-size: .81rem; font-weight: 450; }
+.knote-detail-cell-value > .knote-cell-checkbox { width: auto; padding-left: .35rem; }
+.knote-detail-cell-value > .knote-rating { padding-left: .25rem; }
+
+/* ── Panels and dialogs ───────────────────────────────────────────────────── */
+.knote-panel { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); gap: .7rem; font-size: .82rem; }
+.knote-panel p, .knote-form-note { margin: 0; color: var(--balsa-role-secondary); font-size: .8rem; line-height: 1.5; }
+.knote-panel ul { display: grid; margin: 0; padding: 0; gap: .45rem; list-style: none; }
+.knote-panel > [data-balsa="button"] { justify-self: start; border: 0; background: transparent; font-size: .79rem; }
+.knote-panel [data-balsa="select"] > label { font-size: .75rem; }
+.knote-rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: .3rem; padding-bottom: .5rem; border-bottom: 1px solid var(--knote-hairline); }
+.knote-rule > :nth-last-child(1) { grid-column: 3; grid-row: 1; }
+.knote-rule > :nth-child(3):not(:last-child) { grid-column: 1 / -1; }
+.knote-rule [data-balsa="select"] > label, .knote-rule [data-balsa="input"] > label, .knote-choice-editor [data-balsa="input"] > label, .knote-choice-editor [data-balsa="select"] > label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.knote-rule-direction[data-balsa] { min-height: 2.25rem; border: 0; font-size: .77rem; }
+.knote-panel-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; }
+.knote-panel-row .knote-segmented { width: 9.5rem; min-width: 0; flex: 0 1 auto; }
+.knote-panel h3, .knote-form-group h3 { margin: .3rem 0 .4rem; color: var(--balsa-role-secondary); font-size: .76rem; font-weight: 560; }
+.knote-panel .knote-property-list { gap: 0; }
+.knote-property-list > li { display: flex; min-height: 2.1rem; align-items: center; gap: .4rem; border-radius: .45rem; }
+.knote-property-list > li:hover { background: var(--knote-hover-wash); }
+.knote-property-list > li[data-over] { box-shadow: 0 -2px 0 var(--knote-red); }
+.knote-property-list > li[data-hidden] > :is(svg, span) { opacity: .5; }
+.knote-property-list > li > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.knote-property-list > li > svg { flex: 0 0 auto; color: var(--balsa-role-secondary); }
+.knote-property-grip { padding: .35rem .1rem; border-radius: .3rem; color: var(--balsa-role-secondary); cursor: grab; }
+.knote-property-grip:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+.knote-choice-panel[data-balsa="popup-panel"] { padding: .35rem; }
+.knote-choice-search { width: 100%; margin-bottom: .3rem; padding: .45rem .5rem; border: 0; border-bottom: 1px solid var(--knote-hairline); outline: 0; background: transparent; color: var(--balsa-role-foreground); font-size: .82rem; }
+.knote-choice-list { display: grid; max-height: 16rem; overflow-y: auto; }
+.knote-choice-list > button { display: flex; min-width: 0; min-height: 2.1rem; align-items: center; gap: .45rem; padding: .25rem .5rem; border-radius: .45rem; font-size: .8rem; text-align: start; cursor: pointer; }
+.knote-choice-list > button[data-active="true"] { background: var(--knote-hover-wash-strong); }
+.knote-choice-list > button > svg:last-child { margin-left: auto; }
+.knote-choice-list > p { margin: 0; padding: .6rem .5rem; color: var(--balsa-role-secondary); font-size: .78rem; }
+.knote-image-options, .knote-image-options > form { display: grid; gap: .6rem; }
+.knote-image-preview img { width: 100%; max-height: 12rem; border-radius: .5rem; object-fit: cover; }
+.knote-property-form, .knote-form-group { display: grid; gap: .9rem; }
+.knote-form-group { gap: .3rem; }
+.knote-form-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .7rem; }
+.knote-type-option { display: inline-flex; align-items: center; gap: .5rem; }
+#property-formula { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: .84rem; }
+.knote-formula-help { display: flex; flex-wrap: wrap; gap: .3rem; }
+.knote-formula-help > button { display: inline-flex; align-items: center; gap: .3rem; padding: .22rem .5rem; border-radius: .4rem; background: var(--knote-hover-wash); color: var(--balsa-role-foreground); font-size: .76rem; cursor: pointer; }
+.knote-formula-help > button[data-function] { background: transparent; box-shadow: inset 0 0 0 1px var(--knote-hairline); color: var(--balsa-role-secondary); }
+.knote-formula-help > button:is(:hover, :focus-visible) { background: var(--knote-hover-wash-strong); color: var(--balsa-role-foreground); }
+.knote-footer-start[data-balsa] { margin-right: auto; }
+.knote-choice-editor { display: grid; gap: .5rem; justify-items: start; }
+.knote-choice-editor > ul { display: grid; width: 100%; margin: 0; padding: 0; gap: .35rem; list-style: none; }
+.knote-choice-editor li { display: flex; align-items: center; gap: .4rem; }
+.knote-choice-editor li > [data-balsa="input"]:first-of-type { min-width: 0; flex: 1 1 8rem; }
+.knote-choice-editor li > [data-balsa="select"] { flex: 0 0 8rem; }
+.knote-choice-editor li:has(.knote-stage-limit) > [data-balsa="input"]:not(:first-of-type) { flex: 0 0 6.4rem; }
+.knote-choice-actions { display: flex; flex: 0 0 auto; }
+:is(.knote-choice-editor, .knote-tag-list) [data-balsa="popup"] > button { width: 2rem; min-height: 2rem; padding: 0; border: 0; background: transparent; box-shadow: none; }
+.knote-tone-dot { display: block; width: 1rem; height: 1rem; border-radius: 50%; background: var(--tone); }
+[data-balsa="popup-panel"].knote-tone-panel { display: grid; width: auto; grid-template-columns: repeat(5, 2rem); gap: .25rem; padding: .5rem; }
+.knote-tone-panel > button { display: grid; width: 2rem; height: 2rem; place-items: center; border: .3rem solid transparent; border-radius: 50%; background: var(--tone); background-clip: padding-box; color: #0a0a0b; cursor: pointer; }
+.knote-tone-panel > button:is(:hover, :focus-visible) { border-width: .15rem; }
+.knote-tone-panel > button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+.knote-tag-list li > div { align-items: center; }
+@media (max-width: 560px) { .knote-choice-editor li:has(.knote-stage-limit) { flex-wrap: wrap; padding-bottom: .5rem; border-bottom: 1px solid var(--knote-hairline); } .knote-choice-editor li:has(.knote-stage-limit) > [data-balsa="input"]:first-of-type { flex-basis: 70%; } }
+
+/* ── Empty page ───────────────────────────────────────────────────────────── */
+.knote-database-start { padding: 1.1rem; border: 1px solid var(--knote-hairline); border-radius: 1rem; }
+.knote-database-start h2 { margin: 0; font-size: 1.02rem; font-weight: 600; }
+.knote-database-start > p { max-width: 60ch; margin: .25rem 0 1rem; color: var(--balsa-role-secondary); font-size: .84rem; line-height: 1.5; }
+.knote-database-start > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr)); gap: .5rem; }
+.knote-database-start button { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: .1rem .65rem; padding: .7rem .8rem; border-radius: .75rem; background: var(--knote-hover-wash); text-align: start; cursor: pointer; transition: background-color var(--knote-dur-fast) ease; }
+.knote-database-start button:hover { background: var(--knote-hover-wash-strong); }
+.knote-database-start button:focus-visible { outline: 2px solid var(--balsa-role-focus-ring); }
+.knote-database-start button > svg { grid-row: 1 / 3; color: var(--knote-icon); }
+.knote-database-start strong { font-size: .85rem; font-weight: 570; }
+.knote-database-start small { color: var(--balsa-role-secondary); font-size: .75rem; line-height: 1.4; }
+
+@media (pointer: coarse) {
+  .knote-db .knote-quiet-button[data-balsa], .knote-db-tabs [data-balsa="dropdown-menu"] > button { min-width: 2.6rem; height: 2.6rem; }
+  .knote-choice-list > button, .knote-property-list > li { min-height: 2.75rem; }
+  .knote-rating button { padding: .5rem .2rem; }
+}
+@media (prefers-reduced-motion: reduce) { .knote-card[data-balsa="card"], .knote-kanban-column, .knote-chart-track > i, .knote-db-search { transition: none; } }
+.knote-sheet.knote-database-table thead th .knote-column-label { gap: .35rem; }
+.knote-sheet.knote-database-table thead th .knote-column-label :is(svg, [data-balsa="icon"]) { margin: 0; }

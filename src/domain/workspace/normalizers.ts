@@ -1,6 +1,8 @@
 import { BOARD_STATUSES, DATABASE_VIEWS_STORAGE_KEY, DEFAULT_DATABASE_PROPERTIES, PAGE_STORAGE_KEY, PREFERENCES_STORAGE_KEY, TASK_PRIORITIES, TASK_STORAGE_KEY, defaultPreferences } from '@/domain/workspace/constants';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
-import type { BoardStatus, DatabaseField, DatabaseFilter, DatabaseProperty, DatabaseSort, DatabaseViewState, PageEntry, PageSubtask, PageType, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
+import { normalizeFields, normalizeSettings } from '@/domain/database/schema';
+import { normalizeViews } from '@/domain/database/views';
+import type { BoardStatus, DatabaseFilter, DatabaseProperty, DatabaseSort, DatabaseViewState, PageEntry, PageSubtask, PageType, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
 import { getInitialWorkspaceValue, isDesktopRuntime } from '@/lib/desktop-vault';
 import { makeId } from '@/domain/workspace/ids';
 const now = Date.now();
@@ -51,6 +53,7 @@ function normalizeEntry(value: unknown, fallbackId?: string): PageEntry | null {
     id,
     title: typeof raw.title === 'string' ? raw.title : 'Sin título',
     status: BOARD_STATUSES.includes(raw.status as BoardStatus) ? raw.status as BoardStatus : 'Por hacer',
+    ...(typeof raw.stage === 'string' && raw.stage ? { stage: raw.stage } : {}),
     due: typeof raw.due === 'string' ? raw.due : undefined,
     tag: tags[0],
     tags,
@@ -98,9 +101,7 @@ export function normalizePages(stored: unknown): WorkspacePage[] {
       ...(typeof page.sortOrder === 'number' && Number.isFinite(page.sortOrder) ? { sortOrder: page.sortOrder } : {}),
       entries,
       ...(Array.isArray(page.tagOptions) ? { tagOptions: [...new Set(page.tagOptions.filter((tag): tag is string => typeof tag === 'string' && Boolean(tag.trim())))] } : {}),
-      ...(Array.isArray(page.fields) ? { fields: page.fields.filter((field): field is DatabaseField =>
-        isRecord(field) && typeof field.id === 'string' && /^field-[\w-]+$/.test(field.id)
-        && typeof field.name === 'string' && ['text', 'number', 'checkbox'].includes(String(field.type))) } : {}),
+      ...Object.fromEntries(Object.entries({ fields: normalizeFields(page.fields), views: normalizeViews(page.views), database: normalizeSettings(page.database) }).filter(([, value]) => value !== undefined)),
     } as WorkspacePage;
   });
   // Existing storage is authoritative: merging seed pages here resurrected pages
@@ -146,6 +147,8 @@ export function normalizeDatabaseViewStates(parsed: unknown): Record<string, Dat
         ...(isRecord(state.columnWidths) ? { columnWidths: Object.fromEntries(Object.entries(state.columnWidths).filter(
           (item): item is [string, number] => typeof item[1] === 'number' && Number.isFinite(item[1]) && item[1] >= 96 && item[1] <= 700,
         )) } : {}),
+        ...(typeof state.activeViewId === 'string' ? { activeViewId: state.activeViewId } : {}),
+        ...(Array.isArray(state.collapsedGroups) ? { collapsedGroups: state.collapsedGroups.filter((id): id is string => typeof id === 'string').slice(0, 500) } : {}),
         collapsedEntryIds: Array.isArray(state.collapsedEntryIds)
           ? state.collapsedEntryIds.filter((id): id is string => typeof id === 'string').slice(0, 1000)
           : [],

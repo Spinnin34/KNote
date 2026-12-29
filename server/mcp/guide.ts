@@ -1,4 +1,7 @@
 import { BOARD_STATUSES, TASK_PRIORITIES } from '../../src/domain/workspace/constants.js';
+import { TONES } from '../../src/domain/database/properties.js';
+import { DATABASE_TEMPLATES } from '../../src/domain/database/templates.js';
+import { FILTER_OPERATORS, SUMMARY_KINDS } from '../../src/domain/database/views.js';
 import { PAGE_ICON_IDS } from '../../src/domain/workspace/page-icon-ids.js';
 import { CALLOUT_ICONS } from './markdown.js';
 import type { Access } from './store.js';
@@ -22,8 +25,8 @@ A tree of pages. Only folders contain other pages. Apart from the tree there is 
 | folder | Groups pages | other pages |
 | doc | Rich document: notes, minutes, plans, wikis | \`content\` in Markdown |
 | tasks | Simple checklist | \`entries\` |
-| board | Kanban with a column per status | \`entries\` |
-| database | Table with custom columns | \`fields\` and \`entries\` |
+| board | Kanban with its own columns, limits and totals | \`entries\` |
+| database | Anything with the same data per item: prices, stock, clients, expenses, collections. Seen as table, board, gallery, list, calendar or chart | \`fields\` and \`entries\` |
 | calendar | Entries placed by their due date | \`entries\` with \`due\` |
 | whiteboard | Free drawing and diagrams | \`shapes\` |
 | code | One Python script the user can run | \`content\` with the source |
@@ -156,10 +159,10 @@ tasks, board, database and calendar pages hold the same thing: entries. Everythi
 ## An entry
 
 - \`title\`: the only one required.
-- \`status\`: ${BOARD_STATUSES.join(', ')}. \`done: true\` is the same as Hecho. These are always written in Spanish; there are no other statuses, so use a tag for more stages.
+- \`status\`: ${BOARD_STATUSES.join(', ')}. \`done: true\` is the same as Hecho. Always written in Spanish. For more stages give the board its own columns (tables topic) and place cards with \`column\`, which also sets the status.
 - \`priority\`: ${TASK_PRIORITIES.join(', ')}. \`due\`: YYYY-MM-DD, without a time (write the time in the title or a field).
 - \`tags\`: up to 12. New ones are created by using them.
-- \`fields\`: values of the custom properties by name. They must exist in the page: text, number or checkbox.
+- \`fields\`: values of the custom properties by name. They must exist in the page. The tables topic lists the types and how to write each one.
 - \`content\`: a description with the same Markdown as documents. \`subtasks\`: entries inside, up to 100.
 
 \`\`\`json create_pages
@@ -185,15 +188,13 @@ update_entries changes only what you pass; null clears priority, due or a field.
 - move_entries reorders, nests (\`parentEntryId\`, null = back to the top) or takes entries to another page (\`toPageId\`). Between pages, only the fields with the same name and type on both keep their value.
 - delete_entries removes entries with their subtasks. It can be undone.
 
-## Columns, tags and view
+## Tags
 
 \`\`\`json update_database
-{ "pageId": "BOARD_ID", "addFields": [{ "name": "Horas", "type": "number" }], "addTags": ["Diseño"], "view": { "view": "table", "sort": "due", "properties": ["status", "due", "tags"] } }
+{ "pageId": "BOARD_ID", "addTags": ["Diseño"], "tagColors": { "Diseño": "purple" } }
 \`\`\`
 
-- Create the fields before using them in entries.
-- renameFields and renameTags keep the data. deleteFields deletes its values too.
-- \`view\` changes what the user sees in that page, not the data. A \`filter\` or \`query\` hides entries: set them to "Todas" and "" to show everything.
+renameTags and deleteTags change them in every entry. For properties, columns and views, read the tables topic.
 
 ## Finding tasks
 
@@ -210,6 +211,123 @@ A separate list on the home page, for the day. It is not linked to the entries o
 \`\`\`json update_today
 { "add": [{ "title": "Llamar al hotel", "group": "Viaje" }] }
 \`\`\``,
+  },
+  tables: {
+    title: 'Tables and boards in depth', about: 'Prices, choices, formulas, board columns, saved views, charts, totals and templates. Read it before creating or changing a board or table.', access: 'read',
+    text: `
+A board and a database are the same thing opened differently: both have properties, columns and views. Pick the shape from what the user wants to do with it, and leave it ready to use.
+
+## Start from a template
+
+${DATABASE_TEMPLATES.map((item) => `- \`${item.id}\`: ${item.name}. ${item.description}.`).join('\n')}
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "database", "title": "Tienda", "icon": "package", "template": "catalogo",
+  "entries": [{ "title": "Café de Colombia", "fields": { "Precio": 11.5, "Coste": 6, "IVA": 10, "Categoría": "Café" } }] }] }
+\`\`\`
+
+\`examples: true\` keeps its sample rows. read_page shows the names of its properties and views. You can add fields, columns and views in the same call.
+
+## Property types
+
+| type | Value in \`fields\` | Settings |
+| --- | --- | --- |
+| text, email, phone, url | text | |
+| number | 12.5 | decimals |
+| currency | 19.99 | currency (EUR), decimals |
+| percent, progress | 21 means 21 % (progress: 0 to 100) | decimals |
+| rating | 0 to 5 | |
+| checkbox | true or false | |
+| select | "Café" | options: ["Café", { "name": "Té", "color": "green" }] |
+| multiselect | ["Rojo", "Azul"] | options |
+| date | "2027-03-01" | |
+| image | https address, or knote-asset:<id> from upload_image | |
+| formula | calculated, never written | formula, format (number, currency, percent), currency, decimals |
+
+- A choice that does not exist is created with a colour. Look at the existing options first to avoid near duplicates.
+- status, priority, due, tags, title and content already exist: rename them with \`labels\` instead of creating copies.
+- Colours: ${TONES.join(', ')}.
+
+## Formulas
+
+Properties in braces, by name: \`{Precio} * {Cantidad}\`. Operators: + - * / % ^ and & (joins text), comparisons = != < > <= >=. Values are separated by \`;\` and texts go in double quotes.
+
+- si(condition; then; else), y(…), o(…), no(x), vacio(x)
+- redondear(x; 2), abs(x), suma(…), media(…), min(…), max(…): over values of the same row, not over the column
+- hoy(), dias(later; earlier), unir(…)
+
+In a formula a percentage counts as a fraction: with IVA 21, \`{Precio} * (1 + {IVA})\` is right. A formula shown with format percent is multiplied by 100 in the same way: \`({Precio} - {Coste}) / {Precio}\`. If a value is missing the result is empty. Totals of a column are not formulas: use \`summaries\` or query_database.
+
+## Everything in one call
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "database", "title": "Pedidos", "icon": "package", "labels": { "title": "Pedido", "due": "Entrega" },
+  "columns": [{ "name": "Nuevo", "color": "gray" }, { "name": "Preparando", "color": "orange", "limit": 5 }, { "name": "Enviado", "color": "blue" }, { "name": "Entregado", "color": "green" }],
+  "fields": [
+    { "name": "Unidades", "type": "number" }, { "name": "Precio", "type": "currency", "currency": "EUR" },
+    { "name": "Canal", "type": "select", "options": [{ "name": "Web", "color": "blue" }, { "name": "Tienda", "color": "orange" }] },
+    { "name": "Total", "type": "formula", "formula": "{Unidades} * {Precio}", "format": "currency" } ],
+  "entries": [
+    { "title": "Pedido 101", "column": "Preparando", "due": "2027-02-03", "fields": { "Unidades": 3, "Precio": 19.9, "Canal": "Web" } },
+    { "title": "Pedido 102", "column": "Entregado", "due": "2027-01-20", "fields": { "Unidades": 1, "Precio": 49, "Canal": "Tienda" } } ],
+  "views": [
+    { "name": "Pedidos", "type": "board", "groupBy": "column", "colorBy": "Canal", "measure": { "property": "Total", "kind": "sum" }, "properties": ["Total", "Canal", "due"] },
+    { "name": "Detalle", "type": "table", "properties": ["column", "Canal", "Unidades", "Precio", "Total", "due"], "sorts": [{ "property": "due" }], "summaries": { "Total": "sum", "Unidades": "sum" } },
+    { "name": "Ventas por canal", "type": "chart", "groupBy": "Canal", "measure": { "property": "Total", "kind": "sum" } },
+    { "name": "Entregas", "type": "calendar", "dateBy": "due", "colorBy": "column" } ] }] }
+\`\`\`
+
+## Views
+
+- **table**: many properties at once, totals with \`summaries\`, groups with \`groupBy\`.
+- **board**: things that go through stages. Groups by column, or by any select, priority, tag or checkbox. \`measure\` adds up each column.
+- **gallery**: things with a picture. \`cover\` is an image property; \`size\` small, medium or large.
+- **list**: short and quick to read, with checkboxes. **calendar**: \`dateBy\` a date.
+- **chart**: bars. \`groupBy\` says each bar and \`measure\` its length.
+
+\`properties\` is what is shown, in that order: two to four on cards, more in tables. The first view is the one that opens; \`activeView\` opens another. Every view shares the same rows, so do not copy rows to see them in another way.
+
+Filters: ${FILTER_OPERATORS.join(', ')}. The date ones (today, this_week, this_month, next_7_days, past), empty and not_empty take no value. Text compares without accents. \`match: "any"\` is enough with one.
+
+Totals: ${SUMMARY_KINDS.join(', ')}.
+
+## Changing one that exists
+
+read_page gives fields, columns and views with the same words you write here.
+
+\`\`\`json update_database
+{ "pageId": "BOARD_ID",
+  "columns": [{ "name": "Ideas", "formerName": "Por hacer" }, { "name": "En curso", "limit": 3 }, { "name": "Revisión", "color": "purple", "status": "En curso" }, { "name": "Hecho" }],
+  "addFields": [{ "name": "Esfuerzo", "type": "select", "options": ["Bajo", "Alto"] }, { "name": "Presupuesto", "type": "currency" }],
+  "addViews": [{ "name": "Esta semana", "type": "table", "filters": [{ "property": "due", "operator": "this_week" }, { "property": "status", "operator": "is_not", "value": "Hecho" }], "sorts": [{ "property": "priority", "direction": "desc" }] }],
+  "updateViews": [{ "name": "Tablero", "colorBy": "Esfuerzo" }], "activeView": "Tablero" }
+\`\`\`
+
+- \`columns\` and \`options\` are complete lists: what you leave out is removed. Rename with \`formerName\` or \`renameOptions\`, so that nothing loses its place. There must be a column for what is pending and one with status Hecho.
+- updateFields changes the name, type (values are converted), options, formula or format. deleteFields deletes the values too.
+- Views belong to the page: everyone who shares it sees the change. Prefer adding one to altering the one the user made.
+- To order: \`sorts\` in a view shows it sorted and keeps it so. \`arrange\` moves the rows once, and move_entries places some by hand.
+
+\`\`\`json update_database
+{ "pageId": "BOARD_ID", "arrange": [{ "property": "priority", "direction": "desc" }, { "property": "due" }] }
+\`\`\`
+
+## Asking
+
+query_database calculates with the same rules as the screen. Never add up by hand.
+
+\`\`\`json query_database
+{ "pageId": "BOARD_ID", "filters": [{ "property": "status", "operator": "is_not", "value": "Hecho" }], "groupBy": "priority", "measures": [{ "property": "title", "kind": "count" }], "sorts": [{ "property": "due" }], "limit": 20 }
+\`\`\`
+
+\`view\` starts from a saved one, and \`limit: 0\` returns only totals. query_tasks looks in all the pages at once, but only at status, priority, tags and dates.
+
+## Doing it well
+
+1. Think which question the user will ask every day, and make that the first view.
+2. Use a select, not text, for what repeats; currency for money; a formula for what can be calculated.
+3. Two to four views with clear names in the language of the user. Colour by one property only.
+4. After creating, check with query_database that totals and formulas give what you expect, and tell the user what each view is for.`,
   },
   whiteboards: {
     title: 'Whiteboards and diagrams', about: 'Flowcharts, mind maps, sticky notes and architecture diagrams, with automatic layout.', access: 'read',
@@ -376,7 +494,7 @@ One create_pages call: a folder with an icon, a doc with the goal and the decisi
 ## Bringing in notes from elsewhere
 
 1. Turn each note into Markdown and keep its headings, lists and tables.
-2. Tables with more than a few rows become a database: columns to \`fields\`, rows to \`entries\`. status, priority, due and tags already exist, so do not create fields for them.
+2. Tables with more than a few rows become a database: columns to \`fields\` with their real type (currency, percent, date, select…), rows to \`entries\`. status, priority, due and tags already exist, so do not create fields for them.
 3. Create in calls of up to 50 pages. For more than 1000 rows, create the page and continue with add_entries.
 4. Compare the counts with the original and tell the user what could not be kept.
 
@@ -405,6 +523,9 @@ duplicate_page, then replace_text steps on the copy for its placeholders.`,
 | No aparece «…» dentro de un mismo bloque | \`find\` must be the exact visible text, without marks and within one block. Copy it from read_page, or use replace |
 | Falta cerrar el bloque ::: | A line that is only \`:::\` is missing |
 | No tiene la propiedad «…» | Create it first with update_database, or use the name in the message |
+| No tiene la opción / la columna / la vista «…» | The message lists the ones that exist. Use one of those names, or create it with update_database |
+| Fórmula de «…» | The message says which part is not understood. Properties go in braces and values are separated by ; |
+| Se calcula sola | A formula cannot be written: change the properties it uses |
 | No es una carpeta | Only folders contain pages. Create one and move both inside |
 | Está cambiando en este momento | Wait a moment and try once more |
 | Acceso MCP no válido o caducado | The key expired (they last 30 days) or the user disconnected the application. They can issue another key in Mi espacio → Tu cuenta → Conexiones MCP, or connect the application again |
@@ -416,6 +537,7 @@ A call that fails changes nothing in that page. In calls about several pages, th
 
 - Title: 500 characters. Page: 2 MB. Markdown in one call: 500,000 characters.
 - create_pages: 50 pages, with 1000 entries and 500 shapes each. add_entries: 1000. update_entries: 500.
+- Boards and tables: 30 columns, 50 views, 200 options per property. query_database: 500 rows per answer.
 - read_page answers in parts of about 24,000 characters.
 - Today: 500 tasks. Subtasks: 100 per entry. Tags: 12 per entry.`,
   },

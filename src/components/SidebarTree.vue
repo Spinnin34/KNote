@@ -10,6 +10,7 @@ const dropTarget = ref<{ id: string; position: SidebarDropPosition } | null>(nul
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue';
 import { ChevronRight, Folder, FolderOpen, MoreHorizontal, Plus, Users } from '@lucide/vue';
+import AgentLogo from '@/components/agents/AgentLogo.vue';
 import PersonAvatar from '@/components/live/PersonAvatar.vue';
 import Button from '@/components/ui/Button.vue';
 import Icon from '@/components/ui/Icon.vue';
@@ -212,6 +213,7 @@ onBeforeUnmount(clearExpandTimer);
             <PersonAvatar v-for="{ person, color } in item.people?.slice(0, 3)" :key="person.id" :person="person" :color="color" />
             <Icon v-if="!item.people?.length" :icon="Users" size="xs" />
           </span>
+          <span v-if="item.agents?.length && !railCollapsed()" class="knote-tree-agent" :title="item.agents.map((agent) => agent.name).join(', ') + ' está trabajando aquí'"><AgentLogo :brand="item.agents[0].brand" size="xs" busy /></span>
           <span v-if="item.badge && !railCollapsed()" class="knote-tree-badge text-xs text-balsa-muted-foreground">{{ item.badge }}</span>
         </component>
         <Button

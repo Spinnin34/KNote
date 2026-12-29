@@ -117,7 +117,6 @@
 
 /* ── Tabs ─────────────────────────────────────────────────────────────────── */
 [data-balsa="tabs-underline"] { border-radius: 2px 2px 0 0; background: var(--knote-red); }
-.knote-view-tabs [data-balsa="tabs-list"]::before { border-radius: 2px; }
 
 /* ── Choices ──────────────────────────────────────────────────────────────── */
 .knote-create-tabs [role="tab"][aria-selected="true"] { background: color-mix(in oklab, var(--balsa-role-foreground) 6%, transparent) !important; box-shadow: none !important; }
@@ -329,7 +328,6 @@
 html { scrollbar-gutter: stable; }
 [data-balsa="badge"] { max-width: 100%; }
 :is(.knote-board-card-tags, .knote-page-task-list > li) > [data-balsa="badge"] { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.knote-board-card-tags { min-width: 0; }
 .knote-page-task-list > li > [data-balsa="badge"] { max-width: 12rem; flex: none; }
 .knote-page-task-list > li > [data-balsa="button"][data-shape="fab"] { flex: none; }
 .knote-block-editor pre, .knote-block-editor pre code { white-space: pre; }
