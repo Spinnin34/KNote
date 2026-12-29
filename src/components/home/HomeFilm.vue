@@ -86,7 +86,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.home-film { position: relative; overflow: hidden; margin: 0; border-radius: .9rem; background: #0a0a0b; box-shadow: 0 0 0 1px rgb(255 255 255 / .12), 0 1.4rem 3rem rgb(0 0 0 / .45); }
+/* Not quite opaque on purpose: without a graphics card, Chrome stops painting the glass around an opaque video. */
+.home-film { opacity: .999; position: relative; overflow: hidden; margin: 0; border-radius: .9rem; background: #0a0a0b; box-shadow: 0 0 0 1px rgb(255 255 255 / .12), 0 1.4rem 3rem rgb(0 0 0 / .45); }
 video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .home-film-bar { position: absolute; right: .6rem; bottom: .6rem; display: flex; gap: .4rem; }
 .home-film-bar :deep([data-balsa="button"]) {
