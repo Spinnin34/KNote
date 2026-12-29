@@ -268,6 +268,7 @@ describe('charts', () => {
     expect(axisOf(92, 98, false)).toMatchObject({ min: 92, max: 98 });
     expect(axisOf(0, 0, true).ticks.length).toBeGreaterThan(1);
     expect(axisOf(-5, 5, true).ticks).toContain(0);
+    expect(['GBP', 'MXN', 'USD'].map((currency) => tickText(500, { type: 'currency', currency }))).toEqual(['500\u00a0GBP', '500\u00a0MXN', '500\u00a0US$']);
     expect([tickText(1500, undefined), tickText(1_200_000, { type: 'currency', currency: 'EUR' }), tickText(45, { type: 'percent' }), tickText(20, { type: 'number', unit: 'ms' })]).toEqual(['1500', '1,2\u00a0M\u00a0€', '45\u00a0%', '20\u00a0ms']);
   });
 });

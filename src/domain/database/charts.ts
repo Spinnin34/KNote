@@ -319,7 +319,7 @@ export function tickText(value: number, look: Look): string {
     shortFormats.set(key, format = new Intl.NumberFormat('es-ES', options));
   }
   // Browsers disagree on the space between «M» and the currency.
-  const text = format.format(unit === 'percent' ? value / 100 : value).replace(/(\sM|B)\s?(?=\S)/u, '$1\u00a0');
+  const text = format.formatToParts(unit === 'percent' ? value / 100 : value).map((part, index, all) => part.type === 'currency' && all[index - 1]?.type === 'compact' ? '\u00a0' + part.value : part.value).join('');
   return text + (unit.startsWith('number ') && look?.unit ? '\u00a0' + look.unit : '');
 }
 
