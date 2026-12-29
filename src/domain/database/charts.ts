@@ -318,7 +318,9 @@ export function tickText(value: number, look: Look): string {
     const options: Intl.NumberFormatOptions = { maximumFractionDigits: 2, ...(Math.abs(value) >= 10_000 ? { notation: 'compact', maximumFractionDigits: 1 } : {}), ...(unit.startsWith('currency') ? { style: 'currency', currency: unit.slice(9), minimumFractionDigits: 0 } : unit === 'percent' ? { style: 'percent' } : {}) };
     shortFormats.set(key, format = new Intl.NumberFormat('es-ES', options));
   }
-  return format.format(unit === 'percent' ? value / 100 : value) + (unit.startsWith('number ') && look?.unit ? '\u00a0' + look.unit : '');
+  // Browsers disagree on the space between «M» and the currency.
+  const text = format.format(unit === 'percent' ? value / 100 : value).replace(/(\sM|B)\s?(?=\S)/u, '$1\u00a0');
+  return text + (unit.startsWith('number ') && look?.unit ? '\u00a0' + look.unit : '');
 }
 
 /** What the chart says, as figures. */
