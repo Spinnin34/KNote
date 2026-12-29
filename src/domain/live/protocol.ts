@@ -36,6 +36,8 @@ export interface LiveLibrary { me: LivePerson; own: LiveOwnPage[]; shared: LiveS
 export type LiveEvent =
   | { type: 'ready' }
   | { type: 'library' }
+  /** Something outside this screen, like a connected agent, changed the person's own space. */
+  | { type: 'workspace' }
   | ({ type: 'change'; client: string; from: number; revision: number; patch: PagePatch } & LivePageRef)
   | ({ type: 'stale'; revision: number } & LivePageRef)
   /** The time is the one of the device where it happened, to repeat the movement at its pace. */

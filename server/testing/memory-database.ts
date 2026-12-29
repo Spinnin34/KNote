@@ -20,6 +20,7 @@ function matches(document: Doc, filter: Doc): boolean {
       return Object.entries(expected).every(([operator, operand]) => {
         if (operator === '$in') return (operand as unknown[]).includes(value);
         if (operator === '$ne') return value !== operand;
+        if (operator === '$gt') return Number(value) > Number(operand);
         if (operator === '$exists') return (value !== undefined) === operand;
         throw new Error(`Operador no admitido: ${operator}`);
       });
@@ -76,6 +77,7 @@ export function createMemoryDatabase(unique: Record<string, string[]> = {
       },
       insertOne: async (document: Doc) => { insert(document); return { acknowledged: true }; },
       updateOne: async (filter: Doc, change: Doc, options?: { upsert?: boolean }) => update(filter, change, options, false),
+      replaceOne: async (filter: Doc, document: Doc) => { remove(filter, false); insert({ ...filter, ...document }); return { acknowledged: true }; },
       updateMany: async (filter: Doc, change: Doc) => update(filter, change, undefined, true),
       deleteOne: async (filter: Doc) => remove(filter, false),
       deleteMany: async (filter: Doc) => remove(filter, true),

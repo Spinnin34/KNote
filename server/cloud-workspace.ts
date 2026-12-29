@@ -4,19 +4,19 @@ import { forgetPageSharing, pageReplaced, sharingChanged } from './live.js';
 import { getDatabase } from './mongodb.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId, safePage, sameJson } from './cloud-http.js';
 
-type StoredPage = { owner: string; pageId: string; page: Record<string, unknown>; revision: number; updatedAt: number };
-type WorkspaceStateInput = { todayTasks: unknown[]; preferences: Record<string, unknown>; databaseViewStates: Record<string, unknown> };
-type WorkspaceState = WorkspaceStateInput & { owner: string; revision: number; updatedAt: number };
+export type StoredPage = { owner: string; pageId: string; page: Record<string, unknown>; revision: number; updatedAt: number };
+export type WorkspaceStateInput = { todayTasks: unknown[]; preferences: Record<string, unknown>; databaseViewStates: Record<string, unknown> };
+export type WorkspaceState = WorkspaceStateInput & { owner: string; revision: number; updatedAt: number };
 type ConflictDocument = {
   _id: string; owner: string; kind: 'page' | 'state'; pageId: string | null;
   localVersion: unknown; cloudVersion: unknown; cloudRevision: number; fingerprint?: string; createdAt: number; resolvedAt: number | null;
 };
 
-function defaultState(owner: string): WorkspaceState {
+export function defaultState(owner: string): WorkspaceState {
   return { owner, todayTasks: [], preferences: { glass: 'balanced', width: 'standard', density: 'comfortable' }, databaseViewStates: {}, revision: 0, updatedAt: 0 };
 }
 
-function validateState(value: unknown): value is WorkspaceStateInput {
+export function validateState(value: unknown): value is WorkspaceStateInput {
   if (!isRecord(value) || !Array.isArray(value.todayTasks) || value.todayTasks.length > 500
     || !isRecord(value.preferences) || !isRecord(value.databaseViewStates)) return false;
   const validTasks = value.todayTasks.every((task) => isRecord(task)

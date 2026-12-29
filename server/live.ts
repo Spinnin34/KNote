@@ -142,7 +142,7 @@ function sharedView(page: Record<string, unknown>, root: boolean): WorkspacePage
   return view as unknown as WorkspacePage;
 }
 
-async function library(profile: KarmancosProfile): Promise<Response> {
+export async function library(profile: KarmancosProfile): Promise<Response> {
   const db = await getDatabase();
   const me = await rememberPerson(db, profile);
   const subject = profile.subject;
@@ -243,6 +243,17 @@ export async function pageReplaced(owner: string, pageId: string, revision: numb
     const subjects = await audience(db, owner, pageId);
     if (subjects.size > 1) sendTo(subjects, { type: 'stale', owner: personId(owner), page: pageId, revision });
   } catch (error) { logFailure('notify', error); }
+}
+
+/** The account as KNote last saw it, for whoever acts on its behalf without a browser session. */
+export async function knownProfile(subject: string): Promise<KarmancosProfile> {
+  const person = await people(await getDatabase()).findOne({ _id: personId(subject) });
+  return { subject, username: person?.username ?? null, givenName: person?.name ?? null, familyName: null, fullName: null, picture: person?.picture ?? null };
+}
+
+/** The person's own screens bring in what changed outside them. */
+export function workspaceChanged(owner: string): void {
+  sendTo(new Set([owner]), { type: 'workspace' });
 }
 
 export async function forgetPageSharing(owner: string, pageId: string): Promise<void> {
@@ -488,7 +499,7 @@ async function currentVersion(db: Db, profile: KarmancosProfile, owner: string, 
   return { page: sharedView(document.page, root), revision: document.revision };
 }
 
-async function invite(profile: KarmancosProfile, body: Record<string, unknown>): Promise<Response> {
+export async function invite(profile: KarmancosProfile, body: Record<string, unknown>): Promise<Response> {
   const key = typeof body.username === 'string' ? usernameKey(body.username) : '';
   if (!key || key.length > 120) return cloudError('Escribe un nombre de usuario.', 400);
   if (!safeId(body.page)) return cloudError('La página no es válida.', 400);
@@ -512,7 +523,7 @@ async function invite(profile: KarmancosProfile, body: Record<string, unknown>):
   return cloudResponse({ person: publicPerson(guest) });
 }
 
-async function answer(profile: KarmancosProfile, body: Record<string, unknown>): Promise<Response> {
+export async function answer(profile: KarmancosProfile, body: Record<string, unknown>): Promise<Response> {
   if (typeof body.id !== 'string' || typeof body.accept !== 'boolean') return cloudError('La respuesta no es válida.', 400);
   const db = await getDatabase();
   const filter = { _id: body.id, member: profile.subject, status: 'pending' as const };
@@ -525,7 +536,7 @@ async function answer(profile: KarmancosProfile, body: Record<string, unknown>):
 }
 
 /** The owner removes someone, or a guest leaves on their own. */
-async function remove(profile: KarmancosProfile, body: Record<string, unknown>): Promise<Response> {
+export async function remove(profile: KarmancosProfile, body: Record<string, unknown>): Promise<Response> {
   if (!safeId(body.page)) return cloudError('La página no es válida.', 400);
   const db = await getDatabase();
   const leaving = body.owner !== undefined;

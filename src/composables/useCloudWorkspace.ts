@@ -1,4 +1,7 @@
+import { mergeList, mergePage, sameValue } from '@/domain/live/page-patch';
 import { ownPages } from '@/domain/live/shared-pages';
+import { keepFieldCaret, writeFields } from '@/domain/live/write-fields';
+import { normalizeDatabaseViewStates, normalizePages, normalizePreferences, normalizeTodayTasks } from '@/domain/workspace/normalizers';
 import { onBeforeUnmount, ref, type Ref } from 'vue';
 import type { ToastItem } from '@/components/ui/ToastViewport.vue';
 import type { DatabaseViewState, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
@@ -156,13 +159,15 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
   async function queueSync(serializedSnapshot: string): Promise<CloudSaveResult> {
     if (!owner.value || !state) return 'synced';
     const generation = workspaceGeneration;
-    const snapshot = JSON.parse(serializedSnapshot) as CloudSnapshot;
+    const pulled = pulls;
     const localSave = saveStateLocally(true).then(
       () => ({ saved: true } as const),
       (error: unknown) => ({ saved: false, error } as const),
     );
     const operation = async (): Promise<CloudSaveResult> => {
       const local = await localSave;
+      // Saving a copy from before a pull would undo what the pull brought.
+      const snapshot = pulled === pulls ? JSON.parse(serializedSnapshot) as CloudSnapshot : cloneSnapshot(currentSnapshot());
       if (generation !== workspaceGeneration || !state) return 'pending';
       if (!local.saved) {
         status.value = 'error';
@@ -444,6 +449,89 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
     } finally { isResolving.value = false; }
   }
 
+  let pulling: Promise<string[]> | null = null;
+  let pulls = 0;
+  /**
+   * Brings in what changed in the account outside this screen, such as the work of a connected agent, and
+   * keeps what is being written here. Resolves to the pages that were deleted elsewhere.
+   */
+  function pull(): Promise<string[]> {
+    if (pulling) return pulling;
+    const task = syncQueue.catch(() => undefined).then(async () => {
+      // Another notice from here on may be about something this request does not include.
+      pulling = null;
+      if (!active.value || !state?.baseSnapshot || !navigator.onLine) return [];
+      const generation = workspaceGeneration;
+      const remote = await fetchCloudWorkspace();
+      if (generation !== workspaceGeneration || !state?.baseSnapshot) return [];
+      pulls += 1;
+      const agreed = pageMap(state.baseSnapshot);
+      const theirs = pageMap(remote.snapshot);
+      const mine = new Map(ownPages(pages.value).map((page) => [page.id, page]));
+      const plain = (page: WorkspacePage) => cloneSnapshot({ pages: normalizePages([page]) } as CloudSnapshot).pages[0] as WorkspacePage;
+      const arrived: WorkspacePage[] = [];
+      const removed: string[] = [];
+      let pending = false;
+      for (const [id, page] of theirs) {
+        const [base, local] = [agreed.get(id), mine.get(id)];
+        const revision = remote.revisions[id];
+        // Pages edited together arrive through the live connection.
+        if (state.revisions[id] === revision || blockedPages.has(id) || (local && isLivePage(id))) continue;
+        // It was deleted here, or created on both sides: the regular sync compares them.
+        if (Boolean(base) !== Boolean(local)) continue;
+        const next = plain(page);
+        if (base && local) {
+          const [before, current] = [plain(base), plain(local)];
+          const merged = sameValue(before, current) ? next : mergePage(before, current, next);
+          pending ||= !sameValue(merged, next);
+          if (!sameValue(local, merged)) { keepFieldCaret(); writeFields(local, merged); }
+        } else arrived.push(next);
+        agreed.set(id, plain(page));
+        state.revisions[id] = revision;
+      }
+      for (const [id, base] of [...agreed]) {
+        if (theirs.has(id) || blockedPages.has(id)) continue;
+        const local = mine.get(id);
+        agreed.delete(id);
+        delete state.revisions[id];
+        // What was being written here is worth more than the deletion.
+        if (local && sameValue(plain(base), plain(local))) removed.push(id);
+        else pending ||= Boolean(local);
+      }
+      if (arrived.length || removed.length) pages.value = [...pages.value.filter((page) => !removed.includes(page.id)), ...arrived.map((page) => ({ ...page }))];
+
+      let fields = workspaceFields(state.baseSnapshot);
+      if (remote.stateRevision !== state.stateRevision && !stateBlocked) {
+        const [before, next] = [fields, workspaceFields(remote.snapshot)].map((value) => ({
+          todayTasks: normalizeTodayTasks(value.todayTasks), preferences: normalizePreferences(value.preferences), databaseViewStates: normalizeDatabaseViewStates(value.databaseViewStates),
+        }));
+        const tasks = mergeList(before.todayTasks, todayTasks.value, next.todayTasks, (base, local, other) => (sameValue(base, local) ? other : local));
+        const look = sameValue(before.preferences, preferences.value) ? next.preferences : preferences.value;
+        const views = { ...next.databaseViewStates };
+        for (const id of new Set([...Object.keys(before.databaseViewStates), ...Object.keys(databaseViewStates.value)])) {
+          const local = databaseViewStates.value[id];
+          if (sameValue(before.databaseViewStates[id], local)) continue;
+          if (local) views[id] = local;
+          else delete views[id];
+        }
+        if (!sameValue(tasks, todayTasks.value)) todayTasks.value = tasks;
+        if (!sameValue(look, preferences.value)) preferences.value = { ...look };
+        if (!sameValue(views, databaseViewStates.value)) databaseViewStates.value = views;
+        pending ||= !sameValue(tasks, next.todayTasks) || !sameValue(look, next.preferences) || !sameValue(views, next.databaseViewStates);
+        fields = cloneSnapshot({ pages: [], ...next } as CloudSnapshot);
+        state.stateRevision = remote.stateRevision;
+      }
+      const { todayTasks: todayBase, preferences: lookBase, databaseViewStates: viewsBase } = fields;
+      state.baseSnapshot = { pages: [...agreed.values()], todayTasks: todayBase, preferences: lookBase, databaseViewStates: viewsBase };
+      await saveStateLocally(pending || state.pending).catch(() => undefined);
+      if (pending) void queueSync(JSON.stringify(currentSnapshot()));
+      return removed;
+    });
+    pulling = task.catch(() => []);
+    syncQueue = task.then(() => undefined, () => undefined);
+    return pulling;
+  }
+
   /** The version of a page the server and this device last agreed on. */
   function pageVersion(pageId: string): { page: WorkspacePage; revision: number } | null {
     const page = state?.baseSnapshot && pageMap(state.baseSnapshot).get(pageId);
@@ -466,7 +554,7 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
 
   return {
     status, active, ready, owner, conflicts, isResolving,
-    connect, activateGuest, resolveConflict, pageVersion, acceptPageVersion,
+    connect, pull, activateGuest, resolveConflict, pageVersion, acceptPageVersion,
     settled: () => syncQueue.catch(() => undefined),
     flush: (serializedSnapshot = JSON.stringify(currentSnapshot())) => queueSync(serializedSnapshot),
   };

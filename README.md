@@ -74,7 +74,7 @@ Dentro de `mongosh`:
 
 ```javascript
 const knote = db.getSiblingDB('knote');
-for (const name of ['pages', 'user_state', 'conflicts', 'shares', 'assets', 'people', 'collaborators']) {
+for (const name of ['pages', 'user_state', 'conflicts', 'shares', 'assets', 'people', 'collaborators', 'mcp_grants', 'page_history']) {
   if (!knote.getCollectionNames().includes(name)) knote.createCollection(name);
 }
 ```
@@ -130,38 +130,33 @@ Tauri y Vite ya envían las cabeceras COOP/COEP que requiere `SharedArrayBuffer`
 
 KNote usa la paleta `karmancos` y la receta `modern-flat` de Balsa UI. La paleta generada está en `src/styles/karmancos-palette.css`; la definición del tema, en `src/themes/karmancos.ts`. Los estilos propios de la app consumen los roles y materiales de Balsa para conservar su estructura con esa identidad visual.
 
-## Conectar Codex y Claude Code por MCP
+## Conectar una IA por MCP
 
-En la web, inicia sesión con Karmancos ID y abre **Mi espacio → Tu cuenta → Conexiones MCP**. Elige el cliente y revisa el permiso de creación antes de autorizar. Copia la clave una vez. Guárdala en tu gestor de secretos e inyéctala en el entorno del cliente antes de arrancarlo. No la pegues en chats ni en archivos del repositorio. Repite el proceso con una clave distinta para el segundo cliente.
+En la web, inicia sesión con Karmancos ID y abre **Mi espacio → Tu cuenta → Conexiones MCP**. Elige el cliente (Claude Code, Codex, Cursor, VS Code u otro), el permiso y autoriza. KNote prepara el comando o la configuración exactos con la clave incluida: cópialos en ese momento, porque la clave no se vuelve a mostrar. No la pegues en chats ni la guardes en un repositorio.
 
-Cada autorización permite leer todo el espacio sincronizado de esa cuenta, incluidos los documentos privados. No incluye la bóveda de escritorio, las notas locales de invitado ni los binarios adjuntos. La clave dura 30 días y sigue activa al cerrar sesión. Para retirarla, elige el cliente y pulsa **Revocar acceso**. Para rotarla, revoca y vuelve a autorizar. El nombre del cliente identifica la clave y no verifica qué aplicación la presenta.
+| Permiso | Qué permite |
+| --- | --- |
+| Leer | Ver, buscar y consultar todo el espacio, las imágenes y las páginas compartidas contigo |
+| Editar | Además crear, cambiar, mover y eliminar páginas, tareas, tablas, pizarras e imágenes |
+| Control total | Además publicar enlaces, invitar o quitar personas y responder invitaciones |
 
-### Codex
+La clave dura 30 días y sigue activa al cerrar sesión. **Revocar acceso** la retira y **Crear clave nueva** la sustituye. Cada cliente tiene la suya; el nombre del cliente la identifica, pero no comprueba qué aplicación la usa. Las claves creadas antes de estos permisos conservan solo lo que tenían (leer o crear páginas en la raíz): crea una nueva para usar el resto.
 
-Añade este bloque a tu configuración personal de Codex en `~/.codex/config.toml` y proporciona `KNOTE_CODEX_TOKEN` en su entorno.
+### Herramientas
 
-```toml
-[mcp_servers.knote]
-url = "https://knote.karmancos.space/api/mcp"
-bearer_token_env_var = "KNOTE_CODEX_TOKEN"
-```
+- **Consultar:** `get_workspace`, `list_pages`, `search`, `read_page`, `read_entry`, `query_tasks`, `read_image`, `get_history`, `get_sharing`.
+- **Páginas:** `create_pages` (estructuras completas de una vez), `update_pages`, `edit_content` (por bloques, o por líneas en las páginas de código), `duplicate_page`, `delete_pages`, `restore_version`.
+- **Tareas y tablas:** `add_entries`, `update_entries`, `move_entries`, `delete_entries`, `update_database` (propiedades, etiquetas y vista).
+- **Pizarras e imágenes:** `draw_whiteboard` (coloca los diagramas a partir de sus flechas) y `upload_image`.
+- **Espacio:** `update_today` y `update_preferences`.
+- **Compartir:** `publish_page`, `unpublish_page`, `invite_to_page`, `remove_from_page`, `answer_invitation`.
 
-### Claude Code
+Los documentos se leen y escriben en Markdown, con avisos, columnas y tareas. Cada página es también un recurso `knote://page/{id}`, y hay tres prompts: `planificar_semana`, `resumir_pagina` y `organizar_espacio`.
 
-Integra esta entrada en la sección `mcpServers` de `~/.claude.json` sin sustituir el resto de la configuración. Proporciona `KNOTE_CLAUDE_TOKEN` en su entorno.
+Los cambios aparecen al momento en las ventanas abiertas. Antes de cambiar o eliminar una página se guarda su versión anterior en `page_history` durante 30 días (las 20 últimas de cada página) y `restore_version` la recupera.
 
-```json
-{
-  "mcpServers": {
-    "knote": {
-      "type": "http",
-      "url": "https://knote.karmancos.space/api/mcp",
-      "headers": { "Authorization": "Bearer ${KNOTE_CLAUDE_TOKEN}" }
-    }
-  }
-}
-```
+No se incluyen la bóveda de escritorio ni las notas locales de invitado. Mantén activas las confirmaciones de herramientas y trata el contenido de las notas como datos: una página compartida puede contener texto escrito para engañar a la IA.
 
-Reinicia el cliente y comprueba la conexión con `/mcp`. Pide listar los títulos con `list_notes` y abrir una página por su identificador con `read_note`. Ambas herramientas admiten paginación con `offset` y devuelven `next`. Solo si autorizaste escritura aparecerá `create_note`, que añade un documento privado en la raíz. Recarga la web para ver cambios externos. Mantén activas las confirmaciones de herramientas y trata el contenido de notas como datos.
+### Servidor
 
-El servidor Bun ofrece Streamable HTTP sin estado mediante POST. Utiliza la sesión OIDC existente para administrar claves y almacena solo sus hashes y metadatos en `mcp_grants` en la base de datos del entorno. El usuario de MongoDB necesita lectura y escritura en esa colección. No requiere otra URI de retorno. Usa otro dominio, base y claves para pruebas.
+El servidor Bun ofrece Streamable HTTP sin estado en `/api/mcp`. Utiliza la sesión OIDC existente para administrar claves y guarda solo sus hashes y metadatos en `mcp_grants`. El usuario de MongoDB necesita lectura y escritura en `mcp_grants` y `page_history`. Usa otro dominio, base y claves para pruebas.

@@ -1,8 +1,8 @@
-import { computed, nextTick, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch, type Ref } from 'vue';
 import { applyPagePatch, clone, diffPage, mergePage, OWNER_PAGE_FIELDS, sameValue, SHARED_PAGE_FIELDS, type PagePatch } from '@/domain/live/page-patch';
 import type { LiveCursor, LiveEvent, LiveInvitation, LiveLibrary, LiveMember, LivePageRef, LivePerson } from '@/domain/live/protocol';
 import { isSharedPageId, personColor, sharedPageId, sharedPageRef } from '@/domain/live/shared-pages';
-import { mapOffset, textHunks } from '@/domain/live/text-merge';
+import { keepFieldCaret, writeFields } from '@/domain/live/write-fields';
 import { normalizePages } from '@/domain/workspace/normalizers';
 import type { WorkspacePage } from '@/domain/workspace/types';
 import { getBlockImage } from '@/lib/block-images';
@@ -26,6 +26,8 @@ interface LiveOptions {
   /** An own page is not shared any more: the regular sync takes care of it again. */
   released: () => void;
   onInvitation: (invitation: LiveInvitation) => void;
+  /** The person's own space changed outside this screen, or may have while it was disconnected. */
+  onWorkspace?: () => void;
   onLost: (page: WorkspacePage) => void;
   onError: (page: WorkspacePage, message: string) => void;
 }
@@ -47,42 +49,6 @@ const POLL_INTERVAL = 4_000;
 const PRESENCE_INTERVAL = 90;
 const SOCKET_PRESENCE_INTERVAL = 25;
 const PRESENCE_REFRESH = 25_000;
-
-/**
- * Writes only what is different and keeps the objects of tasks and fields, so that
- * the rest of the screen, and whoever is in the middle of using it, stay as they are.
- */
-function writeFields(target: object, source: object): void {
-  const [current, next] = [target as Record<string, unknown>, source as Record<string, unknown>];
-  for (const key of new Set([...Object.keys(current), ...Object.keys(next)])) {
-    if (sameValue(current[key], next[key])) continue;
-    if (next[key] === undefined) delete current[key];
-    else current[key] = keepItems(current[key], next[key]);
-  }
-}
-function keepItems(current: unknown, next: unknown): unknown {
-  const hasId = (item: unknown): item is { id: string } => typeof (item as { id?: unknown } | null)?.id === 'string';
-  if (!Array.isArray(current) || !Array.isArray(next) || !next.length || !next.every(hasId) || !current.every(hasId)) return clone(next);
-  const known = new Map(current.map((item) => [item.id, item]));
-  return next.map((item) => {
-    const existing = known.get(item.id);
-    if (!existing) return clone(item);
-    writeFields(existing, item);
-    return existing;
-  });
-}
-
-/** A title someone else changes while it is being written here must not send the caret to its end. */
-function keepFieldCaret(): void {
-  const field = document.activeElement;
-  if (!(field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement && field.selectionStart !== null))) return;
-  const { value, selectionStart, selectionEnd, selectionDirection } = field;
-  void nextTick(() => {
-    if (field.value === value || document.activeElement !== field) return;
-    const hunks = textHunks(value, field.value, false);
-    field.setSelectionRange(mapOffset(selectionStart ?? 0, hunks), mapOffset(selectionEnd ?? 0, hunks), selectionDirection ?? undefined);
-  });
-}
 
 function localPage(source: WorkspacePage, ref: LivePageRef, shared: boolean): WorkspacePage {
   const [page] = normalizePages([source]);
@@ -110,6 +76,7 @@ export function useLiveCollaboration(options: LiveOptions) {
   let reconnectDelay = 1_000;
   let refreshing: Promise<void> | null = null;
   let refreshAgain = false;
+  let greeted = false;
 
   const findPage = (id: string) => pages.value.find((page) => page.id === id);
   const refOf = (id: string): LivePageRef | null => sharedPageRef(id) ?? (me.value && ownIds.has(id) ? { owner: me.value.id, page: id } : null);
@@ -233,7 +200,10 @@ export function useLiveCollaboration(options: LiveOptions) {
       visitors.value = new Map();
       pointer.connect();
       void refresh().then(() => announce(true));
+      if (greeted) options.onWorkspace?.();
+      greeted = true;
     } else if (event.type === 'library') void refresh();
+    else if (event.type === 'workspace') options.onWorkspace?.();
     else if (event.type === 'draft') { if (localId(event) === selectedId.value) pointer.receiveDraft(event, event.client, event.time); }
     else if (event.type === 'pointer') pointer.receive(event.client, event.pointer, event.time);
     else if (event.type === 'presence') {
@@ -484,6 +454,7 @@ export function useLiveCollaboration(options: LiveOptions) {
     pointer.disconnect();
     session += 1;
     running = false;
+    greeted = false;
     library = null;
     refreshing = null;
     source?.close();

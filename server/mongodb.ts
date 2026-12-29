@@ -64,6 +64,10 @@ export async function getDatabase(): Promise<Db> {
       db.collection('session_revocations').createIndex({ updatedAt: 1 }, { expireAfterSeconds: 8 * 24 * 60 * 60 }),
       db.collection('assets').createIndex({ owner: 1, assetId: 1 }, { unique: true }),
       db.collection('people').createIndex({ usernameKey: 1 }),
+      // What a connected agent replaced or deleted, kept for a while so that it can be undone.
+      db.collection('page_history').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection('page_history').createIndex({ owner: 1, pageId: 1, createdAt: -1 }),
+      db.collection('page_history').createIndex({ owner: 1, createdAt: -1 }),
       db.collection('collaborators').createIndex({ owner: 1, pageId: 1, member: 1 }, { unique: true }),
       db.collection('collaborators').createIndex({ member: 1 }),
     ]);

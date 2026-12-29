@@ -534,6 +534,7 @@ const live = useLiveCollaboration({
   ownVersion: cloudWorkspace.pageVersion, acceptOwnVersion: cloudWorkspace.acceptPageVersion, settled: async () => { await cloudWorkspace.settled(); },
   released: () => { persist(); },
   onInvitation: () => undefined,
+  onWorkspace: () => { void bringChanges(); },
   onLost: (page) => {
     if (detailPageId.value === page.id) entryInspectorOpen.value = false;
     if (selectedId.value === page.id) { shareDialogOpen.value = false; setActive('home'); }
@@ -541,6 +542,20 @@ const live = useLiveCollaboration({
   },
   onError: (page, message) => notify('No se guardó un cambio', `${page.title || 'Sin título'}: ${message}`, 'destructive'),
 });
+/** Shows what a connected agent did in this space, without reloading. */
+async function bringChanges(): Promise<void> {
+  const known = new Map(pages.value.map((page) => [page.id, page.title]));
+  const removed = await cloudWorkspace.pull();
+  if (detailPageId.value && removed.includes(detailPageId.value)) entryInspectorOpen.value = false;
+  if (removed.includes(selectedId.value)) {
+    const title = known.get(selectedId.value);
+    shareDialogOpen.value = false;
+    setActive('home');
+    notify('Página eliminada', `«${title || 'Sin título'}» se eliminó desde otra conexión.`, 'info');
+  }
+  // A page that arrived in a shared folder joins the live connection.
+  void live.refresh();
+}
 provide(liveContextKey, { visitors: live.visitors, setCursor: live.setCursor, pointers: live.pointers, onPointer: live.onPointer, setPointer: live.setPointer, sendDraft: live.sendDraft, onDraft: live.onDraft, playTime: live.playTime });
 const activeShared = computed(() => Boolean(activePage.value && isSharedPageId(activePage.value.id)));
 const activeMembers = computed(() => live.members.value[selectedId.value] ?? []);

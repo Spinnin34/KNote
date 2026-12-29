@@ -10,7 +10,7 @@ type ShareDocument = {
   createdAt: number; updatedAt: number; revokedAt?: number;
 };
 type PageDocument = { owner: string; pageId: string; page: Record<string, unknown> };
-type AssetDocument = { owner: string; assetId: string; pathname: string; contentType: string; size: number; createdAt: number };
+export type AssetDocument = { owner: string; assetId: string; pathname: string; contentType: string; size: number; createdAt: number };
 
 function tokenHash(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -57,16 +57,39 @@ function jsonHeaders(): HeadersInit {
   };
 }
 
+export interface ShareState { published: boolean; url: string | null }
+
+export async function shareState(owner: string, pageId: string, origin: string): Promise<ShareState> {
+  const share = await (await getDatabase()).collection<ShareDocument>('shares').findOne({ owner, pageId, revokedAt: { $exists: false } });
+  const token = share ? decryptShareToken(share.encryptedToken) : null;
+  return { published: Boolean(share), url: token ? `${origin}/p/${token}` : null };
+}
+
+/** Gives a page its public link, or returns the one it already has. Null when the page does not exist. */
+export async function sharePage(owner: string, pageId: string, origin: string): Promise<ShareState | null> {
+  const db = await getDatabase();
+  if (!await db.collection<PageDocument>('pages').findOne({ owner, pageId })) return null;
+  const shares = db.collection<ShareDocument>('shares');
+  const existing = await shares.findOne({ owner, pageId, revokedAt: { $exists: false } });
+  const token = (existing && decryptShareToken(existing.encryptedToken)) || randomBytes(32).toString('base64url');
+  const now = Date.now();
+  await shares.updateOne({ owner, pageId }, {
+    $set: { tokenHash: tokenHash(token), encryptedToken: encryptShareToken(token), updatedAt: now },
+    $setOnInsert: { owner, pageId, createdAt: now },
+    $unset: { revokedAt: '' },
+  }, { upsert: true });
+  return { published: true, url: `${origin}/p/${token}` };
+}
+
+export async function stopSharingPage(owner: string, pageId: string): Promise<void> {
+  await (await getDatabase()).collection<ShareDocument>('shares').updateOne({ owner, pageId, revokedAt: { $exists: false } }, { $set: { revokedAt: Date.now() } });
+}
+
 export async function getShare(request: Request, pageId: string): Promise<Response> {
   if (request.method !== 'GET') return cloudError('Método no permitido.', 405);
   const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
-  try {
-    const shares = (await getDatabase()).collection<ShareDocument>('shares');
-    const share = await shares.findOne({ owner: profile.subject, pageId, revokedAt: { $exists: false } });
-    const token = share ? decryptShareToken(share.encryptedToken) : null;
-    return cloudResponse({ published: Boolean(share), url: token ? `${new URL(request.url).origin}/p/${token}` : null });
-  } catch (error) {
+  try { return cloudResponse(await shareState(profile.subject, pageId, new URL(request.url).origin)); } catch (error) {
     console.error('[KNote cloud] Share read failed', { errorType: error instanceof Error ? error.name : 'UnknownError' });
     return cloudError('No se pudo consultar el estado de publicación.', 503);
   }
@@ -79,20 +102,8 @@ export async function publishPage(request: Request, pageId: string): Promise<Res
   const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   try {
-    const db = await getDatabase();
-    const document = await db.collection<PageDocument>('pages').findOne({ owner: profile.subject, pageId });
-    if (!document) return cloudError('La página ya no existe en la nube.', 404);
-    const shares = db.collection<ShareDocument>('shares');
-    const existing = await shares.findOne({ owner: profile.subject, pageId, revokedAt: { $exists: false } });
-    let token = existing ? decryptShareToken(existing.encryptedToken) : null;
-    if (!token) token = randomBytes(32).toString('base64url');
-    const now = Date.now();
-    await shares.updateOne({ owner: profile.subject, pageId }, {
-      $set: { tokenHash: tokenHash(token), encryptedToken: encryptShareToken(token), updatedAt: now },
-      $setOnInsert: { owner: profile.subject, pageId, createdAt: now },
-      $unset: { revokedAt: '' },
-    }, { upsert: true });
-    return cloudResponse({ published: true, url: `${new URL(request.url).origin}/p/${token}` });
+    const share = await sharePage(profile.subject, pageId, new URL(request.url).origin);
+    return share ? cloudResponse(share) : cloudError('La página ya no existe en la nube.', 404);
   } catch (error) {
     console.error('[KNote cloud] Publish failed', { errorType: error instanceof Error ? error.name : 'UnknownError' });
     return cloudError('No se pudo publicar la página.', 503);
@@ -106,10 +117,7 @@ export async function unpublishPage(request: Request, pageId: string): Promise<R
   const profile = await authenticatedProfile(request);
   if (isResponse(profile)) return profile;
   try {
-    await (await getDatabase()).collection<ShareDocument>('shares').updateOne(
-      { owner: profile.subject, pageId, revokedAt: { $exists: false } },
-      { $set: { revokedAt: Date.now() } },
-    );
+    await stopSharingPage(profile.subject, pageId);
     return cloudResponse({ published: false });
   } catch (error) {
     console.error('[KNote cloud] Unpublish failed', { errorType: error instanceof Error ? error.name : 'UnknownError' });
@@ -185,7 +193,7 @@ async function streamPrivateAsset(request: Request, asset: AssetDocument, header
 }
 
 /** An image of someone else's page can be seen by whoever that page is shared with. */
-async function sharedAsset(db: Awaited<ReturnType<typeof getDatabase>>, subject: string, assetId: string): Promise<AssetDocument | null> {
+export async function sharedAsset(db: Awaited<ReturnType<typeof getDatabase>>, subject: string, assetId: string): Promise<AssetDocument | null> {
   const owners = await ownersSharingWith(db, subject);
   if (!owners.length) return null;
   for (const asset of await db.collection<AssetDocument>('assets').find({ assetId, owner: { $in: owners } }).toArray()) {

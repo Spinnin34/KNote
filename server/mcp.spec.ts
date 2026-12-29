@@ -1,61 +1,288 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest';
-import { handleMcp } from './mcp';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import type { Db } from 'mongodb';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { WorkspacePage } from '../src/domain/workspace/types';
+import { liveConnections, type LiveConnection } from './live-hub';
+import { createMemoryDatabase } from './testing/memory-database';
 
-const db = vi.hoisted(() => ({ findOne: vi.fn(), insertOne: vi.fn(), replaceOne: vi.fn(), deleteOne: vi.fn() }));
-vi.mock('./mongodb.js', () => ({ getDatabase: async () => ({ collection: () => db }) }));
-vi.mock('./karmancos-auth.js', () => ({ getAuthenticatedProfile: async (req: Request) =>
-  req.headers.has('cookie') ? { subject: 'owner-a' } : null }));
+const state = vi.hoisted(() => ({ database: null as unknown }));
+vi.mock('./mongodb.js', () => ({ getDatabase: async () => state.database }));
+vi.mock('./karmancos-auth.js', () => ({ getAuthenticatedProfile: async (request: Request) => {
+  const user = request.headers.get('cookie');
+  return user ? { subject: user, username: user, givenName: user, familyName: null, fullName: null, picture: null } : null;
+} }));
+vi.mock('./asset-store.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./asset-store')>(),
+  storeImage: async (_owner: string, data: Buffer, contentType: string) => ({ pathname: 'a'.repeat(64), size: data.length, contentType }),
+  loadImage: async () => Buffer.from('foto'),
+}));
+const { handleCloudRequest } = await import('./cloud-router');
+const { personId } = await import('./live');
 
 const origin = 'https://knote.example';
-const path = '/api/mcp';
-function post(body: unknown, headers: Record<string, string> = {}, route = path) {
-  return handleMcp(new Request(origin + route, {
-    method: 'POST', headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', ...headers },
-    body: JSON.stringify(body),
-  }), route);
+const db = () => state.database as Db;
+async function request(path: string, body: unknown, headers: Record<string, string> = {}, method = 'POST') {
+  const response = await handleCloudRequest(new Request(origin + path, { method, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify(body) }));
+  return { status: response.status, body: await response.json() };
 }
-const issue = { client: 'Codex', action: 'issue', write: false };
-const headers = { origin, cookie: 'session' };
-const settings = path + '/access';
-const call = (name: string, args: object) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+const access = (user: string, body: Record<string, unknown>) => request('/api/mcp/access', { client: 'Codex', ...body }, { origin, cookie: user });
+
+interface Reply { error: boolean; text: string; data: any } // eslint-disable-line @typescript-eslint/no-explicit-any
+async function connect(user = 'ana', grant: Record<string, unknown> = { access: 'full' }) {
+  const { token } = (await access(user, { action: 'issue', ...grant })).body;
+  const client = new Client({ name: 'test', version: '1' });
+  await client.connect(new StreamableHTTPClientTransport(new URL(origin + '/api/mcp'), {
+    requestInit: { headers: { Authorization: `Bearer ${token}` } }, fetch: (url, init) => handleCloudRequest(new Request(url, init)),
+  }));
+  const call = async (name: string, args: Record<string, unknown> = {}): Promise<Reply> => {
+    const result = await client.callTool({ name, arguments: args });
+    const [first] = result.content as { type: string; text?: string }[];
+    const text = first.text ?? '';
+    let data: unknown;
+    try { data = JSON.parse(text.split('\n\n')[0]); } catch { data = first; }
+    return { error: Boolean(result.isError), text, data };
+  };
+  const names = (await client.listTools()).tools.map((item) => item.name);
+  return { client, call, names, token };
+}
+const stored = async (id: string) => (await db().collection('pages').findOne({ pageId: id }))?.page as WorkspacePage;
+async function create(call: (name: string, args: Record<string, unknown>) => Promise<Reply>, page: Record<string, unknown>): Promise<string> {
+  const reply = await call('create_pages', { pages: [page] });
+  expect(reply.error, reply.text).toBe(false);
+  return reply.data.created[0].id;
+}
+
+beforeEach(() => {
+  state.database = createMemoryDatabase();
+  process.env.KNOTE_SESSION_SECRET = 'x'.repeat(40);
+});
 
 describe('MCP authorization', () => {
-  it('requires a same-origin signed-in session for key management and a bearer key for tools', async () => {
-    expect((await post(issue, { origin }, settings)).status).toBe(401);
-    expect((await post(issue, { ...headers, origin: 'https://other.example' }, settings)).status).toBe(403);
-    expect((await post({}, headers)).status).toBe(401);
-    expect(db.replaceOne).not.toHaveBeenCalled();
+  it('requires a same-origin signed-in session for keys and a bearer key for tools', async () => {
+    const issue = { client: 'Codex', action: 'issue', access: 'read' };
+    expect((await request('/api/mcp/access', issue, { origin })).status).toBe(401);
+    expect((await request('/api/mcp/access', issue, { origin: 'https://other.example', cookie: 'ana' })).status).toBe(403);
+    expect((await access('ana', { action: 'issue', access: 'create' })).status).toBe(400);
+    expect((await access('ana', { action: 'issue' })).status).toBe(400);
+    expect((await request('/api/mcp', {}, { cookie: 'ana' })).status).toBe(401);
+  });
+  it('stores only a hash and stops working when revoked or expired', async () => {
+    const { token } = await connect();
+    const bearer = { authorization: `Bearer ${token}` };
+    const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
+    expect(JSON.stringify(await db().collection('mcp_grants').findOne({}))).not.toContain(token);
+    expect((await request('/api/mcp', ping, bearer)).status).toBe(200);
+    await db().collection('mcp_grants').updateOne({}, { $set: { expires: Date.now() - 1 } });
+    expect((await request('/api/mcp', ping, bearer)).status).toBe(401);
+    const second = await connect();
+    await access('ana', { action: 'revoke' });
+    expect((await request('/api/mcp', ping, { authorization: `Bearer ${second.token}` })).status).toBe(401);
+  });
+  it('offers only the tools of each level, and old keys gain nothing', async () => {
+    const read = (await connect('ana', { access: 'read' })).names;
+    const edit = (await connect('ana', { access: 'edit' })).names;
+    const full = (await connect('ana', { access: 'full' })).names;
+    expect(read).not.toContain('create_pages');
+    expect((await connect('ana', { write: false })).names).toEqual(read);
+    const old = await connect('ana', { write: true });
+    expect(old.names.filter((name) => !read.includes(name))).toEqual(['create_pages']);
+    expect(edit.filter((name) => /publish|invit|remove_from/.test(name))).toEqual([]);
+    expect(full).toEqual(expect.arrayContaining([...edit, 'publish_page', 'invite_to_page']));
+    expect((await old.call('create_pages', { pages: [{ title: 'x', parentId: 'folder' }] })).error).toBe(true);
+    expect((await old.call('delete_pages', { ids: ['x'] })).error).toBe(true);
+  });
+  it('never reaches the pages of another account', async () => {
+    const ana = await connect('ana');
+    const bea = await connect('bea');
+    const id = await create(ana.call, { title: 'Secreto', content: 'clave' });
+    for (const [name, args] of [['read_page', { id }], ['edit_content', { id, steps: [{ op: 'append', markdown: 'x' }] }], ['delete_pages', { ids: [id] }], ['publish_page', { id }], ['get_sharing', { id }],
+      ['duplicate_page', { id }], ['update_pages', { changes: [{ id, title: 'x' }] }], ['read_page', { id: `shared-${personId('ana')}-${id}` }]] as const) expect((await bea.call(name, args)).error, name).toBe(true);
+    expect((await bea.call('search', { query: 'clave' })).data.total).toBe(0);
+    await ana.call('edit_content', { id, steps: [{ op: 'append', markdown: 'más' }] });
+    const { versions } = (await ana.call('get_history')).data;
+    expect((await bea.call('restore_version', { versionId: versions[0].versionId })).error).toBe(true);
+    expect((await stored(id)).content).toContain('más');
+  });
+  it('keeps the details of a failure on the server', async () => {
+    const { call } = await connect();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const collection = db().collection.bind(db());
+    vi.spyOn(db(), 'collection').mockImplementation(((name: string) => { if (name === 'pages') throw new Error('mongodb://secret'); return collection(name); }) as never);
+    const reply = await call('list_pages');
+    expect(reply).toMatchObject({ error: true, text: 'No se pudo completar la operación en KNote.' });
+    expect(JSON.stringify(log.mock.calls)).not.toContain('secret');
+  });
+});
+
+describe('MCP tools', () => {
+  it('builds a whole structure at once and finds its way around it', async () => {
+    const { call } = await connect();
+    const { data } = await call('create_pages', { pages: [
+      { type: 'folder', title: 'Viaje', key: 'trip', icon: 'plane' },
+      { title: 'Itinerario', parentKey: 'trip', content: '# Día 1\n\nLlegada a **Kioto**' },
+      { type: 'database', title: 'Gastos', parentKey: 'trip', fields: [{ name: 'Importe', type: 'number' }, { name: 'Pagado', type: 'checkbox' }], view: 'board', entries: [
+        { title: 'Hotel', fields: { importe: 320.5, Pagado: true }, tags: ['Alojamiento'], due: '2027-01-02', priority: 'Alta', content: 'Junto a la *estación*', subtasks: [{ title: 'Confirmar', done: true }] }] },
+    ] });
+    const [folder, doc, table] = data.created;
+    expect(doc.parentId).toBe(folder.id);
+    expect((await stored(doc.id)).content).toBe('knote-rich-v1:<h1>Día 1</h1><p>Llegada a <strong>Kioto</strong></p>');
+    expect((await call('get_workspace')).text).toContain(`- [folder] Viaje (${folder.id})\n  - [doc] Itinerario`);
+    expect((await call('read_page', { id: folder.id })).text).toContain('[database] Gastos');
+    expect((await call('read_page', { id: table.id })).text).toContain('"fields":{"Importe":320.5,"Pagado":true}');
+    expect((await call('search', { query: 'kióto LLEGADA' })).data.results).toMatchObject([{ pageId: doc.id, match: 'content' }]);
+    expect((await call('search', { query: 'estacion' })).data.results).toMatchObject([{ pageId: table.id, match: 'entry', entry: 'Hotel' }]);
+    expect((await call('query_tasks', { open: true, dueTo: '2027-01-05', tag: 'alojamiento' })).data.tasks).toMatchObject([{ title: 'Hotel', page: 'Gastos', subtasks: 1 }]);
+    expect((await db().collection('user_state').findOne({ owner: 'ana' }))?.databaseViewStates[table.id].view).toBe('board');
+    expect((await call('create_pages', { pages: [{ title: 'x', content: ':::callout idea\nsin fin' }, { title: 'y' }] })).text).toContain('cerrar');
+    expect((await call('create_pages', { pages: [{ title: 'x', typo: 1 }] })).error).toBe(true);
+    expect(await db().collection('pages').find({}).toArray()).toHaveLength(3);
   });
 
-  it('scopes reads to the grant owner, blocks creation by default and checks expiry and revocation', async () => {
-    const { token } = await (await post(issue, headers, settings)).json();
-    const grant = db.replaceOne.mock.calls[0][1];
-    expect(JSON.stringify(grant)).not.toContain(token);
-    const auth = { authorization: 'Bearer ' + token };
-    db.findOne.mockResolvedValueOnce(grant).mockResolvedValueOnce(null);
-    const read = await post(call('read_note', { id: 'foreign' }), auth);
-    expect((await read.json()).result.isError).toBe(true);
-    expect(db.findOne).toHaveBeenCalledWith({ owner: 'owner-a', pageId: 'foreign' });
-    expect(db.findOne.mock.calls[0][0]).toMatchObject({ hash: grant.hash, expires: { $gt: expect.any(Number) } });
-    db.findOne.mockResolvedValueOnce(grant);
-    const create = await post(call('create_note', { title: 'X', content: 'Y' }), auth);
-    const denied = await create.json();
-    expect(denied.error || denied.result?.isError).toBeTruthy();
-    expect(db.insertOne).not.toHaveBeenCalled();
-    await post({ ...issue, action: 'revoke' }, headers, settings);
-    expect(db.deleteOne).toHaveBeenCalledWith({ owner: 'owner-a', _id: token.slice(3, 67) });
-    db.findOne.mockResolvedValueOnce(null);
-    expect((await post({}, auth)).status).toBe(401);
+  it('edits the blocks it is told to, refuses stale numbers and can be undone', async () => {
+    const { call } = await connect();
+    const id = await create(call, { title: 'Notas', content: 'uno\n\ndos\n\ntres' });
+    const formatted = 'knote-rich-v1:<p style="text-align:center">uno</p><p>dos</p><p>tres</p>';
+    await db().collection('pages').updateOne({ pageId: id }, { $set: { 'page.content': formatted } });
+    expect((await call('read_page', { id })).text).toContain('[1] uno\n[2] dos\n[3] tres');
+    expect((await call('edit_content', { id, steps: [{ op: 'delete', from: 2 }] })).text).toContain('revision');
+    const edited = await call('edit_content', { id, revision: 1, steps: [{ op: 'delete', from: 2 }, { op: 'insert_after', after: 3, markdown: '- [ ] cuatro' }, { op: 'move', from: 3, after: 0 }, { op: 'replace_text', find: 'uno', replacement: '1 & 1' }] });
+    expect(edited.data).toMatchObject({ revision: 2, length: 3, replaced: 1 });
+    expect((await stored(id)).content).toMatch(/^knote-rich-v1:<p>tres<\/p><p style="text-align:center">1 &amp; 1<\/p><ul><li data-task="false">/);
+    expect((await call('edit_content', { id, revision: 1, steps: [{ op: 'delete', from: 1 }] })).text).toContain('cambió');
+    expect((await call('edit_content', { id, steps: [{ op: 'replace_text', find: 'nada', replacement: 'x' }] })).error).toBe(true);
+    await call('restore_version', { versionId: edited.data.undoWith });
+    expect((await stored(id)).content).toBe(formatted);
+    // Undoing can also be undone.
+    expect((await call('get_history', { id })).data.versions).toHaveLength(2);
   });
 
-  it('creates only a new private document under the authorized account', async () => {
-    const { token } = await (await post({ ...issue, write: true }, headers, settings)).json();
-    db.findOne.mockResolvedValueOnce(db.replaceOne.mock.calls[0][1]);
-    const response = await post(call('create_note', { title: 'Idea', content: 'Prueba' }), { authorization: 'Bearer ' + token });
-    expect((await response.json()).result.isError).toBe(false);
-    expect(db.insertOne).toHaveBeenCalledWith(expect.objectContaining({
-      owner: 'owner-a', revision: 1, page: expect.objectContaining({ type: 'doc', title: 'Idea', parentId: null }),
-    }));
+  it('edits code by lines', async () => {
+    const { call } = await connect();
+    const id = await create(call, { type: 'code', title: 'Script', content: 'a = 1\nb = 2\nprint(a)' });
+    expect((await call('read_page', { id })).text).toContain('2\tb = 2');
+    await call('edit_content', { id, revision: 1, steps: [{ op: 'replace', from: 2, to: 3, markdown: 'if a:\n    print("$&")' }] });
+    await call('edit_content', { id, steps: [{ op: 'replace_text', find: 'a = 1\nif a', replacement: 'c = 1\nif c' }] });
+    expect((await stored(id)).content).toBe('c = 1\nif c:\n    print("$&")');
+  });
+
+  it('manages tasks, their properties and where they are', async () => {
+    const { call } = await connect();
+    const board = await create(call, { type: 'board', title: 'Tablero', fields: [{ name: 'Horas', type: 'number' }] });
+    const other = await create(call, { type: 'tasks', title: 'Lista', fields: [{ name: 'horas', type: 'number' }] });
+    const { added } = (await call('add_entries', { pageId: board, entries: [{ title: 'A', fields: { Horas: 3 }, tags: ['x', 'y'] }, { title: 'B' }] })).data;
+    const [a, b] = added.map((entry: { id: string }) => entry.id);
+    expect((await call('update_entries', { pageId: board, updates: [{ id: a, done: true, due: '2027-02-28' }] })).data.updated).toMatchObject([{ status: 'Hecho', due: '2027-02-28', title: 'A' }]);
+    for (const update of [{ due: '2027-02-30' }, { fields: { Horas: 'muchas' } }, { fields: { Nada: 1 } }]) expect((await call('update_entries', { pageId: board, updates: [{ id: a, ...update }] })).error).toBe(true);
+    await call('edit_content', { id: board, entryId: b, steps: [{ op: 'set', markdown: 'Una **idea**' }] });
+    expect((await call('read_entry', { pageId: board, entryId: b })).text).toContain('[1] Una **idea**');
+    await call('update_database', { pageId: board, renameTags: [{ name: 'x', newName: 'z' }], deleteTags: ['y'], addFields: [{ name: 'Listo', type: 'checkbox' }], view: { view: 'table', hiddenFields: ['Listo'] } });
+    expect((await stored(board)).entries[0].tags).toEqual(['z']);
+    await call('move_entries', { pageId: board, ids: [b], parentEntryId: a });
+    expect((await stored(board)).entries).toMatchObject([{ title: 'A', subtasks: [{ title: 'B' }] }]);
+    expect((await call('move_entries', { pageId: board, ids: [a], parentEntryId: b })).error).toBe(true);
+    await call('move_entries', { pageId: board, ids: [a], toPageId: other });
+    const moved = await stored(other);
+    expect((await stored(board)).entries).toEqual([]);
+    expect(moved.entries[0].fields).toEqual({ [moved.fields![0].id]: '3' });
+    const { undoWith } = (await call('delete_entries', { pageId: other, ids: [a] })).data;
+    await call('restore_version', { versionId: undoWith });
+    expect((await stored(other)).entries[0].subtasks).toHaveLength(1);
+  });
+
+  it('organises, duplicates, deletes and brings back pages', async () => {
+    const { call } = await connect();
+    const folder = await create(call, { type: 'folder', title: 'F' });
+    const [a, b] = [await create(call, { title: 'A', parentId: folder }), await create(call, { title: 'B' })];
+    await call('update_pages', { changes: [{ id: b, after: a, favorite: true, title: 'Be' }] });
+    expect(await stored(b)).toMatchObject({ parentId: folder, favorite: true, title: 'Be' });
+    expect((await call('update_pages', { changes: [{ id: folder, parentId: folder }] })).error).toBe(true);
+    expect((await call('update_pages', { changes: [{ id: b, parentId: a }] })).text).toContain('no es una carpeta');
+    const copy = (await call('duplicate_page', { id: folder })).data;
+    expect(copy.pages).toBe(3);
+    expect((await db().collection('pages').find({ 'page.parentId': copy.id }).toArray()).map((item) => item.page.title).sort()).toEqual(['A', 'Be']);
+    expect((await call('delete_pages', { ids: [folder] })).text).toContain('includeChildren');
+    const { deleted } = (await call('delete_pages', { ids: [folder], includeChildren: true })).data;
+    expect(deleted).toHaveLength(3);
+    expect(await stored(a)).toBeUndefined();
+    for (const { undoWith } of deleted) expect((await call('restore_version', { versionId: undoWith })).error).toBe(false);
+    expect((await stored(a)).parentId).toBe(folder);
+  });
+
+  it('keeps today and the look of the space', async () => {
+    const { call } = await connect();
+    const { today } = (await call('update_today', { add: [{ title: 'Uno' }, { title: 'Dos', group: 'Casa' }] })).data;
+    expect((await call('update_today', { update: [{ id: today[1].id, done: true }], delete: [today[0].id] })).data.today).toEqual([{ id: today[1].id, title: 'Dos', done: true, group: 'Casa' }]);
+    expect((await call('update_preferences', { width: 'wide' })).data.preferences).toEqual({ glass: 'balanced', width: 'wide', density: 'comfortable' });
+  });
+
+  it('stores and shows images', async () => {
+    const { call, client } = await connect();
+    const id = await create(call, { title: 'Fotos' });
+    const { image } = (await call('upload_image', { pageId: id, data: Buffer.from('foto').toString('base64'), mimeType: 'image/png', alt: 'a]b', caption: 'Pie "x"', width: 40 })).data;
+    expect((await stored(id)).content).toContain(`data-asset-id="${image.slice('knote-asset:'.length)}"`);
+    expect((await stored(id)).content).toContain('data-width="40"');
+    const seen = await client.callTool({ name: 'read_image', arguments: { assetId: image } });
+    expect(seen.content).toEqual([{ type: 'image', mimeType: 'image/png', data: Buffer.from('foto').toString('base64') }]);
+    expect((await (await connect('bea')).call('read_image', { assetId: image })).error).toBe(true);
+  });
+
+  it('publishes, invites and works on pages shared by someone else', async () => {
+    const [ana, bea] = [await connect('ana'), await connect('bea')];
+    await Promise.all(['ana', 'bea'].map((user) => handleCloudRequest(new Request(origin + '/api/live', { headers: { cookie: user } }))));
+    const id = await create(ana.call, { title: 'Plan', content: 'hola' });
+    const link = (await ana.call('publish_page', { id })).data;
+    expect(link.url).toMatch(/^https:\/\/knote\.example\/p\/[\w-]{43}$/);
+    expect((await ana.call('get_sharing', { id })).data.publicLink).toEqual(link);
+    expect((await handleCloudRequest(new Request(origin + '/api/public/' + link.url.split('/').at(-1)))).status).toBe(200);
+    await ana.call('unpublish_page', { id });
+    expect((await handleCloudRequest(new Request(origin + '/api/public/' + link.url.split('/').at(-1)))).status).toBe(404);
+
+    expect((await ana.call('invite_to_page', { id, username: '@Bea' })).data.status).toBe('pending');
+    const invitationId = /invites to «Plan» \(([\w-]+)\)/.exec((await bea.call('get_workspace')).text)![1];
+    const shared = (await bea.call('answer_invitation', { invitationId, accept: true })).data.id;
+    const edit = (await bea.call('edit_content', { id: shared, steps: [{ op: 'append', markdown: 'desde fuera' }] })).data;
+    expect((await stored(id)).content).toContain('desde fuera');
+    expect((await bea.call('update_pages', { changes: [{ id: shared, favorite: true }] })).error).toBe(true);
+    expect((await bea.call('delete_pages', { ids: [shared] })).error).toBe(true);
+    await bea.call('restore_version', { versionId: edit.undoWith });
+    expect((await stored(id)).content).not.toContain('desde fuera');
+    const { people } = (await ana.call('get_sharing', { id })).data;
+    await ana.call('remove_from_page', { id, person: people.find((person: { role: string }) => person.role === 'editor').id });
+    expect((await bea.call('read_page', { id: shared })).error).toBe(true);
+  });
+
+  it('tells the open screens of that account, and nobody else', async () => {
+    const { call } = await connect();
+    const screens = ['ana', 'bea'].map((subject) => ({ client: subject, subject, page: null, send: vi.fn(), close: vi.fn() }));
+    screens.forEach((screen) => liveConnections.set(screen.client, screen as unknown as LiveConnection));
+    await create(call, { title: 'Nueva' });
+    screens.forEach((screen) => liveConnections.delete(screen.client));
+    expect(screens[0].send).toHaveBeenCalledWith({ type: 'workspace' });
+    expect(screens[1].send).not.toHaveBeenCalled();
+  });
+
+  it('does not lose simultaneous edits', async () => {
+    const { call } = await connect();
+    const id = await create(call, { type: 'tasks', title: 'Lista' });
+    await Promise.all(Array.from({ length: 12 }, (_, index) => call('add_entries', { pageId: id, entries: [{ title: String(index) }] })));
+    expect((await stored(id)).entries).toHaveLength(12);
+  });
+
+  it('describes itself in a way every client understands', async () => {
+    const { client, call } = await connect();
+    const id = await create(call, { title: 'Doc', content: '**hola**' });
+    for (const { name, description, inputSchema, annotations } of (await client.listTools()).tools) {
+      expect(description, name).toBeTruthy();
+      expect(annotations?.title, name).toBeTruthy();
+      expect(inputSchema.type, name).toBe('object');
+      expect(JSON.stringify(inputSchema), name).not.toContain('$ref');
+    }
+    expect(client.getInstructions()).toContain('get_workspace');
+    expect((await client.listResources()).resources).toMatchObject([{ uri: `knote://page/${id}`, name: 'Doc' }]);
+    expect((await client.readResource({ uri: `knote://page/${id}` })).contents[0]).toMatchObject({ text: '# Doc\n\n**hola**' });
+    expect((await client.listPrompts()).prompts).toHaveLength(3);
+    expect(JSON.stringify(await client.getPrompt({ name: 'planificar_semana', arguments: { tema: 'el viaje' } }))).toContain('el viaje');
   });
 });
