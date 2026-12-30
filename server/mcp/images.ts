@@ -9,6 +9,9 @@ import { profileOf, ToolError, type Session } from './store.js';
 
 /** Bigger pictures do not fit in the answer of a tool. */
 const READ_LIMIT = 4 * 1024 * 1024;
+/** All the pictures of a whiteboard together, when it is turned into one, and the formats its renderer reads. */
+const BOARD_LIMIT = 24 * 1024 * 1024;
+const DRAWABLE = new Set(['image/png', 'image/jpeg', 'image/gif']);
 const PER_CALL = 30;
 const AT_ONCE = 4;
 const REDIRECTS = 5;
@@ -31,6 +34,22 @@ export async function readImage(session: Session, assetId: string): Promise<{ da
   const { asset, bytes } = await findAsset(session, assetId);
   if (bytes.length > READ_LIMIT) throw new ToolError(`La imagen pesa ${(bytes.length / 1_048_576).toFixed(1)} MB y solo se pueden leer hasta 4 MB. Ábrela en KNote.`);
   return { data: bytes.toString('base64'), mimeType: asset.contentType };
+}
+
+/** The pictures of a whiteboard, to draw it. The ones that are too heavy or cannot be read are left out. */
+export async function boardPictures(session: Session, files: Record<string, unknown>, used: ReadonlySet<string>): Promise<Map<string, string>> {
+  const pictures = new Map<string, string>();
+  let room = BOARD_LIMIT;
+  for (const [id, file] of Object.entries(files)) {
+    const source = (file as { dataURL?: unknown } | null)?.dataURL;
+    if (!used.has(id) || typeof source !== 'string') continue;
+    const bytes = source.startsWith(ASSET) ? await findAsset(session, source.slice(ASSET.length)).then((found) => found.bytes, () => null) : Buffer.from(/^data:image\/[\w+.-]+;base64,([\w+/=]+)$/.exec(source)?.[1] ?? '', 'base64');
+    const type = bytes?.length ? imageType(bytes) : null;
+    if (!bytes || !type || !DRAWABLE.has(type) || bytes.length > room) continue;
+    room -= bytes.length;
+    pictures.set(id, `data:${type};base64,${bytes.toString('base64')}`);
+  }
+  return pictures;
 }
 
 /** Pictures are kept with the page that shows them, in the space of its owner. */

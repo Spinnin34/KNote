@@ -550,6 +550,29 @@ describe('MCP tools', () => {
     expect((await stored(made)).content).toContain(dataURL);
   });
 
+  it('shows a whiteboard as a picture, whole or in part', async () => {
+    const { client, call } = await connect('ana', { access: 'edit' });
+    const image = (await call('upload_image', { data: PNG.toString('base64') })).data.image;
+    const id = await create(call, { type: 'whiteboard', title: 'Dibujo', shapes: [
+      { id: 'sol', type: 'star', text: 'Sol', color: '#ffe08a', x: 0, y: 0, width: 200, height: 200, group: 'cielo' }, { id: 'foto', type: 'image', image, x: 1000, y: 0, width: 200, height: 200 }, { type: 'arrow', from: 'sol', to: 'foto', text: 'mira' },
+    ] });
+    const look = async (args: Record<string, unknown> = {}) => {
+      const [picture, about] = (await client.callTool({ name: 'view_whiteboard', arguments: { id, ...args } })).content as { type: string; data: string; mimeType: string; text: string }[];
+      expect(picture).toMatchObject({ type: 'image', mimeType: 'image/png' });
+      const bytes = Buffer.from(picture.data, 'base64');
+      return { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20), size: bytes.length, about: JSON.parse(about.text) };
+    };
+    const whole = await look();
+    expect(whole).toMatchObject({ width: 1200, about: { covers: { x: -24, y: -24, width: 1248, height: 248 } } });
+    expect(whole.about.notes).toBeUndefined();
+    expect((await look({ only: ['cielo'], size: 400 }))).toMatchObject({ width: 400, about: { covers: { width: 248 } } });
+    expect((await look({ area: { x: 0, y: 0, width: 100, height: 50 } })).about.covers).toEqual({ x: -24, y: -24, width: 148, height: 98 });
+    expect((await call('view_whiteboard', { id, only: ['nada'] })).text).toContain('No hay ningún elemento');
+    expect((await call('view_whiteboard', { id: await create(call, { title: 'Doc' }) })).text).toContain('no es una pizarra');
+    expect((await call('view_whiteboard', { id: await create(call, { type: 'whiteboard', title: 'Vacía' }) })).text).toBe('(empty board)');
+    expect((await (await connect('bea')).call('view_whiteboard', { id })).error).toBe(true);
+  });
+
   it('does not fill a whiteboard with sticky notes unless they were asked for', async () => {
     const { call } = await connect();
     const notes = (count: number) => Array.from({ length: count }, (_, index) => ({ type: 'note', text: String(index) }));
@@ -622,7 +645,7 @@ describe('MCP tools', () => {
       expect(reply.error, `${name}: ${reply.text}\n${source}`).toBe(false);
     }
     // Every tool it talks about exists, and it leaves none of them out.
-    const mentioned = new Set(guide.match(/\b(?:read|get|list|query|create|update|edit|duplicate|delete|restore|add|move|draw|upload|publish|unpublish|invite|remove|answer)_[a-z_]+\b/g));
+    const mentioned = new Set(guide.match(/\b(?:read|get|list|query|create|update|edit|duplicate|delete|restore|add|move|draw|view|upload|publish|unpublish|invite|remove|answer)_[a-z_]+\b/g));
     expect([...mentioned].filter((name) => !names.includes(name))).toEqual([]);
     expect(names.filter((name) => name !== 'read_guide' && !mentioned.has(name) && !guide.includes(name))).toEqual([]);
     expect(JSON.stringify(await client.readResource({ uri: 'knote://guide/tasks' }))).toContain('Por hacer');

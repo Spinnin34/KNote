@@ -29,7 +29,7 @@ const WORDS: Record<string, (amount?: number) => Words> = {
   read_guide: () => ['Consultando la guía', 'Consultó la guía'], get_workspace: () => ['Mirando tu espacio', 'Miró tu espacio'], get_profile: () => ['Consultando la cuenta', 'Consultó la cuenta'],
   list_pages: () => ['Mirando tus páginas', 'Miró tus páginas'], search: () => ['Buscando en tus páginas', 'Buscó en tus páginas'], fetch: () => ['Leyendo', 'Leyó'], read_page: () => ['Leyendo', 'Leyó'],
   read_entry: () => ['Leyendo una tarea de', 'Leyó una tarea de'], query_tasks: () => ['Revisando tus tareas', 'Revisó tus tareas'], query_database: () => ['Calculando en', 'Consultó'],
-  read_image: () => ['Mirando una imagen', 'Miró una imagen'], get_history: () => ['Consultando el historial', 'Consultó el historial'], get_sharing: () => ['Mirando con quién se comparte', 'Miró con quién se comparte'],
+  read_image: () => ['Mirando una imagen', 'Miró una imagen'], view_whiteboard: () => ['Mirando', 'Miró'], get_history: () => ['Consultando el historial', 'Consultó el historial'], get_sharing: () => ['Mirando con quién se comparte', 'Miró con quién se comparte'],
   create_pages: (amount) => [`Creando ${count(amount, 'página', 'páginas')}`, `Creó ${count(amount, 'página', 'páginas')}`], update_pages: (amount) => [`Organizando ${count(amount, 'página', 'páginas')}`, `Organizó ${count(amount, 'página', 'páginas')}`],
   edit_content: () => ['Escribiendo en', 'Editó'], duplicate_page: () => ['Duplicando', 'Duplicó'], delete_pages: (amount) => [`Eliminando ${count(amount, 'página', 'páginas')}`, `Eliminó ${count(amount, 'página', 'páginas')}`],
   compare_versions: () => ['Comparando versiones', 'Comparó versiones'], save_checkpoint: () => ['Guardando un punto al que volver', 'Guardó un punto al que volver'], go_back: () => ['Volviendo a un punto anterior', 'Volvió a un punto anterior'],
@@ -41,8 +41,8 @@ const WORDS: Record<string, (amount?: number) => Words> = {
   answer_invitation: () => ['Respondiendo a una invitación', 'Respondió a una invitación'],
 };
 /** These end where the name of the page goes. */
-const PLACED = new Set(['fetch', 'read_page', 'read_entry', 'query_database', 'edit_content', 'duplicate_page', 'add_entries', 'update_entries', 'move_entries', 'delete_entries', 'update_database', 'draw_whiteboard', 'upload_image', 'publish_page', 'unpublish_page', 'invite_to_page', 'remove_from_page']);
-const READS = /^(read_|get_|list_|query_|compare_|search$|fetch$)/;
+const PLACED = new Set(['fetch', 'read_page', 'read_entry', 'query_database', 'edit_content', 'duplicate_page', 'add_entries', 'update_entries', 'move_entries', 'delete_entries', 'update_database', 'draw_whiteboard', 'view_whiteboard', 'upload_image', 'publish_page', 'unpublish_page', 'invite_to_page', 'remove_from_page']);
+const READS = /^(read_|view_|get_|list_|query_|compare_|search$|fetch$)/;
 export const agentReads = (tool: string): boolean => READS.test(tool);
 export const agentKnows = (tool: string): boolean => tool in WORDS;
 

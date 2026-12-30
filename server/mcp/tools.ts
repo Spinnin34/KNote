@@ -14,8 +14,9 @@ import { sharedPageRef } from '../../src/domain/live/shared-pages.js';
 import { applyKit, KIT_BASE_IDS, KIT_BASES, KIT_PIECE_IDS, KIT_PIECES, kitProblem, type Kit } from '../../src/domain/database/kit.js';
 import { entryStage, pagePriorities } from '../../src/domain/database/properties.js';
 import { activeViewOf, ruleValues, VIEW_TYPES, withValues } from '../../src/domain/database/views.js';
-import { addShapes, changeShapes, checkNotes, FONTS, HEADS, type Head, describeScene, readScene, removeShapes, sceneText } from './board.js';
+import { addShapes, changeShapes, checkNotes, elementsNamed, FONTS, HEADS, type Head, describeScene, readScene, removeShapes, sceneText } from './board.js';
 import { FIGURE_NAMES } from './figures.js';
+import { photograph, roomOfAll } from './picture.js';
 import { comparePages } from './changes.js';
 import { CHECKPOINTS, goBack, listCheckpoints, pageInCheckpoint, saveCheckpoint, sinceCheckpoint } from './checkpoints.js';
 import {
@@ -23,7 +24,7 @@ import {
 } from './database.js';
 import { addEntries, adoptEntry, buildEntry, describeEntry, ENTRY_PAGES, entryTags, findEntry, mergeEntries, moveEntry, removeEntry, requireEntries, updateEntry } from './entries.js';
 import { GUIDE, GUIDE_IDS, guideIndex, guideText } from './guide.js';
-import { ASSET, downloadImage, readImage, resolvePictures } from './images.js';
+import { ASSET, boardPictures, downloadImage, readImage, resolvePictures } from './images.js';
 import { blocksContent, contentBlocks, contentMarkdown, contentText, markdownToContent, markdownToHtml, replaceInHtml } from './markdown.js';
 import {
   allPages, changePage, changeState, clone, deletePages, insertPages, isSafeError, liveLibrary, ownPages, pageHistory, profileOf, readPage, readState, readVersion, restoreVersion, ToolError,
@@ -44,7 +45,7 @@ export const INSTRUCTIONS = `KNote is the user's personal workspace: folders, do
 - Boards, tables, calendars and task lists hold entries with status (Por hacer, En curso, Hecho, or the ones of the page), priority (Baja, Media, Alta, Urgente, or the ones of the page), due date (YYYY-MM-DD), tags, custom fields, a Markdown description and subtasks. "Today" is a separate short list.
 - Boards and tables do much more than tasks: catalogues with prices, budgets, sales, stock, content calendars, benchmarks. They have typed properties (currency, percent, select, date, rating, image, formula…), statuses and priorities you can add, rename and reorder, and saved views (table, board, gallery, list, calendar, chart, dashboard) whose order and tabs you decide. create_pages and update_database can put one together from a kit of pieces, update_database changes everything and query_database filters, adds up and reads charts. add_entries with matchBy updates rows that already exist, and update_entries with where and set changes many at once. When an answer has «notes», something will not look as expected: fix it. Read the tables topic first, and the charts topic before comparing results or drawing figures.
 - Colours are always hex, strong (#ff4d6d, #338ced) or pastel (#ffc9a3, #d3c2ff), never dull greys: icons (iconColor), statuses, priorities, options, tags, callouts and shapes. Give each new page an icon with its colour, and each choice a different one.
-- For diagrams, draw_whiteboard places shapes by itself when you leave out x and y and connect them with arrows. Build boards with shapes, titles, arrows and images. Sticky notes only when the user asks for them.
+- For diagrams, draw_whiteboard places shapes by itself when you leave out x and y and connect them with arrows. Build boards with shapes, titles, arrows and images. Sticky notes only when the user asks for them. After drawing, look at it with view_whiteboard and correct it before saying it is done.
 - Pictures go anywhere: documents, descriptions, image properties, covers and whiteboards. upload_image takes a web address, or gives you a command to send a file of the computer. Whiteboards, covers and image properties also take the https address directly.
 - There is a history, as in git. get_history says what agents changed, when and which lines; look there first when the user asks what was done or something looks wrong. compare_versions shows a change whole, restore_version undoes one, and go_back takes many pages back at once. Before a big change (reorganising, rewriting, deleting, several pages) call save_checkpoint. Everything can be undone for 30 days: say so when you delete something.
 - Write in the user's language. Publishing a page or inviting people exposes private content: do it only when the user asks for it.
@@ -450,6 +451,29 @@ export function createServer(session: Session): McpServer {
     return { content: [{ type: 'image', ...image }] };
   });
 
+  tool('read', 'view_whiteboard', 'Ver una pizarra', 'Look at a whiteboard as a picture, as the user sees it (in light colours). Do it after drawing, to find what overlaps, sticks out or does not look like what it should, and fix it with draw_whiteboard. The text of the answer says which board coordinates the picture covers.', {
+    id, only: z.array(z.string().min(1).max(64)).min(1).max(100).optional().describe('Get close to these shapes, by id or by name of group. What is around them is also seen'),
+    area: z.strictObject({ x: z.number(), y: z.number(), width: z.number().min(10).max(100_000), height: z.number().min(10).max(100_000) }).optional().describe('Get close to this part of the board, in its coordinates'),
+    size: z.number().int().min(200).max(2_000).default(1_200).describe('Longest side in pixels. For small texts in a big board, better look at one part'),
+  }, async ({ id: pageId, only, area, size }) => {
+    if (only && area) throw new ToolError('Pasa «only» o «area», no las dos.');
+    const { page, revision: current } = await readPage(session, pageId);
+    if (page.type !== 'whiteboard') throw new ToolError(`«${plainTitle(page)}» no es una pizarra.`);
+    const scene = readScene(page.content);
+    const present = scene.elements.filter((element) => !element.isDeleted);
+    if (!present.length) return '(empty board)';
+    const used = new Set(present.map((element) => String(element.fileId ?? '')));
+    used.delete('');
+    const pictures = await boardPictures(session, scene.files ?? {}, used);
+    const { png, view, scale } = await photograph(scene, area ?? roomOfAll(only ? elementsNamed(scene, only) : present), size, pictures);
+    const [x, y, width, height] = [view.x, view.y, view.width, view.height].map(Math.round);
+    const missing = used.size - pictures.size;
+    return { content: [{ type: 'image', data: png.toString('base64'), mimeType: 'image/png' }, { type: 'text', text: JSON.stringify({
+      id: pageId, title: plainTitle(page), revision: current, covers: { x, y, width, height }, pixelsPerUnit: Math.round(scale * 1_000) / 1_000,
+      ...(missing ? { notes: [`${missing} image(s) of the board appear as a grey box with a cross: they are WebP, too heavy or no longer there. See them with read_image`] } : {}),
+    }) }] };
+  });
+
   tool('read', 'get_history', 'Ver el historial', 'Like git log: every change agents made in the last 30 days, newest first, with who made it, when and which lines it added (+) and removed (-). Without an id, the whole workspace, including deleted pages, and the checkpoints saved. editedByHandAfter: the user also changed that page after that point. See the whole change with compare_versions; undo with restore_version or go_back.', {
     id: id.optional(), limit: z.number().int().min(1).max(100).default(20),
   }, async ({ id: pageId, limit }) => ({ versions: await pageHistory(session, pageId, limit), ...(pageId ? {} : { checkpoints: await listCheckpoints(session) }) }));
@@ -842,7 +866,7 @@ export function createServer(session: Session): McpServer {
 
   // ---- Whiteboards and images
 
-  tool('edit', 'draw_whiteboard', 'Dibujar en una pizarra', 'Draw on a whiteboard: flowcharts, mind maps, diagrams, mood boards with images, and also free drawings and illustrations: figures (star, heart, cloud, cylinder…), polygons, freehand strokes and SVG paths, with colours, thickness, opacity and rotation. Explain with shapes, titles, arrows and images, not with sticky notes. Shapes without x and y are laid out automatically following the arrows. Also changes, moves or deletes what is there (ids from read_page). Order: remove, update, add.', {
+  tool('edit', 'draw_whiteboard', 'Dibujar en una pizarra', 'Draw on a whiteboard: flowcharts, mind maps, diagrams, mood boards with images, and also free drawings and illustrations: figures (star, heart, cloud, cylinder…), polygons, freehand strokes and SVG paths, with colours, thickness, opacity and rotation. Explain with shapes, titles, arrows and images, not with sticky notes. Shapes without x and y are laid out automatically following the arrows. Afterwards look at the result with view_whiteboard and fix what is wrong. Also changes, moves or deletes what is there (ids from read_page). Order: remove, update, add.', {
     id, add: z.array(shape).max(500).default([]), direction: z.enum(['down', 'right']).default('down').describe('Which way the automatic layout grows'),
     update: z.array(z.strictObject({ id: z.string(), text: z.string().max(5_000).optional(), x: z.number().optional(), y: z.number().optional(), width: z.number().min(1).max(20_000).optional(), height: z.number().min(1).max(20_000).optional(), ...shapeStyle, layer: z.enum(['front', 'back']).optional().describe('Over or under everything else') })).max(500).default([]).describe('By id, or by the name of a group, to move it, resize it or change its colours whole'),
     remove: z.array(z.string()).max(1_000).default([]).describe('Ids or names of groups'), clear: z.boolean().default(false).describe('Empty the board first'), stickyNotes,

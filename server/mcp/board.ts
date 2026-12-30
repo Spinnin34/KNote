@@ -654,6 +654,12 @@ function order(scene: Scene): void {
   } catch { generateNKeysBetween(null, null, elements.length).forEach((key, at) => { elements[at].index = key; }); }
 }
 
+/** The elements behind some ids or names of groups, with their parts and texts. */
+export function elementsNamed(scene: Scene, names: readonly string[]): BoardElement[] {
+  const board = new Board(scene);
+  return names.flatMap((name) => { const members = board.byId.has(name) ? [] : board.group(name); return (members.length ? members : [board.shape(name)]).flatMap((shape) => board.pieces(shape)); });
+}
+
 /** What is on a board, in the same words used to draw on it. */
 export function describeScene(scene: Scene): Record<string, unknown>[] {
   const board = new Board(scene);

@@ -496,7 +496,7 @@ These work like a rectangle: they hold \`text\`, arrows join them and the layout
 
 ${FIGURE_NAMES.join(', ')}.
 
-Use the one that means something: cylinder for a database, document for a file, cloud for the internet or an outside service, speech for what someone says, parallelogram for data that goes in or out, hexagon for a preparation, burst to call attention.
+Use the one that means something: cylinder for a database, document for a file, cloud for the internet or an outside service, speech for what someone says, parallelogram for data that goes in or out, hexagon for a preparation, burst to call attention. check, lightning, moon and cross are for looking at: their text does not fit well inside, so put it beside them.
 
 \`\`\`json create_pages
 { "pages": [{ "type": "whiteboard", "title": "Arquitectura", "shapes": [
@@ -574,7 +574,19 @@ read_page returns its shapes with id, position and text, and images with their \
 { "id": "WHITEBOARD_ID", "add": [{ "type": "star", "group": "cielo", "x": 0, "y": 0, "width": 60, "height": 60, "color": "#ffe08a" }], "update": [{ "id": "a", "angle": 15, "opacity": 60, "layer": "back" }] }
 \`\`\`
 
-After drawing, read_page says where everything ended up. You do not see the picture: check with the numbers that nothing important overlaps, and tell the user it may need adjusting.
+## Looking at it
+
+view_whiteboard shows the board as a picture. After drawing, always look, correct with \`update\` and look again, until it is right. Two or three rounds are normal in an illustration.
+
+\`\`\`json view_whiteboard
+{ "id": "WHITEBOARD_ID", "only": ["a"], "size": 800 }
+\`\`\`
+
+- Without \`only\` or \`area\`, the whole board. In a big one, get close to each part: small texts are not readable from afar.
+- \`covers\` says which part of the board the picture is, and \`pixelsPerUnit\` its scale. A thing at pixel 300 is at \`covers.x + 300 / pixelsPerUnit\`.
+- Check that no text is cut or sticks out, that nothing covers what matters, that arrows arrive where they should, and that a drawing looks like what it is.
+- Emojis and Chinese, Japanese or Korean letters leave a gap in the picture, but the user does see them.
+- The user may see it in dark: KNote then inverts the colours of the shapes by itself.
 
 New shapes go below what is there. To rearrange a whole diagram, draw it again with \`clear: true\`. Do not do that to a drawing made by the user unless they ask for it.`,
   },
