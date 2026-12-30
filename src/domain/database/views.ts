@@ -1,5 +1,5 @@
 import type {
-  BoardStatus, ChartSettings, DatabaseView, DatabaseViewState, DatabaseViewType, FilterOperator, FilterRule, Measure, PageEntry, SortRule, SummaryKind, Tone, WorkspacePage,
+  BoardStatus, ChartSettings, ChartSize, DatabaseView, DatabaseViewState, DatabaseViewType, FilterOperator, FilterRule, Measure, PageEntry, SortRule, SummaryKind, Tone, WorkspacePage,
 } from '../workspace/types';
 import {
   applyStage, entryStage, entryText, findProperty, fold, formatDay, formatNumber, isNumericField, pageProperties, propertyChoices, propertyText, propertyValue, setPropertyValue, toNumber,
@@ -71,6 +71,22 @@ export function dashboardPanels(page: Pick<WorkspacePage, 'views'>, view: Pick<D
   const charts = (page.views ?? []).filter((item) => item.type === 'chart');
   return view.panels ? view.panels.flatMap((id) => charts.find((item) => item.id === id) ?? []) : charts;
 }
+/** A line of a dashboard has six parts. */
+export const CHART_SPANS: Record<ChartSize, number> = { small: 2, medium: 3, wide: 4, large: 6 };
+export const CHART_SIZE_LABELS: Record<ChartSize, string> = { small: 'Un tercio', medium: 'La mitad', wide: 'Dos tercios', large: 'Todo el ancho' };
+export const sizeOfSpan = (span: number): ChartSize => (Object.keys(CHART_SPANS) as ChartSize[]).reduce((best, size) => Math.abs(CHART_SPANS[size] - span) < Math.abs(CHART_SPANS[best] - span) ? size : best);
+/** How many parts each chart takes. A width somebody chose is kept as it is; the others share the room left in their line. */
+export function dashboardSpans(charts: readonly Pick<DatabaseView, 'size' | 'chart'>[]): number[] {
+  const spans = charts.map((item) => CHART_SPANS[item.size ?? (item.chart?.style === 'number' ? 'small' : 'medium')]);
+  for (let start = 0; start < spans.length;) {
+    let end = start;
+    let line = 0;
+    while (end < spans.length && line + spans[end] <= 6) { line += spans[end]; end += 1; }
+    for (let index = end - 1; index >= start && line < 6; index -= 1) if (!charts[index].size) { spans[index] += 6 - line; line = 6; }
+    start = end;
+  }
+  return spans;
+}
 /** The ones with a tab. There is always one, even when all were put away. */
 export function tabViews(views: readonly DatabaseView[], active?: string): DatabaseView[] {
   const shown = views.filter((view) => !view.tucked || view.id === active);
@@ -140,7 +156,7 @@ export function normalizeViews(value: unknown): DatabaseView[] | undefined {
       sorts: (Array.isArray(raw.sorts) ? raw.sorts : []).flatMap((rule: unknown): SortRule[] => isRecord(rule) && typeof rule.property === 'string' ? [{ property: rule.property, direction: rule.direction === 'desc' ? 'desc' : 'asc' }] : []).slice(0, 10),
       hidden: texts(raw.hidden),
       ...Object.fromEntries((['groupBy', 'colorBy', 'dateBy', 'cover'] as const).flatMap((key) => typeof raw[key] === 'string' && raw[key] ? [[key, raw[key]]] : [])),
-      ...(['small', 'medium', 'large'].includes(String(raw.size)) ? { size: raw.size as DatabaseView['size'] } : {}), ...(raw.hideEmpty === true ? { hideEmpty: true } : {}),
+      ...(Object.hasOwn(CHART_SPANS, String(raw.size)) ? { size: raw.size as DatabaseView['size'] } : {}), ...(raw.hideEmpty === true ? { hideEmpty: true } : {}),
       ...(measure ? { measure } : {}), ...(chart ? { chart } : {}), ...(Array.isArray(raw.panels) ? { panels: texts(raw.panels, 50) } : {}), ...(raw.tucked === true ? { tucked: true } : {}), ...(typeof raw.totals === 'boolean' ? { totals: raw.totals } : {}),
       ...(typeof raw.icon === 'string' && raw.icon ? { icon: raw.icon.slice(0, 60) } : {}), ...(typeof raw.note === 'string' && raw.note.trim() ? { note: raw.note.slice(0, 500) } : {}),
       ...(isRecord(raw.summaries) ? { summaries: Object.fromEntries(Object.entries(raw.summaries).filter(([, kind]) => SUMMARY_KINDS.includes(kind as SummaryKind))) as Record<string, SummaryKind> } : {}),

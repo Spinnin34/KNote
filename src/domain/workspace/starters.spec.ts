@@ -23,7 +23,7 @@ describe('starter templates', () => {
   });
 
   it('counts its dates from the day it is added, across months', () => {
-    const agenda = buildStarter('personal', new Date(2026, 11, 29, 23, 30)).pages.find((page) => page.type === 'calendar');
+    const agenda = buildStarter('personal', new Date(2026, 11, 29, 23, 30)).pages.find((page) => page.views?.[0].type === 'calendar');
     expect(agenda?.entries.map((entry) => entry.due)).toEqual(['2026-12-30', '2027-01-02', '2027-01-05', '2027-01-09']);
   });
 

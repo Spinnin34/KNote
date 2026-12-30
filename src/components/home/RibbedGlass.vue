@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { wantsLessMotion } from '@/lib/accessibility';
 
 /** A band of light seen through ribbed glass, in the colours of the pencil: white, ink and red. */
+const props = defineProps<{ /** Another colour for the red of the ribbon, as #rrggbb. */ tone?: string }>();
 const canvas = ref<HTMLCanvasElement | null>(null);
 const RIB = 74;
 
 const VERTEX = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
 const FRAGMENT = `precision highp float;
-uniform vec2 size;uniform float ribs;uniform float time;
+uniform vec2 size;uniform float ribs;uniform float time;uniform vec3 red;uniform vec3 deep;uniform vec3 blush;
 vec3 mixAt(vec3 a,vec3 b,float from,float to,float v){return mix(a,b,smoothstep(from,to,v));}
 void main(){
   vec2 uv=gl_FragCoord.xy/size;
@@ -18,7 +19,7 @@ void main(){
   float across=(rib+.5)/ribs;
   float crest=.47+across*.22+.035*sin(across*5.2+time*.32)+.02*sin(across*11.-time*.21);
   float v=(crest-bend-uv.y)/.56;
-  vec3 ink=vec3(.039,.039,.043),paper=vec3(.98,.95,.95),red=vec3(.93,.11,.18),deep=vec3(.42,.0,.09),blush=vec3(1.,.53,.56);
+  vec3 ink=vec3(.039,.039,.043),paper=vec3(.98,.95,.95);
   vec3 c=ink;
   c=mixAt(c,paper,.0,.15,v);
   c=mixAt(c,ink,.17,.30,v);
@@ -34,6 +35,15 @@ void main(){
   gl_FragColor=vec4(c+(grain-.5)*.022,1.);
 }`;
 
+/** The ribbon, its shade and its light. */
+function ribbon(tone = ''): [number[], number[], number[]] {
+  if (!/^#[\da-f]{6}$/i.test(tone)) return [[.93, .11, .18], [.42, 0, .09], [1, .53, .56]];
+  const color = [1, 3, 5].map((at) => Number.parseInt(tone.slice(at, at + 2), 16) / 255);
+  return [color, color.map((part) => part * .38), color.map((part) => part + (1 - part) * .48)];
+}
+
+let repaint = () => {};
+watch(() => props.tone, () => repaint());
 let stop = () => {};
 onMounted(() => {
   const element = canvas.value;
@@ -56,6 +66,7 @@ onMounted(() => {
   gl.vertexAttribPointer(gl.getAttribLocation(program, 'p'), 2, gl.FLOAT, false, 0, 0);
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   const [size, ribs, time] = [uniform('size'), uniform('ribs'), uniform('time')];
+  const inks = ['red', 'deep', 'blush'].map(uniform);
 
   let frame = 0;
   let last = 0;
@@ -65,6 +76,7 @@ onMounted(() => {
     gl.uniform2f(size, element.width, element.height);
     gl.uniform1f(ribs, Math.max(5, Math.round(element.clientWidth / RIB)));
     gl.uniform1f(time, now / 1000);
+    ribbon(props.tone).forEach((color, index) => gl.uniform3fv(inks[index], color));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     element.dataset.ready = 'true';
   };
@@ -75,6 +87,7 @@ onMounted(() => {
     if (now - last > 30) { last = now; draw(now); }
     frame = requestAnimationFrame(tick);
   };
+  repaint = () => draw(last);
   const wake = () => { if (!frame) frame = requestAnimationFrame(tick); };
   const resize = new ResizeObserver(() => {
     const scale = Math.min(window.devicePixelRatio || 1, 1.5);
@@ -106,7 +119,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="ribbed-glass" aria-hidden="true"><canvas ref="canvas" /></div>
+  <div class="ribbed-glass" aria-hidden="true" :style="tone ? { '--ribbon': tone } : undefined"><canvas ref="canvas" /></div>
 </template>
 
 <style scoped>
@@ -114,7 +127,7 @@ onBeforeUnmount(() => {
   position: absolute; z-index: -1; inset: 0; overflow: hidden;
   background:
     repeating-linear-gradient(90deg, rgb(255 255 255 / .1) 0 1px, transparent 1px 3.4rem, rgb(0 0 0 / .3) 4.6rem),
-    linear-gradient(176deg, #0a0a0b 56%, #f7f1f1 65%, #0a0a0b 72%, #e81c2d 81%, #ff8a92 95%, #6b0017);
+    linear-gradient(176deg, #0a0a0b 56%, #f7f1f1 65%, #0a0a0b 72%, var(--ribbon, #e81c2d) 81%, color-mix(in oklab, var(--ribbon, #e81c2d) 55%, white) 95%, color-mix(in oklab, var(--ribbon, #e81c2d) 40%, black));
 }
 canvas { display: block; width: 100%; height: 100%; opacity: 0; }
 canvas[data-ready] { opacity: 1; }

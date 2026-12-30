@@ -268,7 +268,6 @@ button[id^="page-icon-"][id$="-trigger"]:hover { transform: scale(1.06); backgro
 .knote-canvas--board .knote-page-heading { margin-bottom: 1rem; }
 .knote-canvas--board .knote-page-heading h1 { margin-top: .4rem; }
 .knote-canvas--board .knote-page-heading > p { margin-top: .2rem; line-height: 1.45; }
-.knote-canvas--calendar { width: min(100%, 72rem); }
 
 .knote-sidebar > footer { border-top: 0 !important; }
 .knote-workspace-heading--footer { border: 0 !important; }
@@ -300,12 +299,6 @@ button[id^="page-icon-"][id$="-trigger"] svg { width: 3.15rem; height: 3.15rem; 
 .knote-board-card-content { margin: .5rem 0 0; color: var(--balsa-role-secondary); font-size: .8rem; line-height: 1.55; }
 .knote-table-toolbar { margin-bottom: .9rem; font-size: .82rem; }
 .knote-table-toolbar [data-balsa="button"] { min-height: 2.45rem; }
-.knote-calendar-view { grid-template-columns: minmax(20rem, 1fr) minmax(18rem, .9fr); gap: 2rem; }
-.knote-calendar-agenda h2 { font-size: 1.15rem; white-space: nowrap; }
-.knote-agenda-heading > div { min-width: 0; }
-.knote-agenda-heading > [data-balsa="button"] { flex: 0 0 auto; white-space: nowrap; }
-.knote-agenda-list > li { border-radius: .55rem; cursor: pointer; transition: background-color 90ms ease; }
-.knote-agenda-list > li:hover, .knote-agenda-list > li:focus-visible { background: color-mix(in oklab, var(--balsa-role-surface) 50%, transparent); }
 
 .knote-entry-drawer[data-balsa="drawer"] { border: 1px solid color-mix(in oklab, var(--balsa-role-foreground) 14%, transparent) !important; background: color-mix(in oklab, var(--balsa-role-surface) 94%, var(--balsa-role-background)) !important; box-shadow: -18px 0 65px color-mix(in oklab, var(--balsa-role-background) 48%, transparent) !important; backdrop-filter: blur(28px) saturate(145%); }
 .knote-entry-drawer::backdrop { background: color-mix(in oklab, var(--balsa-role-background) 35%, transparent) !important; backdrop-filter: blur(1px); }
@@ -321,13 +314,12 @@ button[id^="page-icon-"][id$="-trigger"] svg { width: 3.15rem; height: 3.15rem; 
 
 @media (max-width: 940px) {
   .knote-board { grid-template-columns: repeat(3, minmax(14rem, 1fr)); overflow-x: auto; padding-bottom: .65rem; }
-  .knote-calendar-view { grid-template-columns: minmax(17rem, 1fr) minmax(15rem, .9fr); gap: 1rem; }
 }
 @media (max-width: 680px) {
-  .knote-canvas--home, .knote-canvas--board, .knote-canvas--calendar { width: 100%; }
+  .knote-canvas--home, .knote-canvas--board { width: 100%; }
 
   .knote-board { grid-template-columns: repeat(3, minmax(15rem, 1fr)); }
-  .knote-calendar-view { grid-template-columns: 1fr; }
+
   .knote-entry-detail-properties { grid-template-columns: 1fr; }
   .knote-block-editor { min-height: 7rem; }
   .knote-page-banner { min-height: 13rem; }

@@ -1,6 +1,7 @@
 import { mapOffset, sequenceEdits, textHunks } from '@/domain/live/text-merge';
 
-const isTable = (node: Element): boolean => node.classList.contains('knote-table-block');
+/** Blocks whose content is data: they are told what changed instead of being patched. */
+const isTable = (node: Element): boolean => node.classList.contains('knote-table-block') || node.classList.contains('knote-component');
 
 function parse(html: string): DocumentFragment {
   const template = document.createElement('template');
@@ -139,7 +140,7 @@ export function patchCell(cell: HTMLElement, html: string): void {
   patchChildren(cell, current, Array.from(before.childNodes), Array.from(after.childNodes), () => undefined);
 }
 
-const skipped = '.knote-table-component-tools, .knote-toc, .knote-callout-icon';
+const skipped = '.knote-table-component-tools, .knote-table-add, .knote-component, .knote-toc, .knote-callout-icon';
 function* writtenText(root: HTMLElement): Generator<Text> {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (node) => node.parentElement?.closest(skipped) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
   while (walker.nextNode()) yield walker.currentNode as Text;

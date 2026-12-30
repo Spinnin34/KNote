@@ -12,7 +12,6 @@ import Avatar from '@/components/ui/Avatar.vue';
 import Badge from '@/components/ui/Badge.vue';
 import Breadcrumb from '@/components/ui/Breadcrumb.vue';
 import Button from '@/components/ui/Button.vue';
-import Calendar from '@/components/ui/Calendar.vue';
 import Card from '@/components/ui/Card.vue';
 import Collapsible from '@/components/ui/Collapsible.vue';
 import ContextMenu from '@/components/ui/ContextMenu.vue';
@@ -59,7 +58,6 @@ import { liveContextKey, liveEntryAttributes } from '@/domain/live/context';
 import type { LiveInvitation, LivePerson } from '@/domain/live/protocol';
 import { useTouchNavigation } from '@/composables/useTouchNavigation';
 import { isSharedPageId, ownPages, personColor, sharedPageRef } from '@/domain/live/shared-pages';
-import type { CalendarModelValue } from '@/components/ui/Calendar.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import type { NavigationLink } from '@/components/ui/navigation';
 import type { SidebarGroup, SidebarItem } from '@/components/ui/Sidebar.vue';
@@ -77,6 +75,7 @@ import type { PreparedWorkspaceTransfer } from '@/lib/workspace-transfer';
 import type { DatabaseViewState, PageEntry, PageType, SidebarMode, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
 import { DATABASE_VIEWS_STORAGE_KEY, defaultPreferences, PAGE_STORAGE_KEY, PAGE_TYPE_LABELS, PREFERENCES_STORAGE_KEY, TASK_STORAGE_KEY } from '@/domain/workspace/constants';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
+import { withoutCalendarType, type NewPageKind } from '@/domain/workspace/calendar-pages';
 import { entryTags, normalizeDatabaseViewStates, normalizePages, normalizePreferences, normalizeTodayTasks, readPages, readPreferences, readTodayTasks, readDatabaseViewStates } from '@/domain/workspace/normalizers';
 import { useWorkspacePersistence } from '@/composables/useWorkspacePersistence';
 import { useCloudWorkspace } from '@/composables/useCloudWorkspace';
@@ -177,7 +176,7 @@ const detailEntryId = ref<string | null>(null);
 const entryInspectorScroll = ref<HTMLElement | null>(null);
 const newSubtaskTitle = ref('');
 const createTitle = ref('');
-const createType = ref<PageType>('doc');
+const createType = ref<NewPageKind>('doc');
 const createParentId = ref<string | null>(null);
 const quickCapture = ref('');
 const commandOpen = ref(false);
@@ -187,7 +186,6 @@ watch([createModalOpen, preferencesOpen, commandOpen, accountModalOpen], (open) 
 const commandQuery = ref('');
 watch(commandOpen, (open) => { if (open) commandQuery.value = ''; });
 watch(pageContextMenuOpen, (open) => { if (!open) scheduleSidebarClose(true); });
-const selectedDate = ref<CalendarModelValue>(new Date());
 const toasts = ref<readonly ToastItem[]>([]);
 const shareDialogOpen = ref(false);
 const conflictDialogOpen = ref(false);
@@ -259,14 +257,6 @@ const greeting = computed(() => {
   return hour < 12 ? 'Buenos días' : hour < 20 ? 'Buenas tardes' : 'Buenas noches';
 });
 const dateLabel = computed(() => new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date(currentTime.value)));
-const selectedDateIsToday = computed(() => selectedDate.value instanceof Date && selectedDate.value.toDateString() === new Date(currentTime.value).toDateString());
-const calendarEventDays = computed(() => new Set(activePage.value?.type === 'calendar'
-  ? activePage.value.entries.flatMap((entry) => entryCalendarDate(entry)?.toDateString() ?? [])
-  : []));
-const selectedDateLabel = computed(() => selectedDate.value instanceof Date
-  ? new Intl.DateTimeFormat('es-ES', { weekday: 'long', day: 'numeric', month: 'long' }).format(selectedDate.value)
-  : 'Próximas fechas');
-const entryDialogTitle = computed(() => activePage.value?.type === 'calendar' ? 'Añadir evento' : 'Añadir paso');
 const focusProject = computed(() => sortedPages.value.find((page) =>
   (page.type === 'board' || page.type === 'database') && page.entries.some((entry) => entry.status !== 'Hecho'),
 ) ?? sortedPages.value.find((page) =>
@@ -682,11 +672,11 @@ const {
   detailPage, detailEntry, detailParent, closeEntryDetails, entrySubtasks, entryDescription,
   detailSubtaskProgress, openEntryDetails, duplicateDetailEntry, deleteDetailEntry,
   updateDetailTitle, updateDetailContent, addDetailSubtask, focusNewSubtask, setDetailSubtaskTitle, setDetailSubtaskDone,
-  entryDateLabel, entryCalendarDate, entriesForSelectedDate, upcomingEntries, entryDoneChanged,
+  entryDoneChanged,
 } = useDatabaseWorkspace({
   pages, selectedId, databaseViewStates, activePage, entryInspectorOpen,
   deleteEntryModalOpen, detailPageId, detailEntryId, entryInspectorScroll,
-  newSubtaskTitle, selectedDate, touchPage, notify,
+  newSubtaskTitle, touchPage, notify,
 });
 /** What an entry has besides its title and its document, in the words of its page. */
 const detailProperties = computed(() => {
@@ -721,7 +711,6 @@ function setActive(id: string, updateHistory = true): void {
   if (page?.type === 'database' || page?.type === 'board') {
     if (!databaseViewStates.value[page.id]) databaseViewStates.value[page.id] = defaultDatabaseViewState(page);
   }
-  if (page?.type === 'calendar') selectedDate.value = new Date();
   if (updateHistory) {
     const fragment = id === 'home' ? '' : '#' + encodeURIComponent(id);
     if (window.location.hash !== fragment) pushAddress({ pageId: id }, window.location.pathname + window.location.search + fragment);
@@ -824,23 +813,20 @@ function goBreadcrumb(item: NavigationLink, event: MouseEvent): void {
   if (entryInspectorOpen.value && expandedTask.value) closeEntryDetails();
   setActive(item.link.slice(1) || 'home');
 }
-function openCreatePage(type: PageType = 'doc', parentId: string | null = activePage.value?.type === 'folder' && !activeShared.value ? activePage.value.id : null): void {
+function openCreatePage(type: NewPageKind = 'doc', parentId: string | null = activePage.value?.type === 'folder' && !activeShared.value ? activePage.value.id : null): void {
   createType.value = type;
   createParentId.value = parentId;
   createTitle.value = '';
   createModalOpen.value = true;
 }
-function dateInputValue(date: Date): string {
-  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
-}
-/** Dated entries of a calendar and steps of a list. Boards and tables create theirs in place. */
+/** The steps of a list. Boards and tables create theirs in place. */
 function openEntryModal(): void {
   const page = activePage.value;
   if (!page) return;
   entryTitle.value = '';
   entryTag.value = '';
   entryPriority.value = pagePriorities(page).some((item) => item.id === 'Media') ? 'Media' : 'Sin prioridad';
-  entryDue.value = page.type === 'calendar' && selectedDate.value instanceof Date ? dateInputValue(selectedDate.value) : '';
+  entryDue.value = '';
   entryModalOpen.value = true;
 }
 function saveEntry(close?: () => void): void {
@@ -860,20 +846,15 @@ function saveEntry(close?: () => void): void {
   close?.();
   notify('Elemento añadido', title);
 }
-function defaultEntries(type: PageType): PageEntry[] {
-  // New databases and boards start empty. Seed content is only for the demo workspace.
-  void type;
-  return [];
-}
 function submitNewPage(close?: () => void, pdf?: ImportedPdf): void {
   if (pdf) createType.value = 'doc';
-  const titles: Record<PageType, string> = { folder: 'Nueva carpeta', doc: 'Sin título', whiteboard: 'Nueva pizarra', code: 'Python', board: 'Nuevo tablero', database: 'Nueva tabla', calendar: 'Calendario', tasks: 'Lista de tareas' };
+  const titles: Record<NewPageKind, string> = { folder: 'Nueva carpeta', doc: 'Sin título', whiteboard: 'Nueva pizarra', code: 'Python', board: 'Nuevo tablero', database: 'Nueva tabla', calendar: 'Calendario', tasks: 'Lista de tareas' };
   const title = createTitle.value.trim().slice(0, 500) || pdf?.title || titles[createType.value];
   const timestamp = Date.now();
-  const page: WorkspacePage = {
+  const page = withoutCalendarType({
     id: makeId(), title, type: createType.value, parentId: createParentId.value, content: pdf?.content ?? (createType.value === 'code' ? 'print("Hola desde KNote")' : ''),
-    favorite: false, createdAt: timestamp, updatedAt: timestamp, entries: defaultEntries(createType.value),
-  };
+    favorite: false, createdAt: timestamp, updatedAt: timestamp, entries: [],
+  }) as WorkspacePage;
   pages.value.unshift(page);
   createModalOpen.value = false;
   close?.();
@@ -1231,10 +1212,6 @@ function onCommandSelect(item: { id: string }): void {
     commandOpen.value = false;
     expandedTask.value = false;
     setActive(result.page.id);
-    if (result.page.type === 'calendar' && result.entry.due) {
-      const date = new Date(result.entry.due.length === 10 ? result.entry.due + 'T12:00:00' : result.entry.due);
-      if (!Number.isNaN(date.getTime())) selectedDate.value = date;
-    }
     openEntryDetails(result.page, result.entry);
     return;
   }
@@ -1674,7 +1651,7 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <main id="knote-content" :key="selectedId" tabindex="-1" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--calendar': activePage?.type === 'calendar', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard', 'knote-canvas--tasks': activePage?.type === 'tasks', 'knote-canvas--reading': activePage?.type === 'doc' || activePage?.type === 'folder' || activePage?.type === 'tasks', 'knote-canvas--wide': activePage?.type === 'board' || activePage?.type === 'database' || activePage?.type === 'calendar' }]" @pointerdown="pressCanvas" @click.self="writeAtEnd">
+      <main id="knote-content" :key="selectedId" tabindex="-1" :class="['knote-canvas', { 'knote-canvas--home': !activePage, 'knote-canvas--board': activePage?.type === 'board' || activePage?.type === 'database', 'knote-canvas--document': activePage?.type === 'doc' || activePage?.type === 'folder', 'knote-canvas--writing': activePage?.type === 'doc', 'knote-canvas--code': activePage?.type === 'code', 'knote-canvas--whiteboard': activePage?.type === 'whiteboard', 'knote-canvas--tasks': activePage?.type === 'tasks', 'knote-canvas--reading': activePage?.type === 'doc' || activePage?.type === 'folder' || activePage?.type === 'tasks', 'knote-canvas--wide': activePage?.type === 'board' || activePage?.type === 'database' }]" @pointerdown="pressCanvas" @click.self="writeAtEnd">
         <HomeDashboard
           v-if="!activePage"
           v-model:quick-capture="quickCapture"
@@ -1759,7 +1736,7 @@ onBeforeUnmount(() => {
             <BlockEditor ref="documentEditor" :key="activePage.id + '-document-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Empieza a escribir…" class="knote-document-editor" @update:model-value="touchPage(activePage)" />
           </template>
           <template v-else>
-            <BlockEditor :key="activePage.id + '-page-content'" v-model="activePage.content" :page-id="activePage.id" :placeholder="activePage.type === 'calendar' ? 'Fechas y eventos de tu espacio…' : 'Organiza aquí el trabajo y las ideas del proyecto…'" class="knote-page-summary-editor" @update:model-value="touchPage(activePage)" />
+            <BlockEditor :key="activePage.id + '-page-content'" v-model="activePage.content" :page-id="activePage.id" :placeholder="'Organiza aquí el trabajo y las ideas del proyecto…'" class="knote-page-summary-editor" @update:model-value="touchPage(activePage)" />
 
             <template v-if="activePage.type === 'tasks'">
               <section class="knote-section knote-task-page">
@@ -1775,25 +1752,6 @@ onBeforeUnmount(() => {
                   <li v-if="!activePage.entries.length" key="empty" class="knote-empty-row">Esta lista está vacía. Añade un paso para empezar.</li>
                 </TransitionGroup>
               </section>
-            </template>
-
-            <template v-else-if="activePage.type === 'calendar'">
-              <div class="knote-calendar-view">
-                <Calendar :id="'calendar-' + activePage.id" v-model="selectedDate" label="Calendario de la página" mode="single" locale="es-ES" :week-starts-on="1" :months="1" :marked-dates="(date) => calendarEventDays.has(date.toDateString())" class="knote-calendar" />
-                <section class="knote-calendar-agenda">
-                  <div class="knote-agenda-heading"><h2>{{ selectedDateLabel }}</h2><div class="knote-section-actions"><Button v-if="!selectedDateIsToday" variant="glass" color="neutral" size="sm" @click="selectedDate = new Date()">Hoy</Button><Button variant="glass" color="neutral" size="sm" :prefix-icon="Plus" @click="openEntryModal()">Añadir evento</Button></div></div>
-                  <ul class="knote-agenda-list">
-                    <li v-for="entry in entriesForSelectedDate(activePage)" :key="entry.id" v-bind="entryPresence(entry.id)" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ (entryTags(entry).join(', ') || '—') }}</span></small></div></li>
-                    <li v-if="!entriesForSelectedDate(activePage).length" class="knote-empty-row">No hay eventos este día.</li>
-                  </ul>
-                  <template v-if="upcomingEntries(activePage).length">
-                    <h3 class="knote-agenda-upcoming">Próximos eventos</h3>
-                    <ul class="knote-agenda-list">
-                      <li v-for="entry in upcomingEntries(activePage)" :key="entry.id" tabindex="0" role="button" :aria-label="'Abrir ' + entry.title" @click="openEntryDetails(activePage, entry)" @keydown.enter.prevent="openEntryDetails(activePage, entry)" @keydown.space.prevent="openEntryDetails(activePage, entry)"><span class="knote-agenda-dot" /><div><strong>{{ entry.title }}</strong><small>{{ entryDateLabel(entry) }}<span v-if="entryTags(entry).length"> · {{ (entryTags(entry).join(', ') || '—') }}</span></small></div></li>
-                    </ul>
-                  </template>
-                </section>
-              </div>
             </template>
 
             <DatabaseWorkspace v-else-if="databaseState && (activePage.type === 'board' || activePage.type === 'database')" :key="activePage.id"
@@ -1835,7 +1793,7 @@ onBeforeUnmount(() => {
                   <span class="knote-detail-property-label" aria-hidden="true" :title="property.name">{{ property.name }}</span>
                   <div class="knote-detail-cell-value"><PropertyCell :id="'detail-' + property.id" :page="detailPage" :entry="detailEntry" :property="property" :label="property.name" @change="touchDetailEntry" /></div>
                 </div>
-                <div v-if="detailPage.type === 'calendar' || detailPage.type === 'tasks'" class="knote-detail-property-row">
+                <div v-if="detailPage.type === 'tasks'" class="knote-detail-property-row">
                   <Icon :icon="Tag" size="sm" class="knote-detail-property-icon" aria-hidden="true" />
                   <Input id="entry-detail-tags" :model-value="detailTagsText" label="Etiquetas" placeholder="Añadir etiquetas…" size="sm" variant="surface" @update:model-value="updateDetailTagsText" />
                 </div>
@@ -1922,7 +1880,7 @@ onBeforeUnmount(() => {
         v-model:entry-due="entryDue"
         v-model:entry-tag="entryTag"
         v-model:entry-priority="entryPriority"
-        :dialog-title="entryDialogTitle" :page="activePage"
+        dialog-title="Añadir paso" :page="activePage"
         @save="saveEntry"
       />
 

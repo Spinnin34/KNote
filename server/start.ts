@@ -1,8 +1,10 @@
 import { file, serve } from 'bun';
 import { resolve, sep } from 'node:path';
 import { dispatchApiRequest } from './api-dispatch.js';
+import { convertCalendars } from './calendar-migration.js';
 import { crossOriginIsolationHeaders } from './cross-origin-isolation.js';
 import { acceptLiveSocket, liveSocket } from './live-socket.js';
+import { getDatabase } from './mongodb.js';
 
 const root = resolve('dist');
 const origin = new URL(process.env.KARMANCOSID_REDIRECT_URI || 'http://localhost:3000').origin;
@@ -78,3 +80,5 @@ const server = serve({
   error() { return new Response('Error interno.', { status: 500 }); },
 });
 console.log('KNote listening on port', server.port);
+void getDatabase().then(convertCalendars).then((count) => { if (count) console.log('Calendars turned into tables:', count); })
+  .catch((error: unknown) => { console.error('[KNote] Calendars could not be converted', { errorType: error instanceof Error ? error.name : 'UnknownError' }); });

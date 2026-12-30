@@ -1,4 +1,5 @@
 import { initialHtml, tableCellHtml, tableDataFromBlock } from '@/components/block-editor/content';
+import { cellColor, readableOn } from '@/domain/components/table-style';
 import { refreshDocumentOutline } from '@/components/block-editor/outline';
 
 /** Read-only HTML of a published block document, with images served through its share link. */
@@ -21,8 +22,18 @@ export function renderPublicContent(content: string, token: string): string {
     const table = document.createElement('table');
     if (data.caption) table.createCaption().textContent = data.caption;
     else table.setAttribute('aria-label', 'Tabla');
+    table.dataset.look = data.look ?? 'grid';
+    if (data.firstColumn) table.dataset.first = '';
+    if (data.totals) table.dataset.totals = '';
+    if (data.compact) table.dataset.compact = '';
+    if (data.color) { table.dataset.tinted = ''; table.style.setProperty('--table', data.color); table.style.setProperty('--table-ink', readableOn(data.color)); }
+    const paint = (cell: HTMLTableCellElement, column: number, color?: string) => {
+      if (color) { cell.dataset.painted = ''; cell.style.setProperty('--cell', color); cell.style.setProperty('--cell-ink', readableOn(color)); }
+      const align = data.align?.[column];
+      if (align && align !== 'left') cell.style.textAlign = align;
+    };
     if (data.columnWidths) {
-      table.className = 'knote-sized-table';
+      table.classList.add('knote-sized-table');
       const columns = document.createElement('colgroup');
       const total = data.columnWidths.reduce((sum, width) => sum + width, 0);
       data.columnWidths.forEach((width) => {
@@ -38,6 +49,7 @@ export function renderPublicContent(content: string, token: string): string {
         const cell = document.createElement('th');
         cell.scope = 'col';
         cell.innerHTML = tableCellHtml(value, data.headerHtml?.[index]);
+        paint(cell, index, data.columnColors?.[index]);
         headRow.append(cell);
       });
     }
@@ -45,7 +57,9 @@ export function renderPublicContent(content: string, token: string): string {
     data.rows.forEach((row, index) => {
       const tr = tbody.insertRow();
       row.forEach((value, column) => {
-        tr.insertCell().innerHTML = tableCellHtml(value, data.rowHtml?.[index]?.[column]);
+        const cell = tr.insertCell();
+        cell.innerHTML = tableCellHtml(value, data.rowHtml?.[index]?.[column]);
+        paint(cell, column, cellColor(data, index, column));
       });
     });
     const scroller = document.createElement('div');

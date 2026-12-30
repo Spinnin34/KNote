@@ -1,3 +1,4 @@
+import { calendarViews } from '../../src/domain/workspace/calendar-pages.js';
 import { randomUUID } from 'node:crypto';
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
@@ -18,6 +19,8 @@ import { addShapes, changeShapes, checkNotes, elementsNamed, FONTS, HEADS, type 
 import { FIGURE_NAMES } from './figures.js';
 import { photograph, roomOfAll } from './picture.js';
 import { comparePages } from './changes.js';
+import { changeComponents, describeComponents, gradeExam } from './components.js';
+import { COMPONENT_IDS } from '../../src/domain/components/catalog.js';
 import { CHECKPOINTS, goBack, listCheckpoints, pageInCheckpoint, saveCheckpoint, sinceCheckpoint } from './checkpoints.js';
 import {
   addFields, addView, arrange, changeChoices, changeFields, changeView, choicesChange, color, choiceNames, columnShape, deleteFields, deleteViews, describeSetup, fieldChange, fieldShape, filterShape, findField, findView, labels, measureShape, orderViews, placeCharts, query, resolveProperty, reviewChoices, reviewStatuses, reviewViews, statusNames, setColumns, setLabels, setTagColors, sortShape, viewChange, viewShape,
@@ -36,13 +39,15 @@ const PAGE_CHARS = 24_000;
 const FETCH_CHARS = 100_000;
 const LEVEL: Record<Access, number> = { read: 0, create: 1, edit: 2, full: 3 };
 
-export const INSTRUCTIONS = `KNote is the user's personal workspace: folders, documents, tables, boards, calendars, task lists, Python scripts and whiteboards. Changes appear at once in the user's open KNote.
+export const INSTRUCTIONS = `KNote is the user's personal workspace: folders, documents, tables, boards, task lists, Python scripts and whiteboards. Changes appear at once in the user's open KNote.
 
 - read_guide is the manual, with the exact syntax and tested examples. Read the topic before the first time you write a document, a table or a whiteboard, and whenever something fails or you are not sure.
 - Start with get_workspace, list_pages or search to find page ids. Never guess an id. Pages others share with the user have ids starting with "shared-".
 - read_page numbers the blocks of a document (lines, in a code page). edit_content changes only the blocks you name and keeps the rest intact: prefer it to rewriting the page.
 - Documents and task descriptions use Markdown plus: ==highlight==, ++underline++, :::callout idea #ffec99 … :::, :::toggle Title … :::, :::columns 2 / :::column … :::, :::definition Term … :::, $$ … $$, :::toc, :::page-break, ![alt|50](url "caption") for an image at 50 % width.
-- Boards, tables, calendars and task lists hold entries with status (Por hacer, En curso, Hecho, or the ones of the page), priority (Baja, Media, Alta, Urgente, or the ones of the page), due date (YYYY-MM-DD), tags, custom fields, a Markdown description and subtasks. "Today" is a separate short list.
+- Documents also have components: steps, timelines, cards, comparisons, tabs, big figures, small charts, timetables, buttons, flashcards, fields to fill in, exams with questions, and your own designs. Each is a ::: block with JSON inside, such as :::stats [ … ] :::. Tables take a style, colours and links. Read the components topic first, and use the component that says it best instead of plain paragraphs.
+- Exams: write one with :::exam and :::question blocks and the user answers it in the document. When they ask to correct it, read_components shows the answers and grade_exam corrects it. Read the exams topic first. Never tell the solutions before they hand it in.
+- Boards, tables and task lists hold entries with status (Por hacer, En curso, Hecho, or the ones of the page), priority (Baja, Media, Alta, Urgente, or the ones of the page), due date (YYYY-MM-DD), tags, custom fields, a Markdown description and subtasks. "Today" is a separate short list.
 - Boards and tables do much more than tasks: catalogues with prices, budgets, sales, stock, content calendars, benchmarks. They have typed properties (currency, percent, select, date, rating, image, formula…), statuses and priorities you can add, rename and reorder, and saved views (table, board, gallery, list, calendar, chart, dashboard) whose order and tabs you decide. create_pages and update_database can put one together from a kit of pieces, update_database changes everything and query_database filters, adds up and reads charts. add_entries with matchBy updates rows that already exist, and update_entries with where and set changes many at once. When an answer has «notes», something will not look as expected: fix it. Read the tables topic first, and the charts topic before comparing results or drawing figures.
 - Colours are always hex, strong (#ff4d6d, #338ced) or pastel (#ffc9a3, #d3c2ff), never dull greys: icons (iconColor), statuses, priorities, options, tags, callouts and shapes. Give each new page an icon with its colour, and each choice a different one.
 - For diagrams, draw_whiteboard places shapes by itself when you leave out x and y and connect them with arrows. Build boards with shapes, titles, arrows and images. Sticky notes only when the user asks for them. After drawing, look at it with view_whiteboard and correct it before saying it is done.
@@ -344,7 +349,7 @@ export function createServer(session: Session): McpServer {
   }, { output: z.strictObject({ id: z.string().min(1), name: z.string().optional(), nickname: z.string().optional() }), meta: { 'openai/profile': true } });
 
   tool('read', 'list_pages', 'Listar páginas', 'List pages as JSON, filtered by type, folder, favourites or title, most recently edited first.', {
-    query: z.string().max(200).optional().describe('Words of the title'), type: z.enum(['folder', 'doc', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks']).optional(),
+    query: z.string().max(200).optional().describe('Words of the title'), type: z.enum(['folder', 'doc', 'code', 'whiteboard', 'board', 'database', 'tasks']).optional(),
     parentId: id.nullable().optional().describe('Folder id, or null for the root'), favorite: z.boolean().optional(), offset: z.number().int().min(0).default(0), limit: z.number().int().min(1).max(200).default(50),
   }, async ({ query, type, parentId, favorite, offset, limit }) => {
     const pages = await allPages(session);
@@ -361,7 +366,7 @@ export function createServer(session: Session): McpServer {
   });
 
   tool('read', 'search', 'Buscar en todo', 'Full-text search in titles, documents, code, whiteboards, tasks and table rows. Ignores case and accents. Every word must appear. "id" is the page; "entryId" the task or row inside it.', {
-    query: z.string().trim().min(1).max(200), type: z.enum(['doc', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks', 'folder']).optional(), limit: z.number().int().min(1).max(50).default(20),
+    query: z.string().trim().min(1).max(200), type: z.enum(['doc', 'code', 'whiteboard', 'board', 'database', 'tasks', 'folder']).optional(), limit: z.number().int().min(1).max(50).default(20),
   }, async ({ query, type, limit }) => {
     const terms = fold(query).split(/\s+/);
     const matches = (text: string) => { const folded = fold(text); return terms.every((term) => folded.includes(term)); };
@@ -408,7 +413,7 @@ export function createServer(session: Session): McpServer {
     return `${JSON.stringify({ pageId, revision: current, ...(path.length > 1 ? { parentId: path.at(-2)!.id } : {}), ...details })}\n\n${contentBlocks(entry.content ?? '').map((block, index) => `[${index + 1}] ${block.markdown}`).join('\n') || '(no description)'}`;
   });
 
-  tool('read', 'query_tasks', 'Consultar tareas', 'Find tasks across every board, table, calendar and task list by status, priority, tag, dates or words. Includes subtasks.', {
+  tool('read', 'query_tasks', 'Consultar tareas', 'Find tasks across every board, table and task list by status, priority, tag, dates or words. Includes subtasks.', {
     status: z.array(status).optional(), open: z.boolean().optional().describe('Only those not done'), priority: z.array(priority).optional(), tag: z.string().max(120).optional(), text: z.string().max(200).optional(),
     dueFrom: day.optional(), dueTo: day.optional(), noDate: z.boolean().optional(), pageId: id.optional(), sort: z.enum(['due', 'priority', 'page']).default('due'), limit: z.number().int().min(1).max(200).default(100),
   }, async ({ status: states, open, priority: priorities, tag, text, dueFrom, dueTo, noDate, pageId, sort, limit }) => {
@@ -514,7 +519,7 @@ export function createServer(session: Session): McpServer {
 
   tool('create', 'create_pages', 'Crear páginas', 'Create one or many pages of any type at once, already filled in. Build whole structures by giving a folder a "key" and using it as "parentKey" of the pages inside.', {
     pages: z.array(z.strictObject({
-      type: z.enum(['doc', 'folder', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks']).default('doc').describe('board = kanban, database = table, tasks = checklist, code = Python script'),
+      type: z.enum(['doc', 'folder', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks']).default('doc').describe('board = kanban, database = table, calendar = a table that opens as a calendar, with its entries placed by due, tasks = checklist, code = Python script'),
       title, key: z.string().max(64).optional().describe('Name for referring to this page in parentKey'), parentId: id.nullable().optional().describe('Existing folder'), parentKey: z.string().max(64).optional().describe('Folder created earlier in this call'),
       content: markdown.optional().describe('Document: Markdown. Code: Python source'), icon: icon.optional(), iconColor: hex.optional(), favorite: z.boolean().optional(), banner: picture.optional().describe('Cover: https address or knote-asset:<id>'),
       fields: z.array(fieldShape).max(50).optional().describe('Custom properties of a board or table'), entries: z.array(newEntry).max(1_000).optional().describe('Tasks, cards or rows'),
@@ -522,7 +527,8 @@ export function createServer(session: Session): McpServer {
       columns: z.array(columnShape).min(2).max(30).optional().describe('Own statuses of the page, which are the columns of a board, in order'), choices: z.array(choicesChange).max(20).optional().describe('Own priorities, or any other list of choices'), labels: labels.optional(), views: z.array(viewShape).max(20).optional().describe('Saved views; the first one opens. Without them there is a board and a table'),
       view: z.enum(['board', 'table']).optional().describe('Which of the two default views opens'), shapes: z.array(shape).max(500).optional().describe('What to draw on a whiteboard'), stickyNotes,
     })).min(1).max(50),
-  }, async ({ pages: inputs }) => {
+  }, async ({ pages: wanted }) => {
+    const inputs = wanted.map(({ type, ...input }) => ({ ...input, type: type === 'calendar' ? 'database' as const : type, calendar: type === 'calendar' }));
     if (session.access === 'create' && inputs.some((input) => input.parentId || input.parentKey)) throw new ToolError('Esta clave solo permite crear páginas en la raíz. Vuelve a autorizar el cliente en KNote para usar carpetas.');
     for (const input of inputs) {
       if (input.shapes) checkNotes(readScene(''), input.shapes, input.stickyNotes);
@@ -557,6 +563,7 @@ export function createServer(session: Session): McpServer {
       if (input.choices) changeChoices(page, input.choices);
       page.entries.push(...(input.entries ?? []).map((entry) => buildEntry(page, entry)));
       // After the rows, whose values may bring new choices.
+      if (input.calendar) { page.icon ??= 'calendar'; if (!input.kit && !input.views) page.views = calendarViews(); }
       input.views?.forEach((view) => addView(page, view, null, !input.kit));
       if (input.views) placeCharts(page, input.views);
       if (input.shapes?.length) { const scene = readScene(''); addShapes(scene, input.shapes, 'down', pictures); page.content = JSON.stringify({ ...scene, appState: {}, files: scene.files ?? {} }); }
@@ -635,6 +642,55 @@ export function createServer(session: Session): McpServer {
     return { id: pageId, revision: current, [entryId ? 'blocks' : 'length']: result.length, ...(result.replaced ? { replaced: result.replaced } : {}), ...(versionId ? { undoWith: versionId } : { unchanged: true }) };
   }, { destructive: true });
 
+  /** Components live in documents and in the descriptions of tasks. */
+  const holder = (page: WorkspacePage, entryId?: string): { content?: string } => {
+    if (entryId) return findEntry(page, entryId).entry;
+    if (page.type !== 'doc') throw new ToolError(`«${plainTitle(page)}» es de tipo ${page.type}: los componentes están en los documentos y en la descripción de las tareas (pasa entryId).`);
+    return page;
+  };
+  tool('read', 'read_components', 'Ver los componentes', 'Read the components of a document (exams, questions, fields, cards, charts…) as data, numbered: what the user answered, ticked or filled in, and whether the closed answers are right. Those numbers are the ones of update_components and grade_exam.', {
+    id, entryId: id.optional().describe('Those in the description of this task'), type: z.enum(COMPONENT_IDS as [string, ...string[]]).optional().describe('Only this kind'),
+  }, async ({ id: pageId, entryId, type }) => {
+    const { page, revision: current } = await readPage(session, pageId);
+    const { components, exams } = describeComponents(holder(page, entryId).content ?? '', type);
+    return { id: pageId, title: page.title, revision: current, components, ...(exams.length ? { exams } : {}) };
+  });
+
+  const fieldsOf = z.record(z.string().max(60), z.unknown());
+  tool('edit', 'update_components', 'Modificar componentes', 'Change components of a document without writing them again: some fields, or one item of a list. The rest stays as it was, including what the user answered. To add, move or delete whole components use edit_content.', {
+    id, entryId: id.optional().describe('Those in the description of this task'), revision: revision.optional(),
+    changes: z.array(z.strictObject({
+      number: z.number().int().min(1).optional().describe('From read_components'), type: z.enum(COMPONENT_IDS as [string, ...string[]]).optional().describe('Instead of number: every component of this kind'),
+      set: fieldsOf.optional().describe('Fields and their new value. null removes one'),
+      items: z.array(z.strictObject({ op: z.enum(['add', 'set', 'remove', 'move']), at: z.number().int().min(1).optional().describe('Position in the list, from 1. add: where it goes (the end if left out)'), to: z.number().int().min(1).optional().describe('move: new position'), item: fieldsOf.optional().describe('add: the whole item. set: only the fields that change. In lists of texts, { "text": "…" }') })).max(200).optional().describe('One by one, on its list. Each step sees the list as the previous one left it'),
+      list: z.string().max(40).optional().describe('Which list, if it has several. By default the main one: items, options, points…'),
+    })).min(1).max(100),
+  }, async ({ id: pageId, entryId, revision: expected, changes }) => {
+    if (expected === undefined && changes.some((change) => change.number !== undefined)) throw new ToolError('Para usar números de componente pasa también la «revision» que devolvió read_components: así no se cambia el que no es.');
+    const { result, revision: current, versionId } = await changePage(session, pageId, 'update_components', (page) => {
+      const place = holder(page, entryId);
+      const next = changeComponents(place.content ?? '', changes);
+      place.content = next.content;
+      return next.changed;
+    }, expected);
+    return { id: pageId, revision: current, changed: result, ...(versionId ? { undoWith: versionId } : { unchanged: true }) };
+  });
+
+  tool('edit', 'grade_exam', 'Corregir un examen', 'Correct the exam of a document. Closed questions are corrected by themselves; long answers come back in «toRead» for you to read and mark. The mark, the comments and the explanations appear in the document.', {
+    id, exam: z.number().int().min(1).optional().describe('Number of the exam component, if the document has several'), revision: revision.optional(),
+    marks: z.array(z.strictObject({ number: z.number().int().min(1).describe('Number of the question component'), points: z.number().min(0).max(1_000).describe('Out of what the question is worth'), feedback: z.string().max(5_000).optional().describe('What was good and what was missing, for the user') })).max(200).optional().describe('Your correction of the open answers. It also overrides the automatic one of any question'),
+    feedback: z.string().max(5_000).optional().describe('General comment, shown next to the mark: what to review'), reset: z.boolean().default(false).describe('Clear the answers and the correction, to do it again'),
+  }, async ({ id: pageId, exam, revision: expected, marks = [], feedback, reset }) => {
+    if (expected === undefined && marks.length) throw new ToolError('Para poner puntos pasa también la «revision» de read_components o de la llamada anterior.');
+    const { result, revision: current, versionId } = await changePage(session, pageId, 'grade_exam', (page) => {
+      const place = holder(page);
+      const next = gradeExam(place.content ?? '', exam, marks, feedback, reset);
+      place.content = next.content;
+      return next.reply;
+    }, expected);
+    return { id: pageId, revision: current, ...result, ...(versionId ? { undoWith: versionId } : { unchanged: true }) };
+  });
+
   tool('edit', 'duplicate_page', 'Duplicar una página', 'Copy a page, or a folder with everything inside, next to the original.', { id, title: title.optional() }, async ({ id: pageId, title: name }) => {
     const source = await readPage(session, pageId);
     const pages = source.mine ? await ownPages(session) : [];
@@ -692,7 +748,7 @@ export function createServer(session: Session): McpServer {
 
   // ---- Tasks, boards and tables
 
-  tool('edit', 'add_entries', 'Añadir tareas o filas', 'Add tasks, cards or rows to a board, table, calendar or task list, or subtasks to one of them.', {
+  tool('edit', 'add_entries', 'Añadir tareas o filas', 'Add tasks, cards or rows to a board, table or task list, or subtasks to one of them.', {
     pageId: id, entries: z.array(newEntry).min(1).max(1_000), parentEntryId: id.optional().describe('Add them as subtasks of this one'), position: z.number().int().min(0).optional().describe('0 = first. Default: at the end'),
     matchBy: z.string().max(160).optional().describe('A property, such as title or Referencia: rows that already have the same value are updated instead of repeated. Use it to import or measure again'),
   }, async ({ pageId, entries, parentEntryId, position, matchBy }) => {
@@ -731,7 +787,7 @@ export function createServer(session: Session): McpServer {
   }, { idempotent: true });
 
   tool('edit', 'move_entries', 'Mover tareas o filas', 'Reorder entries, turn them into subtasks (or back), or take them to another page.', {
-    pageId: id, ids: z.array(id).min(1).max(200), toPageId: id.optional().describe('Another board, table, calendar or task list'), parentEntryId: id.nullable().optional().describe('Make them subtasks of this one; null = top level'), position: z.number().int().min(0).optional(),
+    pageId: id, ids: z.array(id).min(1).max(200), toPageId: id.optional().describe('Another board, table or task list'), parentEntryId: id.nullable().optional().describe('Make them subtasks of this one; null = top level'), position: z.number().int().min(0).optional(),
   }, async ({ pageId, ids, toPageId, parentEntryId, position }) => {
     if (!toPageId || toPageId === pageId) {
       const { versionId } = await changePage(session, pageId, 'move_entries', (page) => { requireEntries(page); ids.forEach((entryId, index) => moveEntry(page, entryId, parentEntryId, position === undefined ? undefined : position + index)); });
@@ -950,6 +1006,8 @@ export function createServer(session: Session): McpServer {
   }, (({ tema }: { tema?: string }) => ({ messages: [{ role: 'user', content: { type: 'text', text: text(tema?.trim() ?? '') } }] })) as never);
   prompt('planificar_semana', 'Planificar la semana', 'Revisa las tareas pendientes y propone un plan', 'En qué centrarse', (value) => `Consulta mis tareas abiertas en KNote con query_tasks y la lista de hoy con get_workspace. Señala las atrasadas y las urgentes y propón un plan realista para esta semana, día a día.${value ? ` Céntrate en: ${value}.` : ''} Enséñame el plan antes de cambiar nada en KNote.`);
   prompt('resumir_pagina', 'Resumir una página', 'Busca una página y la resume', 'Qué página', (value) => `Busca en KNote ${value ? `la página «${value}»` : 'la página que te indique'} y léela entera. Resúmela en unas pocas frases, con sus decisiones y tareas pendientes.`);
+  if (allowed('create')) prompt('crear_examen', 'Hacer un examen', 'Prepara un examen para contestarlo en KNote', 'De qué', (value) => `Hazme un examen en KNote${value ? ` sobre ${value}` : ''}. Lee antes el tema exams de read_guide. Si hay una página mía sobre ese tema, básate en ella. Mezcla tipos de pregunta y no me digas las soluciones.`);
+  if (allowed('edit')) prompt('corregir_examen', 'Corregir un examen', 'Corrige las respuestas y explica los fallos', 'Qué examen', (value) => `Corrige ${value ? `mi examen «${value}»` : 'mi último examen'} de KNote con grade_exam. Lee tú las respuestas largas, pon los puntos y un comentario útil en cada una, y al final dime la nota y qué debería repasar.`);
   if (allowed('edit')) prompt('organizar_espacio', 'Ordenar el espacio', 'Propone cómo ordenar las páginas en carpetas', 'Qué parte ordenar', (value) => `Revisa la estructura de mi KNote con get_workspace${value ? `, sobre todo ${value}` : ''}. Propón cómo agruparla en carpetas, qué renombrar y qué parece duplicado o abandonado. No muevas ni elimines nada hasta que te lo confirme.`);
   return server;
 }

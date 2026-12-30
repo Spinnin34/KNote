@@ -8,6 +8,7 @@ import Link from '@/components/ui/Link.vue';
 import { PAGE_TYPE_LABELS } from '@/domain/workspace/constants';
 import { normalizePages } from '@/domain/workspace/normalizers';
 import type { PageType, WorkspacePage } from '@/domain/workspace/types';
+import PublicContent from '@/components/document/PublicContent.vue';
 import { renderPublicContent } from '@/lib/public-content';
 import { setStartupSplash } from '@/lib/startup-splash';
 import PublicEntries from './PublicEntries.vue';
@@ -98,7 +99,7 @@ onBeforeUnmount(() => {
       <img v-if="page.banner?.startsWith('knote-asset:')" class="knote-public-banner" :src="`/api/public/${encodeURIComponent(token)}/assets/${encodeURIComponent(page.banner.slice('knote-asset:'.length))}`" alt="" />
       <h1>{{ pageTitle }}</h1>
       <PublicCode v-if="page.type === 'code'" :code="page.content" />
-      <div v-if="html" class="knote-public-content" v-html="html" />
+      <PublicContent v-if="html" :key="token" :html="html" :token="token" />
       <ul v-if="page.type === 'folder'" class="knote-folder-list" aria-label="Páginas de la carpeta">
         <li v-for="(child, index) in children" :key="index">
           <Link v-if="child.url" :href="child.url" variant="text" size="md">{{ child.title || 'Sin título' }}</Link>
@@ -107,7 +108,7 @@ onBeforeUnmount(() => {
         </li>
         <li v-if="!children.length" class="knote-empty-row">Esta carpeta está vacía.</li>
       </ul>
-      <PublicEntries v-else-if="['board', 'database', 'calendar', 'tasks'].includes(page.type)" :page="page" :token="token" />
+      <PublicEntries v-else-if="['board', 'database', 'tasks'].includes(page.type)" :page="page" :token="token" />
       <footer>Publicado con KNote</footer>
     </article>
   </main>

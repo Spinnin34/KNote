@@ -360,8 +360,7 @@ button, input, textarea { font: inherit; }
   line-height: 1.3;
   text-transform: uppercase;
 }
-.knote-section-heading h2,
-.knote-calendar-agenda h2 {
+.knote-section-heading h2 {
   margin: 0;
   color: var(--balsa-role-foreground);
   font-size: 1.25rem;
@@ -377,7 +376,7 @@ button, input, textarea { font: inherit; }
   font-size: .88rem;
   line-height: 1.6;
 }
-.knote-today-list, .knote-recent-list, .knote-folder-list, .knote-agenda-list {
+.knote-today-list, .knote-recent-list, .knote-folder-list {
   margin: 0;
   padding: 0;
   list-style: none;
@@ -561,16 +560,7 @@ textarea.knote-body-field::placeholder { color: var(--balsa-role-secondary) !imp
 }
 .knote-board-card h3 { margin: 0 0 .75rem; color: var(--balsa-role-foreground); font-size: .78rem; font-weight: 550; line-height: 1.5; }
 .knote-table-toolbar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; margin-bottom: .7rem; color: var(--balsa-role-secondary); font-size: .72rem; }
-.knote-calendar-view { display: grid; grid-template-columns: minmax(17rem, 1fr) minmax(14rem, .85fr); align-items: start; gap: 1.5rem; }
-.knote-calendar-agenda { padding-top: .45rem; }
-.knote-agenda-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: .75rem; margin-bottom: 1rem; }
-.knote-calendar-agenda h2 { margin-bottom: 1rem; font-size: 1rem; }
-.knote-calendar-agenda h2::first-letter { text-transform: uppercase; }
-.knote-agenda-list > li { display: flex; align-items: flex-start; gap: .6rem; padding: .7rem 0; border-top: 1px solid var(--balsa-role-border); }
-.knote-agenda-dot { width: .42rem; height: .42rem; flex: 0 0 auto; margin-top: .38rem; border-radius: 50%; background: var(--balsa-role-accent); }
-.knote-agenda-list > li > div { display: flex; flex-direction: column; gap: .2rem; }
-.knote-agenda-list strong { color: var(--balsa-role-foreground); font-size: .78rem; font-weight: 550; }
-.knote-agenda-list small { color: var(--balsa-role-secondary); font-size: .68rem; }
+
 .knote-task-page { margin-top: 1.8rem; }
 .knote-page-task-list { margin-top: .85rem; }
 .knote-empty-cell { padding: 1rem !important; color: var(--balsa-role-secondary); }
@@ -731,9 +721,7 @@ button[role="tab"].bg-balsa-selected { color: var(--balsa-role-background); }
   .knote-section { margin-bottom: 1.4rem; }
   .knote-section-heading h2 { font-size: 1.12rem; }
   .knote-board { grid-template-columns: repeat(3, minmax(13rem, 1fr)); }
-  .knote-calendar-view { grid-template-columns: 1fr; }
-  .knote-calendar-agenda { padding-top: .5rem; }
-  .knote-agenda-heading { align-items: flex-start; flex-direction: column; }
+
   .knote-entry-fields { grid-template-columns: 1fr; }
   .knote-editor-head { align-items: flex-start; flex-direction: column; }
   .knote-document-preview { padding: 1rem; }

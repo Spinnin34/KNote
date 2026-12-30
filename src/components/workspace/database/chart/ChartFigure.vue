@@ -55,5 +55,6 @@ const height = computed(() => props.compact ? 230 : chart.value.panels.length > 
       <button v-if="plotted && !compact" type="button" :aria-expanded="table" @click="table = !table">{{ table ? 'Ocultar los datos' : 'Ver los datos' }}<Icon :icon="ChevronDown" size="xs" /></button>
     </footer>
     <template v-if="table && plotted"><MatrixPlot v-for="panel in chart.panels" :key="panel.id" :chart="chart" :panel="panel" plain /></template>
+    <slot name="end" />
   </figure>
 </template>

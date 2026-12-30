@@ -3,6 +3,7 @@ import type { Db } from 'mongodb';
 import { diffPage, OWNER_PAGE_FIELDS, SHARED_PAGE_FIELDS } from '../../src/domain/live/page-patch.js';
 import type { LiveLibrary } from '../../src/domain/live/protocol.js';
 import { sharedPageId, sharedPageRef } from '../../src/domain/live/shared-pages.js';
+import { withoutCalendarType } from '../../src/domain/workspace/calendar-pages.js';
 import type { DatabaseViewState, TodayTask, WorkspacePage, WorkspacePreferences } from '../../src/domain/workspace/types.js';
 import { safePage, sameJson } from '../cloud-http.js';
 import { stopSharingPage } from '../cloud-sharing.js';
@@ -40,6 +41,9 @@ export const pagesOf = (db: Db) => db.collection<StoredPage>('pages');
 export const historyOf = (db: Db) => db.collection<HistoryDocument>('page_history');
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+/** Pages are stored as they were sent, and calendars used to be a type of their own. */
+const readable = (page: Record<string, unknown>): WorkspacePage => withoutCalendarType(page) as unknown as WorkspacePage;
+
 export function profileOf(session: Session): Promise<KarmancosProfile> { return knownProfile(session.owner); }
 
 export interface PageVersion { id: string; page: WorkspacePage; revision: number; mine: boolean }
@@ -61,12 +65,12 @@ export async function readPage(session: Session, id: string): Promise<PageVersio
   const { owner, pageId, mine } = await locate(session, id);
   const document = await pagesOf(await getDatabase()).findOne({ owner, pageId });
   if (!document) throw missing(id);
-  return { id, page: document.page as unknown as WorkspacePage, revision: document.revision, mine };
+  return { id, page: readable(document.page), revision: document.revision, mine };
 }
 
 export async function ownPages(session: Session): Promise<WorkspacePage[]> {
   const documents = await pagesOf(await getDatabase()).find({ owner: session.owner }).toArray();
-  return documents.map((document) => document.page as unknown as WorkspacePage);
+  return documents.map((document) => readable(document.page));
 }
 export async function liveLibrary(session: Session): Promise<LiveLibrary> {
   return await (await library(await profileOf(session))).json() as LiveLibrary;
@@ -76,7 +80,7 @@ export async function sharedPages(session: Session): Promise<WorkspacePage[]> {
   if (session.access === 'create') return [];
   const { shared } = await liveLibrary(session);
   return shared.map(({ owner, page, content }) => ({
-    ...content, id: `shared-${owner}-${page}`, parentId: content.parentId ? `shared-${owner}-${content.parentId}` : null,
+    ...withoutCalendarType(content), id: `shared-${owner}-${page}`, parentId: content.parentId ? `shared-${owner}-${content.parentId}` : null,
   }));
 }
 export async function allPages(session: Session): Promise<WorkspacePage[]> {
@@ -129,7 +133,7 @@ export async function changePage<T>(session: Session, id: string, action: string
       if (expected !== undefined && current.revision !== expected) {
         throw new ToolError(`La página cambió desde que la leíste (revisión ${current.revision}, esperabas ${expected}). Vuelve a leerla antes de editarla.`);
       }
-      const before = current.page as unknown as WorkspacePage;
+      const before = readable(current.page);
       const page = clone(before);
       const result = edit(page);
       if (sameJson(before, clone(page))) return { result, page: before, revision: current.revision, versionId: null };
@@ -218,7 +222,7 @@ export async function readVersion(session: Session, versionId: string): Promise<
   if (!version || (version.owner !== session.owner && version.by !== session.owner)) throw new ToolError('Esa versión no existe o ya ha caducado (se guardan 30 días).');
   const pageId = version.owner === session.owner ? version.pageId : sharedPageId({ owner: personId(version.owner), page: version.pageId });
   if (version.owner !== session.owner) await locate(session, pageId);
-  return { pageId, page: version.page as unknown as WorkspacePage, savedAt: version.createdAt };
+  return { pageId, page: readable(version.page), savedAt: version.createdAt };
 }
 
 /** Fills a page with an earlier one, keeping nothing of what it had. */
@@ -233,7 +237,7 @@ export async function restoreVersion(session: Session, versionId: string): Promi
   const db = await getDatabase();
   const version = await historyOf(db).findOne({ _id: versionId });
   if (!version || (version.owner !== session.owner && version.by !== session.owner)) throw new ToolError('Esa versión no existe o ya ha caducado (se guardan 30 días).');
-  const saved = version.page as unknown as WorkspacePage;
+  const saved = readable(version.page);
   if (version.owner !== session.owner) {
     const id = sharedPageId({ owner: personId(version.owner), page: version.pageId });
     await changePage(session, id, 'restore_version', (page) => {

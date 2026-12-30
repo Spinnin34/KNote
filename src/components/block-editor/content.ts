@@ -2,7 +2,8 @@ import { Lightbulb, Info, Pin, AlertTriangle, CheckCircle, FileText, LockKeyhole
 
 import { Lightbulb as LightbulbNode, Info as InfoNode, Pin as PinNode, AlertTriangle as AlertTriangleNode, CheckCircle as CheckCircleNode, FileText as FileTextNode, LockKeyhole as LockKeyholeNode, Target as TargetNode, Paperclip as PaperclipNode, Bell as BellNode, BookOpen as BookOpenNode, Compass as CompassNode, Settings as SettingsNode, FlaskConical as FlaskConicalNode, Heart as HeartNode, Tag as TagNode, MessageCircle as MessageCircleNode, Rocket as RocketNode, Link2 as Link2Node, Archive as ArchiveNode, type IconNode } from 'lucide';
 
-
+import { componentHtml, readComponent } from '@/domain/components/block';
+import { normalizeTableStyle, type TableStyle } from '@/domain/components/table-style';
 
 export const RICH_PREFIX = 'knote-rich-v1:';
 
@@ -43,7 +44,8 @@ export function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
-function inlineMarkdown(source: string): string {
+/** One line of Markdown, always escaped first. */
+export function lineHtml(source: string): string {
   let text = escapeHtml(source);
   text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
   text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
@@ -55,7 +57,8 @@ function inlineMarkdown(source: string): string {
   return text;
 }
 
-function legacyMarkdownToHtml(source: string): string {
+/** Paragraphs, lists, quotes and code written in Markdown. */
+export function textHtml(source: string): string {
   const lines = source.replace(/\r/g, '').split('\n');
   const output: string[] = [];
   let index = 0;
@@ -76,11 +79,11 @@ function legacyMarkdownToHtml(source: string): string {
       let current: string[] = [];
       index += 1;
       while (index < lines.length && lines[index] !== ':::') {
-        if (lines[index] === ':::column') { if (current.length) columns.push(legacyMarkdownToHtml(current.join('\n'))); current = []; }
+        if (lines[index] === ':::column') { if (current.length) columns.push(textHtml(current.join('\n'))); current = []; }
         else current.push(lines[index]);
         index += 1;
       }
-      if (current.length) columns.push(legacyMarkdownToHtml(current.join('\n')));
+      if (current.length) columns.push(textHtml(current.join('\n')));
       index += 1;
       const count = Number(columnsMatch[1]);
       while (columns.length < count) columns.push('<p><br></p>');
@@ -93,7 +96,7 @@ function legacyMarkdownToHtml(source: string): string {
       index += 1;
       while (index < lines.length && lines[index] !== ':::') body.push(lines[index++]);
       index += 1;
-      output.push('<details><summary>' + escapeHtml(toggle[1] || 'Mostrar contenido') + '</summary><div>' + legacyMarkdownToHtml(body.join('\n')) + '</div></details>');
+      output.push('<details><summary>' + escapeHtml(toggle[1] || 'Mostrar contenido') + '</summary><div>' + textHtml(body.join('\n')) + '</div></details>');
       continue;
     }
     if (line === '$$') {
@@ -105,11 +108,11 @@ function legacyMarkdownToHtml(source: string): string {
       continue;
     }
     const heading = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (heading) { output.push(`<h${heading[1].length}>${inlineMarkdown(heading[2])}</h${heading[1].length}>`); index += 1; continue; }
+    if (heading) { output.push(`<h${heading[1].length}>${lineHtml(heading[2])}</h${heading[1].length}>`); index += 1; continue; }
     if (/^>\s?/.test(line)) {
       const quote: string[] = [];
       while (index < lines.length && /^>\s?/.test(lines[index])) quote.push(lines[index++].replace(/^>\s?/, ''));
-      output.push('<blockquote>' + legacyMarkdownToHtml(quote.join('\n')) + '</blockquote>');
+      output.push('<blockquote>' + textHtml(quote.join('\n')) + '</blockquote>');
       continue;
     }
     if (/^(?:- \[[ xX]\]\s+|[-*+•]\s+|\d+\.\s+)/.test(line)) {
@@ -121,8 +124,8 @@ function legacyMarkdownToHtml(source: string): string {
         const task = /^- \[([ xX])\]\s+(.*)$/.exec(lines[index]);
         const content = task ? task[2] : lines[index].replace(/^(?:[-*+•]\s+|\d+\.\s+)/, '');
         items.push(task
-          ? `<li data-task="${task[1].toLowerCase() === 'x'}"><input type="checkbox" aria-label="Tarea completada" contenteditable="false"${task[1].toLowerCase() === 'x' ? ' checked' : ''}>${inlineMarkdown(content)}</li>`
-          : `<li>${inlineMarkdown(content)}</li>`);
+          ? `<li data-task="${task[1].toLowerCase() === 'x'}"><input type="checkbox" aria-label="Tarea completada" contenteditable="false"${task[1].toLowerCase() === 'x' ? ' checked' : ''}>${lineHtml(content)}</li>`
+          : `<li>${lineHtml(content)}</li>`);
         index += 1;
       }
       const start = Number.parseInt(line, 10);
@@ -131,7 +134,7 @@ function legacyMarkdownToHtml(source: string): string {
     }
     const paragraph: string[] = [];
     while (index < lines.length && lines[index].trim() && !/^(?:#{1,4}\s|```|:::columns\s+[2-5]$|:::toggle|\$\$|>\s?|(?:- \[[ xX]\]\s+|[-*+•]\s+|\d+\.\s+))/.test(lines[index])) paragraph.push(lines[index++]);
-    output.push('<p>' + inlineMarkdown(paragraph.join('\n')).replaceAll('\n', '<br>') + '</p>');
+    output.push('<p>' + lineHtml(paragraph.join('\n')).replaceAll('\n', '<br>') + '</p>');
   }
   return output.join('') || '<p><br></p>';
 }
@@ -176,7 +179,7 @@ export function codeBlockText(block: HTMLElement): string {
   return copy.textContent ?? '';
 }
 export const TABLE_LIMITS = { columns: 16, rows: 200, header: 300, cell: 2000 } as const;
-export interface EditorTableData {
+export interface EditorTableData extends Partial<Omit<TableStyle, 'columnWidths' | 'widthPercent'>> {
   caption: string;
   headers: string[];
   rows: string[][];
@@ -216,6 +219,7 @@ export function normalizeTableData(value: unknown): EditorTableData {
     ...(columnWidths ? { columnWidths } : {}),
     ...(widthPercent < 100 ? { widthPercent } : {}),
     ...(offsetPercent ? { offsetPercent } : {}),
+    ...normalizeTableStyle({ ...candidate, columnWidths: undefined, widthPercent: undefined }, headers.length, rows.length),
     ...(headerHtml.some(Boolean) ? { headerHtml } : {}),
     ...(rowHtml.some((row) => row.some(Boolean)) ? { rowHtml } : {}),
   };
@@ -329,6 +333,10 @@ export function sanitizeNodes(nodes: NodeListOf<ChildNode> | ChildNode[]): strin
     const tag = node.nodeName.toUpperCase();
     if (omittedTags.has(tag)) return '';
     if (node instanceof HTMLTableElement) return tablePlaceholder(node);
+    if (tag === 'DIV' && node.classList.contains('knote-component')) {
+      const data = readComponent(node.dataset.knoteComponent, node.dataset.knoteData);
+      return data ? componentHtml(data) : '';
+    }
     if (!allowedTags.has(tag)) return sanitizeNodes(Array.from(node.childNodes));
     if (tag === 'DIV' && node.classList.contains('knote-table-block')) return tablePlaceholder(node);
     return sanitizeElement(node, sanitizeNodes(node.childNodes));
@@ -431,5 +439,5 @@ export function initialHtml(value: string): string {
     const parsed = new DOMParser().parseFromString(value.slice(RICH_PREFIX.length), 'text/html');
     return sanitizeNodes(parsed.body.childNodes);
   }
-  return legacyMarkdownToHtml(value);
+  return textHtml(value);
 }

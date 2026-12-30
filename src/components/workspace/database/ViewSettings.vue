@@ -3,17 +3,19 @@ import { computed, ref } from 'vue';
 import { ArrowUp, Eye, EyeOff, GripVertical, Pencil, Plus } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
+import DropdownMenu from '@/components/ui/DropdownMenu.vue';
 import Icon from '@/components/ui/Icon.vue';
 import Select from '@/components/ui/Select.vue';
 import { findProperty, type Property } from '@/domain/database/properties';
-import { dashboardPanels, showsTotals, summariesFor, SUMMARY_LABELS } from '@/domain/database/views';
-import type { DatabaseView, SummaryKind } from '@/domain/workspace/types';
+import { CHART_SIZE_LABELS, dashboardPanels, showsTotals, summariesFor, SUMMARY_LABELS } from '@/domain/database/views';
+import type { ChartSize, DatabaseView, SummaryKind } from '@/domain/workspace/types';
 import SegmentedChoice from '../SegmentedChoice.vue';
 import ChartSettings from './ChartSettings.vue';
 import { PROPERTY_ICONS, useDatabase, viewIcon } from './context';
 
-const { page, view, properties, visible, setView, editProperty, addView } = useDatabase();
+const { page, view, properties, visible, setView, setViewOf, editProperty, addView } = useDatabase();
 const NONE = '-';
+const WIDTHS = [{ value: NONE, label: 'Automático' }, ...Object.entries(CHART_SIZE_LABELS).map(([value, label]) => ({ value, label }))];
 const type = computed(() => view.value.type);
 const list = (test: (property: Property) => boolean, empty?: string) => [...(empty ? [{ value: NONE, label: empty }] : []), ...properties.value.filter(test).map((property) => ({ value: property.id, label: property.name }))];
 const groupable = (property: Property) => !['title', 'content'].includes(property.type) && property.kind !== 'image' && !(property.kind === 'text' && ['url', 'email', 'phone'].includes(property.type));
@@ -60,12 +62,16 @@ function moveKey(event: KeyboardEvent, index: number): void {
 
 <template>
   <div class="knote-panel knote-view-settings">
-    <ChartSettings v-if="type === 'chart'" />
+    <template v-if="type === 'chart'">
+      <ChartSettings />
+      <Select v-if="(page.views ?? []).some((item) => item.type === 'dashboard')" id="view-width" label="Ancho en el panel" :options="WIDTHS" :model-value="view.size ?? NONE" size="sm" @update:model-value="setView({ size: $event === NONE ? undefined : $event as ChartSize })" />
+    </template>
     <template v-else-if="type === 'dashboard'">
       <h3>Gráficos del panel</h3>
       <ul v-if="charts.length" class="knote-property-list">
         <li v-for="item in [...panels.flatMap((id) => charts.find((chart) => chart.id === id) ?? []), ...charts.filter((chart) => !panels.includes(chart.id))]" :key="item.id" :data-hidden="!panels.includes(item.id) || undefined">
           <Icon :icon="viewIcon(item)" size="sm" /><span>{{ item.name }}</span>
+          <DropdownMenu v-if="panels.includes(item.id)" :id="'width-' + item.id" :label="'Ancho de ' + item.name" :items="WIDTHS.map((width) => ({ id: width.value, label: width.label, type: 'radio' as const, group: 'width', checked: (item.size ?? NONE) === width.value }))" align="end" variant="surface" @select="setViewOf(item.id, { size: $event.id === NONE ? undefined : $event.id as ChartSize })"><template #trigger><small>{{ item.size ? CHART_SIZE_LABELS[item.size] : 'Automático' }}</small></template></DropdownMenu>
           <Button v-if="panels.indexOf(item.id) > 0" variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="ArrowUp" :aria-label="'Subir ' + item.name" @click="movePanel(item.id)" />
           <Button variant="soft" color="neutral" size="sm" class="knote-quiet-button" :prefix-icon="panels.includes(item.id) ? Eye : EyeOff" :aria-pressed="panels.includes(item.id)" :aria-label="'Mostrar ' + item.name" @click="togglePanel(item.id)" />
         </li>

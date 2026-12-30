@@ -58,6 +58,7 @@ export function safeId(value: unknown): value is string {
 
 export function safePage(value: unknown): value is Record<string, unknown> {
   if (!isRecord(value)) return false;
+  // Applications that have not been updated yet still send calendars: they are read as tables.
   const allowedTypes = new Set(['doc', 'folder', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks']);
   return safeId(value.id)
     && typeof value.title === 'string' && value.title.length <= 500

@@ -30,13 +30,13 @@ it('reports an active share even when its encrypted link cannot be recovered', a
 const token = 'a'.repeat(43);
 const assetId = '0123456789abcdef01234567';
 
-it.each(['doc', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks'])('serves a published %s page without private metadata', async (type) => {
+it.each(['doc', 'code', 'whiteboard', 'board', 'database', 'tasks'])('serves a published %s page without private metadata', async (type) => {
   const page = { id: 'p', type, title: 'Plan', content: 'texto', parentId: 'secret-folder', favorite: true, entries: [{ id: 'e', title: 'Paso' }] };
   findOne.mockResolvedValueOnce({ owner: 'owner', pageId: 'p' }).mockResolvedValueOnce({ page });
   const body = await (await getPublicPage(new Request('https://knote.test'), token)).json();
   expect(body).toMatchObject({ type, title: 'Plan', content: 'texto' });
   expect(body).not.toHaveProperty('parentId');
-  if (['board', 'database', 'calendar', 'tasks'].includes(type)) expect(body.entries).toEqual(page.entries);
+  if (['board', 'database', 'tasks'].includes(type)) expect(body.entries).toEqual(page.entries);
 });
 
 it('serves published whiteboards without a banner', async () => {

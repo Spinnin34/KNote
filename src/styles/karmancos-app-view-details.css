@@ -484,7 +484,7 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
 
 /* Leave a real gutter for the block controls on mouse-driven screens, as Notion does. */
 @media (min-width: 1024px) and (hover: hover) {
-  .knote-canvas--board, .knote-canvas--calendar, .knote-canvas--document:not(.knote-canvas--writing) { padding-inline: clamp(1.25rem, 4.5vw, 3.75rem); }
+  .knote-canvas--board, .knote-canvas--document:not(.knote-canvas--writing) { padding-inline: clamp(1.25rem, 4.5vw, 3.75rem); }
 }
 
 /* ── Task panel: one left edge for title, properties, subtasks and document ─────────── */

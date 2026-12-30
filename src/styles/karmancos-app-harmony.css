@@ -122,8 +122,7 @@
 .knote-canvas--reading .knote-document-editor { margin-top: .6rem; }
 
 /* ── Section headings: title on the left, actions centred on the same line. ── */
-.knote-canvas .knote-section-heading,
-.knote-calendar-agenda .knote-agenda-heading {
+.knote-canvas .knote-section-heading {
   display: flex;
   min-height: var(--knote-control-height);
   align-items: center;
@@ -133,8 +132,7 @@
   padding-bottom: .65rem;
   border-bottom: 1px solid var(--knote-hairline);
 }
-.knote-canvas .knote-section-heading h2,
-.knote-calendar-agenda h2 { min-width: 0; margin: 0; font-size: 1.02rem; font-weight: 600; letter-spacing: -.015em; }
+.knote-canvas .knote-section-heading h2 { min-width: 0; margin: 0; font-size: 1.02rem; font-weight: 600; letter-spacing: -.015em; }
 .knote-canvas .knote-overline { margin-bottom: .3rem; font-size: .62rem; color: var(--balsa-role-muted-foreground); }
 .knote-section-actions { gap: .45rem; }
 .knote-section-actions > [data-balsa="badge"] {
@@ -145,7 +143,7 @@
 }
 
 /* ── One quiet button language in page bodies ─────────────────────────────── */
-.knote-canvas :is(.knote-section-heading, .knote-agenda-heading) [data-balsa="button"] {
+.knote-canvas .knote-section-heading [data-balsa="button"] {
   height: var(--knote-control-height);
   min-height: var(--knote-control-height);
   padding-inline: .7rem !important;
@@ -158,11 +156,11 @@
   font-weight: 540;
   transition: background-color var(--knote-dur-fast) ease, border-color var(--knote-dur-fast) ease, transform var(--knote-dur-fast) ease;
 }
-.knote-canvas :is(.knote-section-heading, .knote-agenda-heading) [data-balsa="button"]:hover {
+.knote-canvas .knote-section-heading [data-balsa="button"]:hover {
   border-color: color-mix(in oklab, var(--balsa-role-foreground) 16%, transparent) !important;
   background: var(--knote-hover-wash-strong) !important;
 }
-.knote-canvas :is(.knote-section-heading, .knote-agenda-heading) [data-balsa="button"]:active { transform: scale(.97); }
+.knote-canvas .knote-section-heading [data-balsa="button"]:active { transform: scale(.97); }
 
 /* ── Folder list: rows instead of underlined links ────────────────────────── */
 .knote-folder-list > li {
@@ -229,15 +227,6 @@
 }
 .knote-page-task-list > li:is(:hover, :focus-within) > [data-balsa="button"][data-shape="fab"] { opacity: 1; }
 .knote-page-task-list > li > [data-balsa="button"][data-shape="fab"]:hover { background: var(--knote-hover-wash-strong) !important; color: var(--balsa-role-foreground) !important; transform: translate(1px, -1px); }
-
-/* ── Calendar ─────────────────────────────────────────────────────────────── */
-.knote-canvas--calendar .knote-calendar-view { gap: clamp(1.25rem, 3vw, 2.5rem); align-items: start; }
-.knote-calendar [data-balsa="button"][data-shape="fab"] {
-  border-color: transparent !important;
-  background: transparent !important;
-}
-.knote-calendar [data-balsa="button"][data-shape="fab"]:hover { background: var(--knote-hover-wash-strong) !important; }
-.knote-agenda-list > li { border-radius: .65rem; transition: background-color var(--knote-dur-fast) ease, transform var(--knote-dur-fast) ease; }
 
 /* ── Progress bars share one tone instead of the stray info blue ──────────── */
 .knote-shell [data-balsa="progress-indicator"] {
@@ -324,9 +313,6 @@
   .knote-canvas:is(.knote-canvas--reading, .knote-canvas--wide, .knote-canvas--home) { animation: none; }
   .knote-canvas:is(.knote-canvas--reading, .knote-canvas--wide) > *,
   .knote-canvas--home > * { animation: knote-rise 200ms var(--knote-ease-out) backwards; }
-
-  /* Calendar day selection. */
-  .knote-calendar [aria-selected="true"], .knote-calendar [aria-pressed="true"] { animation: knote-pop 220ms var(--knote-ease-spring); }
 }
 
 @keyframes knote-rise { from { opacity: 0; transform: translateY(6px); } }
@@ -338,13 +324,6 @@
   .knote-main:not(.knote-main--inspector) > .knote-canvas:is(.knote-canvas--reading, .knote-canvas--wide) { padding-top: 1.25rem; }
   .knote-topbar-actions > .knote-topbar-copy-link { width: var(--knote-control-height) !important; min-width: var(--knote-control-height) !important; padding: 0 !important; font-size: 0 !important; }
 }
-
-/* ── Agenda list without the doubled rule under the heading ───────────────── */
-.knote-agenda-list > li:first-child { border-top: 0; }
-.knote-agenda-list > li { padding-inline: .55rem; margin-inline: -.55rem; }
-.knote-agenda-list > li:not(.knote-empty-row) { cursor: pointer; }
-.knote-agenda-list > li:not(.knote-empty-row):hover { background: var(--knote-hover-wash); }
-.knote-agenda-dot { box-shadow: 0 0 0 3px color-mix(in oklab, var(--balsa-role-accent) 16%, transparent); }
 
 /* ── Checklist rows: hairline dividers that disappear around the hovered row ─ */
 .knote-page-task-list > li { position: relative; border-top: 0 !important; }
@@ -540,18 +519,12 @@
   transform: translateX(-50%);
   content: "";
 }
-.knote-calendar { border-color: var(--knote-hairline); }
-.knote-agenda-upcoming { margin: 1.5rem 0 .4rem; color: var(--balsa-role-secondary); font-size: .8rem; font-weight: 560; }
-.knote-calendar-agenda { padding-top: 0; }
-.knote-agenda-list strong { font-size: .86rem; font-weight: 540; }
-.knote-agenda-list small { font-size: .75rem; }
 
 /* ── Tables ───────────────────────────────────────────────────────────────── */
 .knote-sheet .knote-row-name { font-weight: 540; }
 .knote-sheet table thead th { font-weight: 540; }
 
 @media (max-width: 680px) {
-  .knote-calendar-agenda .knote-agenda-heading { flex-flow: row wrap; align-items: center; justify-content: space-between; text-align: left; }
   .knote-topbar-left [data-balsa="breadcrumb"] ol { gap: 0; }
   .knote-topbar-left [data-balsa="breadcrumb"] ol > li:last-child::before { margin: 0 .45rem; }
   .knote-canvas:is(.knote-canvas--reading, .knote-canvas--wide) .knote-page-banner-empty { margin: 0; }
@@ -583,8 +556,6 @@
 }
 .knote-entry-inspector-header-actions :is(button, [data-balsa="button"]):hover { background: var(--knote-hover-wash-strong) !important; color: var(--balsa-role-foreground) !important; }
 .knote-main:not(.knote-main--task-page) .knote-entry-detail-title-row textarea.knote-entry-inspector-title { font-size: 1.6rem !important; font-weight: 640 !important; line-height: 1.25; letter-spacing: -.025em; }
-
-.knote-agenda-list > .knote-empty-row { align-items: center; margin-inline: 0; }
 
 @media (max-width: 680px) {
   .knote-topbar-actions:has(> #knote-code-actions-target) > .knote-topbar-favorite { display: none; }

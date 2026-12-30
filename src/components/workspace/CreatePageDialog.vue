@@ -9,6 +9,7 @@ import Modal from '@/components/ui/Modal.vue';
 import Select from '@/components/ui/Select.vue';
 import { compareByPageOrder } from '@/domain/workspace/page-order';
 import Tabs from '@/components/ui/Tabs.vue';
+import type { NewPageKind } from '@/domain/workspace/calendar-pages';
 import type { PageType, WorkspacePage } from '@/domain/workspace/types';
 import { CalendarDays, Code2, Presentation, FileText, FileUp, Folder, LayoutDashboard, ListTodo, Plus, Table2 } from '@lucide/vue';
 
@@ -43,14 +44,14 @@ const locationValue = computed({
 });
 const isOpen = defineModel<boolean>({ required: true });
 const title = defineModel<string>('title', { required: true });
-const pageType = defineModel<PageType>('pageType', { required: true });
+const pageType = defineModel<NewPageKind>('pageType', { required: true });
 const emit = defineEmits<{ submit: [close?: () => void]; importPdf: [document: ImportedPdf] }>();
 const importMode = ref(false);
 const selectedType = computed({
   get: () => importMode.value ? 'pdf' : pageType.value,
   set: (value: string) => {
     importMode.value = value === 'pdf';
-    if (value !== 'pdf') pageType.value = value as PageType;
+    if (value !== 'pdf') pageType.value = value as NewPageKind;
   },
 });
 const files = ref<readonly File[]>([]);
@@ -123,8 +124,8 @@ function submitPage(close?: () => void): void {
         <template #whiteboard>Conecta figuras con flechas, dibuja a mano y añade cuadros de texto.</template>
         <template #code>Un editor Python local con ejecución y análisis integrados.</template>
         <template #board>Un tablero con tareas agrupadas por estado.</template>
-        <template #database>Una tabla de elementos que también puedes ver como tablero.</template>
-        <template #calendar>Fechas y eventos de un vistazo.</template>
+        <template #database>Elementos con los mismos datos, en tabla, tablero, galería, calendario o gráficos.</template>
+        <template #calendar>Una tabla que se abre como calendario: arrastra los eventos de un día a otro.</template>
         <template #tasks>Una lista breve de pasos y objetivos.</template>
         <template #folder>Una rama para agrupar páginas y proyectos.</template>
       </Tabs>

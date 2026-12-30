@@ -1,3 +1,4 @@
+import { newComponent } from '@/domain/components/catalog';
 import { calloutGlyph, columnLayout, EMPTY_TABLE } from '@/components/block-editor/content';
 
 export function isColumnBlockId(id: string): boolean {
@@ -35,6 +36,14 @@ export function createBlock(id: string): HTMLElement {
     item.append(document.createElement('br'));
     list.append(item);
     return list;
+  }
+  if (id.startsWith('block:component:')) {
+    const { type, ...fields } = newComponent(id.slice('block:component:'.length));
+    const block = document.createElement('div');
+    block.className = 'knote-component';
+    block.dataset.knoteComponent = type;
+    block.dataset.knoteData = JSON.stringify(fields);
+    return block;
   }
   if (id === 'block:quote') return blankElement('blockquote');
   if (id === 'block:highlight') {

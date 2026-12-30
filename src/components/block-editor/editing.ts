@@ -4,14 +4,14 @@ import { calloutGlyph, codeBlockText, safeFontSize } from '@/components/block-ed
 export type CaretPoint = [node: Node, offset: number];
 
 const lineSelector = 'p, h1, h2, h3, h4, li, summary, figcaption, dt, dd, blockquote, pre, .knote-equation';
-const atomSelector = 'hr, img, .knote-table-block, .knote-toc';
+const atomSelector = 'hr, img, .knote-table-block, .knote-component, .knote-toc';
 const plainTextLine = 'pre, .knote-equation';
 // Merging into or out of these lines would mix content that belongs to different structures.
 const isolatedLine = 'pre, summary, figcaption, .knote-equation';
 const listSelector = 'ul, ol';
 
 function isLine(element: Element): element is HTMLElement {
-  if (!element.matches(lineSelector) || element.closest('[contenteditable="false"], .knote-table-block, .knote-toc')) return false;
+  if (!element.matches(lineSelector) || element.closest('[contenteditable="false"], .knote-table-block, .knote-component, .knote-toc')) return false;
   return !element.matches('li, blockquote') || !element.querySelector(':scope > :is(p, h1, h2, h3, h4)');
 }
 
@@ -164,7 +164,7 @@ export function deleteAcrossLines(root: HTMLElement, range: Range): CaretPoint |
     if (side === 'before') rest.setEnd(range.startContainer, range.startOffset);
     else rest.setStart(range.endContainer, range.endOffset);
     const content = rest.cloneContents();
-    return Boolean(visibleText(content).trim()) || Boolean(content.querySelector('img, hr, .knote-table-block, .knote-toc'));
+    return Boolean(visibleText(content).trim()) || Boolean(content.querySelector('img, hr, .knote-table-block, .knote-component, .knote-toc'));
   };
   if (!outside('before') && !outside('after')) {
     const paragraph = blankElement('p');
@@ -215,7 +215,7 @@ function isGenerated(element: HTMLElement): boolean {
 export function cleanGeneratedStyles(root: HTMLElement): void {
   const generated = Array.from(root.querySelectorAll<HTMLElement>(
     ':is(span:not([data-knote-text-color]), a, strong, b, em, i, u, s, del, strike, code, mark:not([data-knote-color]))[style]',
-  )).filter((element) => !element.closest('[contenteditable="false"], .knote-table-block') && isGenerated(element));
+  )).filter((element) => !element.closest('[contenteditable="false"], .knote-table-block, .knote-component') && isGenerated(element));
   if (!generated.length) return;
   const selection = window.getSelection();
   const points = selection?.anchorNode && selection.focusNode && root.contains(selection.anchorNode) && root.contains(selection.focusNode)

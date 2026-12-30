@@ -8,7 +8,6 @@ import Icon from '@/components/ui/Icon.vue';
 import Input from '@/components/ui/Input.vue';
 import Modal from '@/components/ui/Modal.vue';
 import Popup from '@/components/ui/Popup.vue';
-import Tabs from '@/components/ui/Tabs.vue';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import { exportCsv, importCsv } from '@/domain/database/csv';
 import { fitFilters, visibleEntries } from '@/domain/database/entries';
@@ -25,6 +24,7 @@ import FilterPanel from './database/FilterPanel.vue';
 import SortPanel from './database/SortPanel.vue';
 import { VIEW_COMPONENTS } from './database/view-components';
 import ViewSettings from './database/ViewSettings.vue';
+import ViewTabs from './database/ViewTabs.vue';
 
 const props = defineProps<{
   page: WorkspacePage; state: DatabaseViewState; selectedEntryId: string | null;
@@ -68,10 +68,13 @@ function ownViews(): DatabaseView[] {
 }
 function setView(change: Partial<DatabaseView>): void {
   const id = view.value.id;
+  setViewOf(id, change);
+  if (props.state.activeViewId !== id) emit('state', { activeViewId: id });
+}
+function setViewOf(id: string, change: Partial<DatabaseView>): void {
   const target = ownViews().find((item) => item.id === id);
   if (!target) return;
   for (const [key, value] of Object.entries(change) as [keyof DatabaseView, never][]) { if (value === undefined) delete target[key]; else target[key] = value; }
-  if (props.state.activeViewId !== id) emit('state', { activeViewId: id });
   touch();
 }
 function selectView(id: string): void {
@@ -118,12 +121,18 @@ function showAll(): void {
 const notify = (title: string, description: string, color?: 'info' | 'warning') => emit('notify', title, description, color);
 provide(databaseContextKey, {
   page, view, entries, properties, visible, readonly: false, selectedId: computed(() => props.selectedEntryId), icon: (entry) => props.entryIcon(entry), iconStyle: (entry) => props.entryIconStyle(entry),
-  open: (entry) => emit('open', entry), touch, create, setView, children: (entry) => result.value.children(entry), filtering, state: computed(() => props.state), setState: (change) => emit('state', change),
+  open: (entry) => emit('open', entry), touch, create, setView, setViewOf, children: (entry) => result.value.children(entry), filtering, state: computed(() => props.state), setState: (change) => emit('state', change),
   setIcon: (entry, icon) => emit('setIcon', entry, icon), setIconColor: (entry, color) => emit('setIconColor', entry, color), editProperty, editChoices, filterBy, addView: (type) => addView({ id: type } as MenuSelection), notify,
 });
 
 // ── Views ───────────────────────────────────────────────────────────────────
-const tabs = computed(() => tabViews(views.value, view.value.id).map((item) => ({ id: item.id, label: item.name, icon: viewIcon(item) })));
+const tabs = computed(() => tabViews(views.value, view.value.id));
+function moveView(id: string, target: string, after: boolean): void {
+  const list = ownViews();
+  const [moved] = list.splice(list.findIndex((item) => item.id === id), 1);
+  list.splice(list.findIndex((item) => item.id === target) + (after ? 1 : 0), 0, moved);
+  touch();
+}
 const tucked = computed(() => views.value.filter((item) => !tabs.value.some((tab) => tab.id === item.id)));
 const addItems = computed((): MenuItem[] => [
   ...VIEW_TYPES.map((type) => ({ id: type, label: VIEW_TYPE_LABELS[type], icon: VIEW_ICONS[type] })),
@@ -253,7 +262,7 @@ function build(kit: Kit): void {
   <div class="knote-database-shell knote-db">
     <div class="knote-db-bar">
       <div class="knote-db-tabs">
-        <Tabs id="page-view-tabs" v-model="activeId" :items="tabs" label="Vistas de la página" type="underline" size="sm" :panel-surface="false" />
+        <ViewTabs v-model="activeId" :tabs="tabs" :tucked="tucked" @move="moveView" />
         <DropdownMenu id="view-options" :label="'Opciones de la vista ' + view.name" :items="viewItems" align="start" variant="surface" @select="onViewMenu"><template #trigger><Icon :icon="MoreHorizontal" size="sm" /></template></DropdownMenu>
         <DropdownMenu id="add-view" label="Añadir vista" :items="addItems" align="start" variant="surface" @select="addView"><template #trigger><Icon :icon="Plus" size="sm" /></template></DropdownMenu>
       </div>

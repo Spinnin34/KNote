@@ -1,3 +1,4 @@
+import { withoutCalendarType } from './calendar-pages';
 import { BOARD_STATUSES, DATABASE_VIEWS_STORAGE_KEY, DEFAULT_DATABASE_PROPERTIES, PAGE_STORAGE_KEY, PREFERENCES_STORAGE_KEY, TASK_PRIORITIES, TASK_STORAGE_KEY, defaultPreferences } from '@/domain/workspace/constants';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 import { normalizeFields, normalizeSettings } from '@/domain/database/schema';
@@ -70,8 +71,9 @@ function normalizeEntry(value: unknown, priorities: ReadonlySet<unknown>, fallba
 export function normalizePages(stored: unknown): WorkspacePage[] {
   // A new space opens empty: what goes in it is chosen on the home page.
   if (!Array.isArray(stored)) return [];
-  const supportedTypes: readonly PageType[] = ['folder', 'doc', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks'];
-  const normalized = stored.filter((page: unknown): page is Record<string, unknown> => isRecord(page) && typeof page.title === 'string').map((page) => {
+  const supportedTypes: readonly PageType[] = ['folder', 'doc', 'code', 'whiteboard', 'board', 'database', 'tasks'];
+  const normalized = stored.filter((page: unknown): page is Record<string, unknown> => isRecord(page) && typeof page.title === 'string').map((stored) => {
+    const page = withoutCalendarType(stored);
     const type = typeof page.type === 'string' && supportedTypes.includes(page.type as PageType) ? page.type as PageType : 'doc';
     const database = normalizeSettings(page.database);
     const priorities = new Set<unknown>(database?.priorities?.map((item) => item.id) ?? TASK_PRIORITIES);

@@ -4,6 +4,7 @@
 @import "./karmancos-app-editor-tools.css";
 @import "./karmancos-app-view-details.css";
 @import "./karmancos-app-code.css";
+@import "./karmancos-app-components.css";
 
 /* More specific component transitions otherwise override the universal motion rule. */
 @media (prefers-reduced-motion: reduce) {

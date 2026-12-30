@@ -65,10 +65,10 @@ const viewSettings = {
   filters: z.array(filterShape).max(30).optional(), match: z.enum(['all', 'any']).optional(), sorts: z.array(sortShape).max(10).optional(),
   properties: z.array(property).max(200).optional().describe('What is shown, in order. The rest is hidden'),
   groupBy: property.nullable().optional().describe('Columns of a board, groups of a table, gallery or list, bars of a chart'), colorBy: property.nullable().optional().describe('Colours cards and rows with the colour of this value'),
-  dateBy: property.nullable().optional().describe('calendar: which date'), cover: property.nullable().optional().describe('board and gallery: an image property, or content for the first image inside'), size: z.enum(['small', 'medium', 'large']).optional(),
+  dateBy: property.nullable().optional().describe('calendar: which date'), cover: property.nullable().optional().describe('board and gallery: an image property, or content for the first image inside'), size: z.enum(['small', 'medium', 'wide', 'large']).nullable().optional().describe('gallery and board: of the cards. chart: how much of the line of a dashboard it takes, small a third, medium half, wide two thirds, large all of it; null = it fills what is left'),
   hideEmpty: z.boolean().optional().describe('Hide empty groups'), measure: measureShape.nullable().optional().describe('chart: what is added up. board: the total of each column'),
   summaries: z.record(z.string(), kind).optional().describe('table: totals at the foot, by property. The row of totals only exists when there is one: add it if it answers something, {} removes it'),
-  chart: chartShape.optional().describe('chart: how it is drawn. Only what you pass changes'), charts: z.array(property).max(50).nullable().optional().describe('dashboard: the chart views it shows, by name and in order; null = all'),
+  chart: chartShape.optional().describe('chart: how it is drawn. Only what you pass changes'), charts: z.array(z.union([property, z.strictObject({ chart: property, size: z.enum(['small', 'medium', 'wide', 'large']).nullable().describe('small a third of the line, medium half, wide two thirds, large all of it, null = what is left') })])).max(50).nullable().optional().describe('dashboard: the chart views it shows, by name and in order, each one alone or with its width: ["Ventas", { "chart": "Gastos", "size": "large" }]; null = all'),
   tab: z.boolean().optional().describe('false keeps the view without a tab, for instance a chart that is only seen in a dashboard'), icon: z.enum(PAGE_ICON_IDS as [string, ...string[]]).nullable().optional().describe('Icon of the tab'),
   note: z.string().trim().max(500).nullable().optional().describe('chart: a line under the title, such as where the data comes from'),
 };
@@ -324,7 +324,7 @@ export function placeCharts(page: WorkspacePage, inputs: readonly Pick<z.infer<t
     const view = findView(page, input.newName ?? input.name);
     if (view.type !== 'dashboard') throw new ToolError(`«${view.name}» no es un panel: solo dashboard lleva «charts».`);
     if (input.charts === null) { delete view.panels; continue; }
-    view.panels = input.charts.map((wanted) => { const chart = findView(page, wanted); if (chart.type !== 'chart') throw new ToolError(`«${chart.name}» no es un gráfico: un panel solo muestra vistas chart.`); return chart.id; });
+    view.panels = input.charts.map((item) => { const chart = findView(page, typeof item === 'string' ? item : item.chart); if (typeof item !== 'string') { if (item.size) chart.size = item.size; else delete chart.size; } if (chart.type !== 'chart') throw new ToolError(`«${chart.name}» no es un gráfico: un panel solo muestra vistas chart.`); return chart.id; });
   }
 }
 function shapeView(page: WorkspacePage, view: DatabaseView, input: ViewInput): void {
@@ -348,7 +348,7 @@ function shapeView(page: WorkspacePage, view: DatabaseView, input: ViewInput): v
     view[key] = target.id;
   }
   if (view.type === 'board' && !view.groupBy) view.groupBy = 'status';
-  if (input.size) view.size = input.size;
+  if (input.size === null) delete view.size; else if (input.size) view.size = input.size;
   if (input.hideEmpty !== undefined) { if (input.hideEmpty) view.hideEmpty = true; else delete view.hideEmpty; }
   if (input.measure === null) delete view.measure; else if (input.measure) { view.measure = readMeasure(page, input.measure); if (view.chart?.measures) { const { measures: _former, ...rest } = view.chart; if (Object.keys(rest).length) view.chart = rest; else delete view.chart; } }
   if (input.chart) { if (view.type !== 'chart') throw new ToolError(`«${view.name}» es de tipo ${view.type}: «chart» es solo de las vistas chart.`); shapeChart(page, view, input.chart); }

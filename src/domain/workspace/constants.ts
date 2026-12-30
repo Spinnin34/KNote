@@ -3,7 +3,7 @@ import type { BoardStatus, CanvasWidth, DatabaseProperty, GlassStrength, PageTyp
 export const BOARD_STATUSES: readonly BoardStatus[] = ['Por hacer', 'En curso', 'Hecho'];
 export const TASK_PRIORITIES: readonly TaskPriority[] = ['Baja', 'Media', 'Alta', 'Urgente'];
 export const PAGE_TYPE_LABELS: Record<PageType, string> = {
-  folder: 'Carpeta', doc: 'Documento', whiteboard: 'Pizarra', code: 'Código', board: 'Tablero', database: 'Tabla', calendar: 'Calendario', tasks: 'Lista de tareas',
+  folder: 'Carpeta', doc: 'Documento', whiteboard: 'Pizarra', code: 'Código', board: 'Tablero', database: 'Tabla', tasks: 'Lista de tareas',
 };
 export const PAGE_STORAGE_KEY = 'knote.workspace.v1';
 export const TASK_STORAGE_KEY = 'knote.today.v1';

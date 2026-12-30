@@ -50,7 +50,7 @@ export function folderPreview(page: WorkspacePage, pages: readonly WorkspacePage
   return {
     kind: 'rows',
     summary: page.type === 'tasks' ? `${done} de ${page.entries.length} hechas`
-      : page.type === 'calendar' ? count(page.entries.length, 'evento', 'eventos') : count(page.entries.length, 'fila', 'filas'),
+      : count(page.entries.length, 'fila', 'filas'),
     rows: page.entries.slice(0, 3).map((entry) => ({ label: entry.title || 'Sin título', done: entry.status === 'Hecho' })),
   };
 }

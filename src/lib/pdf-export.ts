@@ -4,10 +4,16 @@ import { columnOffset, initialHtml, safeFontSize, tableCellHtml, tableColumnWidt
 import { entryTags } from '@/domain/workspace/normalizers';
 import { walkTasks } from '@/domain/workspace/task-tree';
 import type { PageEntry, WorkspacePage } from '@/domain/workspace/types';
+import { componentPrintHtml } from '@/components/document/print';
+import { readComponent } from '@/domain/components/block';
+import { cellColor } from '@/domain/components/table-style';
 import { getBlockImage } from './block-images';
 
 const ink = '#24282e';
 const muted = '#586370';
+
+/** A colour of the screen as a wash on white paper. */
+const paper = (color: string, share = .26): string => '#' + [1, 3, 5].map((at) => Math.round(255 - (255 - Number.parseInt(color.slice(at, at + 2), 16)) * share).toString(16).padStart(2, '0')).join('');
 
 function inline(node: Node, inherited: Style & { link?: string } = {}): ContentText[] {
   if (!(node instanceof HTMLElement)) return node.textContent ? [{ ...inherited, text: node.textContent }] : [];
@@ -82,6 +88,7 @@ export async function richPdfContent(value: string): Promise<Content[]> {
   template.innerHTML = initialHtml(value);
   const outlines = Array.from(template.content.querySelectorAll('.knote-toc'));
   const outlineIds = outlines.map(() => crypto.randomUUID());
+  let question = 0;
   async function children(node: ParentNode, width: number): Promise<Content[]> {
     const result: Content[] = [];
     let run: Content[] = [];
@@ -98,8 +105,16 @@ export async function richPdfContent(value: string): Promise<Content[]> {
     return result;
   }
   async function block(el: HTMLElement, width: number): Promise<Content> {
+    if (el.classList.contains('knote-component')) {
+      const data = readComponent(el.dataset.knoteComponent, el.dataset.knoteData);
+      if (!data) return { text: '' };
+      if (data.type === 'exam') question = 1;
+      const printed = document.createElement('template');
+      printed.innerHTML = componentPrintHtml(data, data.type === 'question' && question ? question++ : undefined);
+      return { stack: await children(printed.content, width), margin: [0, 4, 0, 8], ...(data.type === 'question' ? { unbreakable: true } : {}) };
+    }
     if (el.classList.contains('knote-table-block')) {
-      const { caption, headers, rows, headerless, columnWidths, headerHtml, rowHtml, widthPercent = 100, offsetPercent = 0 } = tableDataFromBlock(el);
+      const { caption, headers, rows, headerless, columnWidths, headerHtml, rowHtml, widthPercent = 100, offsetPercent = 0, ...style } = tableDataFromBlock(el);
       const tableWidth = width * widthPercent / 100;
       const offset = width * offsetPercent / 100;
       const total = columnWidths?.reduce((sum, item) => sum + item, 0) ?? 1;
@@ -110,9 +125,12 @@ export async function richPdfContent(value: string): Promise<Content[]> {
       return { stack: [
         ...(caption ? [{ text: caption, style: 'caption' }] : []),
         { table: { headerRows: headerless ? 0 : 1, widths, body: [
-          ...(headerless ? [] : [headers.map((text, column) => ({ text: cellPdfContent(text, headerHtml?.[column]), bold: true, fillColor: '#eef1f3' }))]),
-          ...rows.map((row, index) => row.map((text, column) => ({ text: cellPdfContent(text, rowHtml?.[index]?.[column]) }))),
-        ] }, fontSize: 9, wordBreak: 'break-all' },
+          ...(headerless ? [] : [headers.map((text, column) => ({ text: cellPdfContent(text, headerHtml?.[column]), bold: true, alignment: style.align?.[column], fillColor: style.columnColors?.[column] || style.color ? paper(style.columnColors?.[column] || style.color!) : '#eef1f3' }))]),
+          ...rows.map((row, index) => row.map((text, column) => ({
+            text: cellPdfContent(text, rowHtml?.[index]?.[column]), alignment: style.align?.[column], bold: (style.firstColumn && !column) || (style.totals && index === rows.length - 1) || undefined,
+            fillColor: cellColor(style, index, column) ? paper(cellColor(style, index, column)!) : style.look === 'zebra' && index % 2 ? '#f5f7f8' : undefined,
+          }))),
+        ] }, ...(style.look && style.look !== 'grid' ? { layout: style.look === 'plain' ? 'noBorders' : 'lightHorizontalLines' } : {}), fontSize: 9, wordBreak: 'break-all' },
       ], margin: [offset, 5, Math.max(0, width - offset - tableWidth), 10] };
     }
     if (el.classList.contains('knote-toc')) return {

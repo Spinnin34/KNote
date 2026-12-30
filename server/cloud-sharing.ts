@@ -1,4 +1,6 @@
+import { withoutCalendarType } from '../src/domain/workspace/calendar-pages.js';
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
+import { hideSolutions } from '../src/domain/components/block.js';
 import { exists, loadImage, readBytes, storeImage } from './asset-store.js';
 import type { KarmancosProfile } from './karmancos-auth.js';
 import { editablePage, ownersSharingWith, pagesSharedWith } from './live.js';
@@ -125,7 +127,14 @@ export async function unpublishPage(request: Request, pageId: string): Promise<R
   }
 }
 
-const entryPageTypes = new Set(['board', 'database', 'calendar', 'tasks']);
+const entryPageTypes = new Set(['board', 'database', 'tasks']);
+
+/** Descriptions can hold questions too, at any depth. */
+function withoutAnswers(entries: unknown): unknown[] {
+  return Array.isArray(entries) ? entries.map((entry: unknown) => !isRecord(entry) ? entry : {
+    ...entry, ...(typeof entry.content === 'string' ? { content: hideSolutions(entry.content) } : {}), ...(Array.isArray(entry.subtasks) ? { subtasks: withoutAnswers(entry.subtasks) } : {}),
+  }) : [];
+}
 
 /** Publishing a folder lists its pages; only those published on their own can be opened. */
 async function publicChildren(db: Awaited<ReturnType<typeof getDatabase>>, share: ShareDocument) {
@@ -139,7 +148,7 @@ async function publicChildren(db: Awaited<ReturnType<typeof getDatabase>>, share
   const order = ({ page }: PageDocument) => Number(page.sortOrder ?? page.createdAt) || 0;
   return children.sort((left, right) => order(left) - order(right)).map(({ pageId, page }) => {
     const token = tokens.get(pageId);
-    return { title: page.title, type: page.type, url: token ? `/p/${token}` : null };
+    return { title: page.title, type: withoutCalendarType(page).type, url: token ? `/p/${token}` : null };
   });
 }
 
@@ -148,7 +157,7 @@ function referencesAsset(value: unknown, assetId: string): boolean {
   if (value.banner === `knote-asset:${assetId}`) return true;
   // Documents point to their images with an attribute; whiteboards, with the source of a file.
   if (typeof value.content === 'string' && (value.content.includes(`data-asset-id="${assetId}"`)
-    || value.content.includes(`"knote-asset:${assetId}"`))) return true;
+    || value.content.includes(`"knote-asset:${assetId}"`) || value.content.includes(`&quot;knote-asset:${assetId}&quot;`))) return true;
   if (isRecord(value.fields) && Object.values(value.fields).includes(`knote-asset:${assetId}`)) return true;
   return [value.entries, value.subtasks].some((items) => Array.isArray(items) && items.some((item) => referencesAsset(item, assetId)));
 }
@@ -161,10 +170,10 @@ export async function getPublicPage(_request: Request, token: string): Promise<R
     if (!share) return cloudError('Página no disponible.', 404);
     const document = await db.collection<PageDocument>('pages').findOne({ owner: share.owner, pageId: share.pageId });
     if (!document) return cloudError('Página no disponible.', 404);
-    const { type, title, content, banner, entries, fields, views, database } = document.page;
+    const { type, title, content, banner, entries, fields, views, database } = withoutCalendarType(document.page);
     return new Response(jsonBody({
-      type, title, content, banner: type === 'whiteboard' || type === 'code' ? null : banner ?? null,
-      ...(entryPageTypes.has(String(type)) ? { entries: entries ?? [], fields: fields ?? [], ...(views ? { views } : {}), ...(database ? { database } : {}) } : {}),
+      type, title, content: type === 'doc' || entryPageTypes.has(String(type)) || type === 'folder' ? hideSolutions(String(content ?? '')) : content, banner: type === 'whiteboard' || type === 'code' ? null : banner ?? null,
+      ...(entryPageTypes.has(String(type)) ? { entries: withoutAnswers(entries), fields: fields ?? [], ...(views ? { views } : {}), ...(database ? { database } : {}) } : {}),
       ...(type === 'folder' ? { children: await publicChildren(db, share) } : {}),
     }), { headers: jsonHeaders() });
   } catch (error) {

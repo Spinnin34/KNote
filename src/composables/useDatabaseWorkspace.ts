@@ -1,6 +1,5 @@
-import { entryCalendarDate, entryDateLabel, entryDescription } from '@/domain/workspace/entry-text';
+import { entryDescription } from '@/domain/workspace/entry-text';
 import { computed, nextTick, type ComputedRef, type Ref } from 'vue';
-import type { CalendarModelValue } from '@/components/ui/Calendar.vue';
 import type { ToastItem } from '@/components/ui/ToastViewport.vue';
 import type { BoardStatus, DatabaseViewState, PageEntry, PageSubtask, WorkspacePage } from '@/domain/workspace/types';
 import { DEFAULT_DATABASE_PROPERTIES } from '@/domain/workspace/constants';
@@ -20,7 +19,6 @@ type DatabaseWorkspaceContext = {
   detailEntryId: Ref<string | null>;
   entryInspectorScroll: Ref<HTMLElement | null>;
   newSubtaskTitle: Ref<string>;
-  selectedDate: Ref<CalendarModelValue>;
   touchPage: (page: WorkspacePage) => void;
   notify: (title: string, description: string, color?: ToastItem['color']) => void;
 };
@@ -29,7 +27,7 @@ export function useDatabaseWorkspace(context: DatabaseWorkspaceContext) {
   const {
     pages, selectedId, databaseViewStates, activePage, entryInspectorOpen,
     deleteEntryModalOpen, detailPageId, detailEntryId, entryInspectorScroll,
-    newSubtaskTitle, selectedDate, touchPage, notify,
+    newSubtaskTitle, touchPage, notify,
   } = context;
 function defaultDatabaseViewState(page: WorkspacePage): DatabaseViewState {
   return {
@@ -170,26 +168,6 @@ function setDetailSubtaskDone(subtaskId: string, done: boolean): void {
   else applyStatus(subtask, subtask.status === 'Hecho' ? 'Por hacer' : subtask.status);
   touchDetailEntry();
 }
-function entriesForSelectedDate(page: WorkspacePage): PageEntry[] {
-  const selected = selectedDate.value;
-  if (!(selected instanceof Date)) return [];
-  return page.entries.filter((entry) => {
-    const date = entryCalendarDate(entry);
-    return date?.toDateString() === selected.toDateString();
-  });
-}
-/** The next dated entries from today on, without the ones already listed for the selected day. */
-function upcomingEntries(page: WorkspacePage, limit = 5): PageEntry[] {
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const selected = selectedDate.value instanceof Date ? selectedDate.value.toDateString() : '';
-  return page.entries
-    .map((entry) => ({ entry, date: entryCalendarDate(entry) }))
-    .filter((item): item is { entry: PageEntry; date: Date } => Boolean(item.date && item.date >= today && item.date.toDateString() !== selected))
-    .sort((left, right) => left.date.getTime() - right.date.getTime())
-    .slice(0, limit)
-    .map(({ entry }) => entry);
-}
 function entryDoneChanged(page: WorkspacePage, entry: PageEntry, done: boolean): void {
   entry.done = done;
   entry.status = done ? 'Hecho' : 'Por hacer';
@@ -201,6 +179,6 @@ function entryDoneChanged(page: WorkspacePage, entry: PageEntry, done: boolean):
     detailPage, detailEntry, detailParent, closeEntryDetails, entrySubtasks, entryDescription,
     detailSubtaskProgress, openEntryDetails, duplicateDetailEntry, deleteDetailEntry,
     updateDetailTitle, updateDetailContent, addDetailSubtask, focusNewSubtask, setDetailSubtaskTitle, setDetailSubtaskDone,
-    entryDateLabel, entryCalendarDate, entriesForSelectedDate, upcomingEntries, entryDoneChanged,
+    entryDoneChanged,
   };
 }

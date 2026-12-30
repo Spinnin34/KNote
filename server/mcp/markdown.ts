@@ -1,4 +1,7 @@
 import { Marked, type Token, type Tokens } from 'marked';
+import { componentHtml, componentMarkdown, readComponent } from '../../src/domain/components/block.js';
+import { COMPONENT_IDS, componentProblems, componentShape, componentText, mapTexts, normalizeComponent, type ComponentData } from '../../src/domain/components/catalog.js';
+import { normalizeTableStyle, readTableOptions, tableStyleMarkdown, type TableStyle } from '../../src/domain/components/table-style.js';
 
 /** Documents are stored as the editor's own HTML. Agents read and write Markdown; this translates both ways without a browser. */
 export const RICH_PREFIX = 'knote-rich-v1:';
@@ -151,7 +154,7 @@ function codeBlock(source: string, language = ''): string {
   return `<pre data-language="${LANGUAGES.has(known) ? known : 'plaintext'}" data-empty="${!source.trim()}"><code>${escapeHtml(source)}${!source || source.endsWith('\n') ? '<br>' : ''}</code></pre>`;
 }
 
-function table(token: Tokens.Table, caption = ''): string {
+function table(token: Tokens.Table, caption = '', style: Partial<TableStyle> = {}): string {
   if (token.header.length > TABLE.columns || token.rows.length > TABLE.rows) {
     throw new MarkdownError(`Una tabla dentro de un documento admite ${TABLE.columns} columnas y ${TABLE.rows} filas. Para más datos crea una página de tipo database.`);
   }
@@ -166,10 +169,19 @@ function table(token: Tokens.Table, caption = ''): string {
     caption: caption.slice(0, 200), headers: headers.map((item) => item.plain), rows: rows.map((row) => row.map((item) => item.plain)),
     ...(headers.some((item) => item.html) ? { headerHtml: headers.map((item) => item.html) } : {}),
     ...(rows.some((row) => row.some((item) => item.html)) ? { rowHtml: rows.map((row) => row.map((item) => item.html)) } : {}),
+    ...normalizeTableStyle({ align: token.align.map((side) => side ?? 'left'), ...style }, headers.length, rows.length),
   });
 }
-interface TableData { caption: string; headers: string[]; rows: string[][]; headerless?: boolean; headerHtml?: string[]; rowHtml?: string[][]; [key: string]: unknown }
+interface TableData extends Partial<TableStyle> { caption: string; headers: string[]; rows: string[][]; headerless?: boolean; headerHtml?: string[]; rowHtml?: string[][]; [key: string]: unknown }
 const tableBlock = (data: TableData) => `<div class="knote-table-block" contenteditable="false" data-knote-table="${escapeHtml(JSON.stringify(data))}"><br></div>`;
+
+function tableStyle(source: string): Partial<TableStyle> {
+  let options: unknown;
+  try { options = JSON.parse(source); } catch { throw new MarkdownError('Las opciones de :::table son un objeto JSON en la misma línea, por ejemplo {"style":"zebra","color":"#338ced"}.'); }
+  const { problems, style } = readTableOptions(options as Record<string, unknown>);
+  if (problems.length) throw new MarkdownError(`Las opciones de la tabla no están bien. ${problems.join('. ')}.`);
+  return style;
+}
 
 function list(token: Tokens.List): string {
   const items = token.items.map((item) => {
@@ -216,11 +228,25 @@ function blockToken(token: Token): string {
   }
 }
 
-const directive = /^:::(callout|toggle|columns|definition|table|toc|page-break)\b[^\S\n]*(.*)$/;
+const directive = new RegExp(`^:::(callout|toggle|columns|definition|table|toc|page-break|${COMPONENT_IDS.join('|')})(?![\\w-])[^\\S\\n]*(.*)$`);
 const single = new Set(['toc', 'page-break']);
+
+function component(type: string, argument: string, source: string): string {
+  const shape = componentShape(type)!;
+  let fields: unknown;
+  try { fields = JSON.parse(source.trim().replace(/^```(?:json)?\n([\s\S]*)\n```$/, '$1') || '{}'); }
+  catch (error) { throw new MarkdownError(`Dentro de :::${type} va un objeto JSON válido, por ejemplo ${JSON.stringify(shape.sample)}. ${error instanceof Error ? error.message : ''}`.trim()); }
+  if (Array.isArray(fields)) fields = { [shape.fields.find((field) => field.type === 'list' || field.type === 'tree')?.key ?? 'items']: fields };
+  if (!fields || typeof fields !== 'object') throw new MarkdownError(`Dentro de :::${type} va un objeto JSON.`);
+  const data: Record<string, unknown> = { ...(argument && shape.fields.some((field) => field.key === 'title') ? { title: argument } : {}), ...fields, type };
+  const problems = componentProblems(data);
+  if (problems.length) throw new MarkdownError(`El componente :::${type} no está bien. ${problems.slice(0, 6).join('. ')}.`);
+  return componentHtml(normalizeComponent(data)!);
+}
 
 function renderDirective(name: string, argument: string, body: string[]): string {
   const source = body.join('\n');
+  if (componentShape(name)) return component(name, argument, source);
   if (name === 'toc') return '<div class="knote-toc" contenteditable="false"></div>';
   if (name === 'page-break') return '<hr class="knote-page-break">';
   if (name === 'callout') {
@@ -236,7 +262,8 @@ function renderDirective(name: string, argument: string, body: string[]): string
   if (name === 'table') {
     const token = markdown.lexer(source).find((item) => item.type === 'table');
     if (!token) throw new MarkdownError('El bloque :::table necesita una tabla Markdown dentro.');
-    return table(token as Tokens.Table, argument);
+    const [, caption, options] = /^(.*?)\s*(\{.*\})?$/.exec(argument)!;
+    return table(token as Tokens.Table, caption, options ? tableStyle(options) : {});
   }
   const columns: string[][] = [[]];
   let depth = 0;
@@ -430,15 +457,18 @@ function readTable(element: Element): TableData | null {
     return Array.isArray(data?.headers) && Array.isArray(data.rows) ? data : null;
   } catch { return null; }
 }
+const isComponent = (element: Element) => has(element, 'knote-component');
+const componentOf = (element: Element): ComponentData | null => readComponent(element.attributes['data-knote-component'], element.attributes['data-knote-data']);
 function tableMarkdown(data: TableData): string {
   const cell = (plain: unknown, html?: string) => (html ? inlineMarkdown(parseHtml(html)) : escapeText(String(plain ?? ''))).replaceAll('|', '\\|').replaceAll('\n', '<br>');
   const row = (cells: string[]) => `| ${cells.join(' | ')} |`;
   const body = [
     row(data.headerless ? data.headers.map(() => '') : data.headers.map((value, column) => cell(value, data.headerHtml?.[column]))),
-    row(data.headers.map(() => '---')),
+    row(data.headers.map((_, column) => ({ center: ':---:', right: '---:', left: '---' })[data.align?.[column] ?? 'left'])),
     ...data.rows.map((values, index) => row(values.map((value, column) => cell(value, data.rowHtml?.[index]?.[column])))),
   ].join('\n');
-  return data.caption && data.caption !== 'Tabla' ? `:::table ${data.caption.replaceAll('\n', ' ')}\n${body}\n:::` : body;
+  const heading = [data.caption && data.caption !== 'Tabla' ? data.caption.replaceAll('\n', ' ') : '', tableStyleMarkdown(data)].filter(Boolean).join(' ');
+  return heading ? `:::table ${heading}\n${body}\n:::` : body;
 }
 
 function fencedCode(source: string, language = ''): string {
@@ -474,6 +504,7 @@ function blockMarkdown(node: Node): string {
     return `![${image?.attributes.alt ?? ''}${width < 100 ? `|${Math.round(width)}` : ''}](${image?.attributes.src ?? ''}${caption ? ` "${caption.replace(/["\\]/g, '\\$&').replaceAll('\n', ' ')}"` : ''})`;
   }
   if (tag === 'div') {
+    if (isComponent(node)) { const data = componentOf(node); return data ? componentMarkdown(data) : ''; }
     if (has(node, 'knote-table-block')) { const data = readTable(node); return data ? tableMarkdown(data) : ''; }
     if (has(node, 'knote-toc')) return ':::toc';
     if (has(node, 'knote-equation')) return `$$\n${trimBreak(plainText(children))}\n$$`;
@@ -554,7 +585,13 @@ export function replaceInHtml(html: string, find: string, replacement: string, a
       for (const node of items) {
         if (isText(node)) pieces.push(node);
         else if (node.tag === 'br') pieces.push({ text: '\n', start: node.start, end: node.end });
-        else if (has(node, 'knote-table-block')) {
+        else if (isComponent(node)) {
+          settle();
+          const data = componentOf(node);
+          const before = count;
+          const next = data && mapTexts(data, swap);
+          if (next && count !== before) edits.push({ start: node.start, end: node.end, html: componentHtml(next) });
+        } else if (has(node, 'knote-table-block')) {
           settle();
           const data = readTable(node);
           if (!data) continue;
@@ -591,6 +628,7 @@ export function contentText(content: string): string {
     if (isText(node)) return node.text;
     if (node.tag === 'br') return '\n';
     if (node.tag === 'svg') return '';
+    if (isComponent(node)) { const data = componentOf(node); return data ? componentText(data) + '\n' : ''; }
     if (has(node, 'knote-table-block')) { const data = readTable(node); return data ? [data.caption, ...data.headers, ...data.rows.flat()].join(' ') + '\n' : ''; }
     return read(node.children) + (blockTags.has(node.tag) || ['li', 'dt', 'dd', 'summary', 'figcaption'].includes(node.tag) ? '\n' : '');
   }).join('');

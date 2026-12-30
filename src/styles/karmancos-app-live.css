@@ -182,7 +182,7 @@ body:has(.knote-invitation) [data-balsa="toast-viewport"] { bottom: 14.75rem; }
 .knote-code-selection { background: color-mix(in oklab, var(--knote-person) 26%, transparent); }
 .cm-line:first-child .knote-code-caret > span { top: 100%; bottom: auto; border-radius: 0 .4rem .4rem; z-index: 3; }
 
-:is(.knote-board-card, .knote-page-task-list > li, .knote-agenda-list > li)[data-live-name] {
+:is(.knote-board-card, .knote-page-task-list > li)[data-live-name] {
   position: relative;
   outline: 2px solid var(--knote-person);
   outline-offset: -1px;
@@ -190,7 +190,7 @@ body:has(.knote-invitation) [data-balsa="toast-viewport"] { bottom: 14.75rem; }
 .knote-table-entry-row[data-live-name] > :is(th, td) { box-shadow: inset 0 1.5px var(--knote-person), inset 0 -1.5px var(--knote-person); }
 .knote-table-entry-row[data-live-name] > th { position: relative; box-shadow: inset 0 1.5px var(--knote-person), inset 0 -1.5px var(--knote-person), inset 3px 0 var(--knote-person); }
 .knote-table-entry-row[data-live-name] > th::after,
-:is(.knote-board-card, .knote-page-task-list > li, .knote-agenda-list > li)[data-live-name]::after {
+:is(.knote-board-card, .knote-page-task-list > li)[data-live-name]::after {
   content: attr(data-live-name);
   position: absolute;
   top: -.55rem;

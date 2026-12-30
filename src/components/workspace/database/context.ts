@@ -28,6 +28,8 @@ export interface DatabaseContext {
   /** Creates an entry that fits what is on screen and opens it. */
   create: (fill?: (entry: PageEntry) => void) => void;
   setView: (change: Partial<DatabaseView>) => void;
+  /** The same for another view of the page, such as a chart of the dashboard that is open. */
+  setViewOf: (id: string, change: Partial<DatabaseView>) => void;
   /** Subtasks that match, in the order of the view. */
   children: (entry: PageEntry) => PageEntry[];
   /** Something is narrowing the list, so folded branches have to be shown. */
@@ -48,7 +50,7 @@ export interface DatabaseContext {
 }
 export const databaseContextKey: InjectionKey<DatabaseContext> = Symbol('knote-database');
 /** For views that are only read, such as a published page. */
-export const READ_ONLY_CONTEXT = { setView: () => {}, setIcon: () => {}, setIconColor: () => {}, editProperty: () => {}, editChoices: () => {}, filterBy: () => {}, addView: () => {}, notify: () => {}, touch: () => {}, create: () => {} };
+export const READ_ONLY_CONTEXT = { setView: () => {}, setViewOf: () => {}, setIcon: () => {}, setIconColor: () => {}, editProperty: () => {}, editChoices: () => {}, filterBy: () => {}, addView: () => {}, notify: () => {}, touch: () => {}, create: () => {} };
 export function useDatabase(): DatabaseContext {
   const context = inject(databaseContextKey);
   if (!context) throw new Error('A database view needs its context.');

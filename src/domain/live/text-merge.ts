@@ -136,7 +136,8 @@ function balancedBlocks(html: string): boolean {
   return !open.length;
 }
 
-const tableTag = /^<div class="knote-table-block"[^>]*?data-knote-table="([^"]*)"[^>]*>$/;
+// Tables and components keep their content as data in one attribute: it is merged piece by piece.
+const dataTag = /^<div class="knote-(?:table-block|component)"[^>]*? (data-knote-table|data-knote-data)="([^"]*)"[^>]*>$/;
 const entities: Record<string, string> = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&#039;': "'", '&amp;': '&' };
 
 function mergeCells(base: unknown, local: unknown, remote: unknown): unknown {
@@ -147,7 +148,13 @@ function mergeCells(base: unknown, local: unknown, remote: unknown): unknown {
     if (base.length === local.length && base.length === remote.length) return base.map((item, index) => mergeCells(item, local[index], remote[index]));
     return mergeSequence(base, local, remote);
   }
+  if (isPlain(base) && isPlain(local) && isPlain(remote)) return mergeRecords(base, local, remote);
   return local;
+}
+const isPlain = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+function mergeRecords(base: Record<string, unknown>, local: Record<string, unknown>, remote: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries([...new Set([...Object.keys(local), ...Object.keys(remote)])]
+    .map((key) => [key, mergeCells(base[key], local[key], remote[key])]).filter(([, value]) => value !== undefined));
 }
 
 function mergeSequence(base: readonly unknown[], local: readonly unknown[], remote: readonly unknown[]): unknown[] {
@@ -185,22 +192,22 @@ function mergeSequence(base: readonly unknown[], local: readonly unknown[], remo
   return result;
 }
 
-function mergeTableTag(base: string, local: string, remote: string): string | null {
+function mergeDataTag(base: string, local: string, remote: string): string | null {
   const read = (tag: string) => {
-    const match = tableTag.exec(tag);
+    const match = dataTag.exec(tag);
     if (!match) return null;
-    try { return JSON.parse(match[1].replace(/&(?:lt|gt|quot|amp|#0?39);/g, (entity) => entities[entity])) as Record<string, unknown>; }
+    try { return JSON.parse(match[2].replace(/&(?:lt|gt|quot|amp|#0?39);/g, (entity) => entities[entity])) as Record<string, unknown>; }
     catch { return null; }
   };
   const [before, mine, theirs] = [read(base), read(local), read(remote)];
   if (!before || !mine || !theirs) return null;
-  const merged = Object.fromEntries([...new Set([...Object.keys(mine), ...Object.keys(theirs)])]
-    .map((key) => [key, mergeCells(before[key], mine[key], theirs[key])]).filter(([, value]) => value !== undefined));
+  const attribute = dataTag.exec(local)![1];
+  const merged = mergeRecords(before, mine, theirs);
   const width = Array.isArray(merged.headers) ? merged.headers.length : 0;
-  if (!Array.isArray(merged.rows) || merged.rows.some((row: unknown) => !Array.isArray(row) || row.length !== width)) return null;
+  if (attribute === 'data-knote-table' && (!Array.isArray(merged.rows) || merged.rows.some((row: unknown) => !Array.isArray(row) || row.length !== width))) return null;
   const json = JSON.stringify(merged).replace(/[&<>"']/g, (character) =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]!);
-  return local.replace(/data-knote-table="[^"]*"/, () => `data-knote-table="${json}"`);
+  return local.replace(new RegExp(`${attribute}="[^"]*"`), () => `${attribute}="${json}"`);
 }
 
 /** Combines two edits of the same text. Both people's writing survives, even in the same word. */
@@ -241,7 +248,7 @@ export function mergeText(base: string, local: string, remote: string, markup = 
     else if (!others.length || localText === remoteText) result += localText;
     else if (start === end) result += remoteText + localText;
     else if (markup && (localText + remoteText + base.slice(start, end)).includes('<')) {
-      const table = mergeTableTag(base.slice(start, end), localText, remoteText);
+      const table = mergeDataTag(base.slice(start, end), localText, remoteText);
       result += table ?? (balancedBlocks(localText) && balancedBlocks(remoteText) ? remoteText + localText : localText);
     } else {
       // Text either person removed goes away; everything either person typed stays.

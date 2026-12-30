@@ -8,7 +8,7 @@ import { toDay } from '../../src/domain/database/schema.js';
 import { ALIASES, ensureOption, findField, resolveColumn, resolvePriority } from './database.js';
 import { ToolError } from './errors.js';
 
-export const ENTRY_PAGES: ReadonlySet<string> = new Set(['board', 'database', 'calendar', 'tasks']);
+export const ENTRY_PAGES: ReadonlySet<string> = new Set(['board', 'database', 'tasks']);
 const SUBTASK_LIMIT = 100;
 
 export type FieldInput = string | number | boolean | string[] | null;

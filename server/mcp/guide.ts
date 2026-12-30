@@ -3,8 +3,11 @@ import { PASTEL_TONES, STRONG_TONES } from '../../src/domain/database/properties
 import { KIT_BASES, KIT_PIECES } from '../../src/domain/database/kit.js';
 import { FILTER_OPERATORS, SUMMARY_KINDS } from '../../src/domain/database/views.js';
 import { PAGE_ICON_IDS } from '../../src/domain/workspace/page-icon-ids.js';
+import { PIECES } from '../../src/domain/components/catalog.js';
+import { TABLE_LOOKS } from '../../src/domain/components/table-style.js';
 import { HEADS } from './board.js';
 import { CHECKPOINTS } from './checkpoints.js';
+import { componentReference } from './components.js';
 import { FIGURE_NAMES } from './figures.js';
 import { CALLOUT_ICONS } from './markdown.js';
 import { HISTORY_PER_PAGE, type Access } from './store.js';
@@ -30,7 +33,7 @@ A tree of pages. Only folders contain other pages. Apart from the tree there is 
 | tasks | Simple checklist | \`entries\` |
 | board | Kanban with its own columns, limits and totals | \`entries\` |
 | database | Anything with the same data per item: prices, stock, clients, expenses, collections. Seen as table, board, gallery, list, calendar, chart or dashboard | \`fields\` and \`entries\` |
-| calendar | Entries placed by their due date | \`entries\` with \`due\` |
+| calendar | A table that opens as a calendar, with its entries on their day and a second tab as a table | \`entries\` with \`due\` |
 | whiteboard | Free drawing and diagrams | \`shapes\` |
 | code | One Python script the user can run | \`content\` with the source |
 
@@ -112,7 +115,30 @@ $$
 - Callout icons: ${CALLOUT_ICONS.join(', ')}. Colours are always #rrggbb.
 - \`> [!NOTE]\`, TIP, IMPORTANT, WARNING and CAUTION also become callouts.
 - Callouts, quotes and definitions hold lines of text, not other blocks. Toggles and columns (2 to 5) hold anything.
+- Steps, cards, figures, small charts, timetables, exams and other components are also blocks of this kind: read the components topic.
+- Tables take a look: see «Tables with style» below.
 - A table inside a document takes up to 16 columns and 200 rows. For more, or to sort and filter, create a database page.
+
+## Tables with style
+
+After the name of the table goes a JSON object, in the same line. Every option can be left out:
+
+| Option | Value |
+| --- | --- |
+| style | ${Object.keys(TABLE_LOOKS).join(', ')} (grid if left out) |
+| color | #rrggbb: the header and the lines take that colour |
+| rows, columns | colour of whole rows or columns by number, from 1 and without counting the header: \`{"2":"#ffc9a3"}\` |
+| cells | colour of single cells, as "row,column": \`{"1,3":"#b2f2bb"}\` |
+| firstColumn, totals, compact | true: first column as headings, last row as totals, tighter rows |
+| widths, width | relative width of each column, \`[2,1,1]\`; percentage of the page |
+
+Align columns with \`:---:\` and \`---:\` (numbers to the right). Cells take **bold**, \`code\`, highlights and [links](https://example.com), also to pages: \`[text](#page-id)\`.
+
+\`\`\`json edit_content
+{ "id": "DOC_ID", "steps": [{ "op": "append", "markdown": ":::table Planes {\\"style\\":\\"zebra\\",\\"color\\":\\"#338ced\\",\\"totals\\":true,\\"cells\\":{\\"2,2\\":\\"#b2f2bb\\"}}\\n| Plan | Precio |\\n| --- | ---: |\\n| [Básico](https://example.com) | 5 € |\\n| Pro | 12 € |\\n| Total | 17 € |\\n:::" }] }
+\`\`\`
+
+Use one colour for the table and paint only the cells that mean something. To change the look later, read the block and replace it with other options.
 
 ## Creating
 
@@ -151,13 +177,166 @@ To fix a word, or to add at the end, you need neither numbers nor revision:
 \`\`\`
 
 - replace_text looks for visible text, without Markdown marks, inside a single block.
+- A component is one block. To change part of it without writing it again, use update_components.
 - To tick a checkbox, replace the block of its list with the same list and \`[x]\`.
 - Replacing a block loses formatting you do not write again. Copy it from read_page and change only what you need.`,
   },
-  tasks: {
-    title: 'Tasks, boards, tables and calendars', about: 'Entries and their properties, custom fields, subtasks, views, filters and the Today list.', access: 'read',
+  components: {
+    title: 'Components of documents', about: 'The kit: steps, timelines, cards, comparisons, tabs, figures, small charts, timetables, buttons, flashcards, fields to fill in and your own designs. How to write them, change them and read what the user put in them.', access: 'read',
     text: `
-tasks, board, database and calendar pages hold the same thing: entries. Everything here works on the four of them, except \`view\`, which is only for board and database.
+A component is a block of a document that is drawn from data. The user edits it with a form, and you with JSON:
+
+\`\`\`markdown
+:::steps Cómo instalarlo
+{
+  "style": "checks",
+  "items": [
+    { "title": "Descarga", "text": "Desde la [web](https://example.com)." },
+    { "title": "Ábrelo" }
+  ]
+}
+:::
+\`\`\`
+
+- What follows the name is its \`title\`. A component that is only a list can carry just the list: \`:::stats\`, \`[ … ]\`, \`:::\`.
+- The JSON must be strict: double quotes, no comments, \`\\n\` for line breaks. Any mistake is refused with what is wrong and where.
+- Texts take Markdown (bold, links, lists), titles are one line. \`url\` takes https, mailto: or #page-id. \`icon\` takes the names listed in the organising topic. \`image\` takes https or knote-asset:<id>.
+- They work inside toggles, columns and the descriptions of tasks, and come out in PDF and in published pages.
+
+## Which one
+
+| To say | Use |
+| --- | --- |
+| how to do something | steps |
+| when things happened | timeline |
+| several ideas of the same weight | cards |
+| for and against, before and after | compare |
+| the same thing in several versions | tabs |
+| plans, rates or packages | pricing |
+| pictures | gallery, or beforeafter for two of the same thing |
+| who is who | people |
+| what leads to what | flow; with branches or loops, a whiteboard |
+| an idea and what comes out of it, a summary to study | mindmap |
+| SWOT, urgent and important | matrix |
+| figures that matter | stats, progress, or chart if they are compared |
+| when each part of a project is done | gantt |
+| how many go on from stage to stage | funnel |
+| "how much would it be if…" | calculator |
+| something to count or to do every day | counter, habits |
+| a week of classes or shifts | schedule |
+| something to learn by heart | flashcards; glossary to look terms up |
+| time to concentrate | timer |
+| where the information comes from | sources |
+| something the user has to fill in | field |
+| a test | exam and question: read the exams topic |
+| something none of them does | custom |
+
+A good document mixes them with text: open with a banner or a callout, one component per section, and never two of the same kind in a row. Leave \`color\` out unless it means something: KNote is black, white and red, and colour stands out only when there is little of it.
+
+## All of them
+
+An asterisk marks what is required.
+
+${componentReference((shape) => !['exam', 'question', 'custom'].includes(shape.id))}
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "doc", "title": "Informe de marzo", "content": ":::banner\\n{ \\"label\\": \\"Marzo\\", \\"title\\": \\"Un buen mes\\", \\"text\\": \\"Lo que ha cambiado y lo que viene.\\" }\\n:::\\n\\n:::stats\\n[{ \\"title\\": \\"Ventas\\", \\"value\\": \\"1.240 €\\", \\"change\\": \\"+12 %\\", \\"trend\\": \\"up\\" }, { \\"title\\": \\"Bajas\\", \\"value\\": \\"14\\", \\"change\\": \\"+2\\", \\"trend\\": \\"down\\" }]\\n:::\\n\\n## Próximos pasos\\n\\n:::timeline\\n[{ \\"date\\": \\"Abril\\", \\"title\\": \\"Nueva web\\" }, { \\"date\\": \\"Mayo\\", \\"title\\": \\"Campaña\\", \\"text\\": \\"Con **dos** socios.\\" }]\\n:::" }] }
+\`\`\`
+
+## Your own design
+
+custom puts pieces inside pieces. Each one has \`piece\` and what it needs:
+
+${Object.entries(PIECES).map(([piece, about]) => `- \`${piece}\`: ${about}`).join('\n')}
+
+They take \`text\`, \`icon\`, \`color\`, \`image\`, \`url\`, \`value\`, \`max\`, \`columns\` (grid), \`grow\` (share of the free width inside a row), \`size\` small, medium or large, \`align\` start, center, end or between, and \`children\` for row, column, grid and box. Up to 200 pieces and 6 levels.
+
+\`\`\`json edit_content
+{ "id": "DOC_ID", "steps": [{ "op": "append", "markdown": ":::custom\\n{ \\"content\\": [{ \\"piece\\": \\"box\\", \\"children\\": [{ \\"piece\\": \\"row\\", \\"align\\": \\"between\\", \\"children\\": [{ \\"piece\\": \\"column\\", \\"children\\": [{ \\"piece\\": \\"label\\", \\"text\\": \\"Plan Pro\\" }, { \\"piece\\": \\"value\\", \\"text\\": \\"12 €\\" }] }, { \\"piece\\": \\"badge\\", \\"text\\": \\"Recomendado\\", \\"color\\": \\"#46c481\\" }] }, { \\"piece\\": \\"bar\\", \\"value\\": 60 }, { \\"piece\\": \\"button\\", \\"text\\": \\"Ver más\\", \\"url\\": \\"https://example.com\\" }] }] }\\n:::" }] }
+\`\`\`
+
+Design it as the rest of the app: one box, a title, little text, and one thing that stands out. Prefer a ready component when there is one.
+
+## Changing them
+
+read_components gives them numbered, with their data and the \`revision\`. update_components changes only what you name:
+
+\`\`\`json update_components
+{ "id": "EXAM_ID", "revision": 1, "changes": [
+  { "number": 1, "set": { "minutes": 45, "text": "Sin apuntes." } },
+  { "number": 2, "items": [{ "op": "add", "item": { "text": "1799" } }, { "op": "set", "at": 2, "item": { "text": "1814" } }] }
+] }
+\`\`\`
+
+\`set\` changes fields (null removes one). \`items\` works on its list one by one: add, set, remove, move. \`type\` instead of \`number\` changes every component of a kind, for example their colour. To add, move or delete whole components, use edit_content with their block.
+
+## Reading what the user put
+
+Steps with checks, ratings, flashcards, fields and questions keep what the user does with them. read_components returns it, for example \`{ "type": "field", "title": "Cómo ha ido el día", "value": "Bien" }\`: that makes a document a form, a survey or a journal you can read later.
+
+\`\`\`json read_components
+{ "id": "EXAM_ID", "type": "question" }
+\`\`\``,
+  },
+  exams: {
+    title: 'Exams, tests and study', about: 'Writing an exam the user answers in the document, correcting it with grade_exam, and preparing study material.', access: 'read',
+    text: `
+An exam is a document with one \`:::exam\` block and a \`:::question\` block for each question below it, up to the next exam. The user answers there, hands it in and sees the mark. Texts and headings can go between questions.
+
+${componentReference((shape) => ['exam', 'question'].includes(shape.id))}
+
+## Kinds of question
+
+| kind | You write | Corrected |
+| --- | --- | --- |
+| single, multiple | \`options\` with \`"correct": true\` on the right ones | by itself; in multiple, wrong choices take away |
+| boolean | \`correct\`: true or false | by itself |
+| short | \`accept\`: every spelling that is right. Accents, capitals and signs do not matter | by itself; without \`accept\`, you read it |
+| number | \`accept\` and, if it may vary, \`tolerance\` and \`unit\` | by itself |
+| blanks | gaps in the text: \`El [[ADN|ácido desoxirribonucleico]] está en el [[núcleo]]\` | by itself, gap by gap |
+| match | \`pairs\`; they are shown mixed | by itself, pair by pair |
+| order | \`sequence\` in the right order; it is shown mixed | by itself, by position |
+| long | \`model\`: what a good answer says | you read it |
+
+## Writing a good one
+
+1. If the user studies from a page of theirs, read it first and ask only about what is there. If they gave no level or length, 10 questions of mixed kinds are fine: do not ask, say what you assumed.
+2. Go from easy to hard, give more \`points\` to what takes longer, and write wrong options that someone could believe. Never "todas las anteriores".
+3. Every question carries \`explanation\` (or \`model\` in the long ones): it is what teaches when it is corrected. \`hint\` only helps, it does not give the answer.
+4. Do not write the solutions in the text of the document or in the chat.
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "doc", "title": "Examen: la célula", "icon": "award", "content": ":::exam La célula\\n{ \\"subject\\": \\"Biología\\", \\"text\\": \\"Lee bien cada pregunta.\\", \\"minutes\\": 20 }\\n:::\\n\\n:::question\\n{ \\"text\\": \\"¿Dónde está el ADN?\\", \\"options\\": [{ \\"text\\": \\"Núcleo\\", \\"correct\\": true }, { \\"text\\": \\"Membrana\\" }], \\"explanation\\": \\"En las eucariotas está en el núcleo.\\" }\\n:::\\n\\n:::question\\n{ \\"kind\\": \\"blanks\\", \\"text\\": \\"La [[mitocondria]] produce la energía.\\", \\"points\\": 2 }\\n:::\\n\\n:::question\\n{ \\"kind\\": \\"long\\", \\"text\\": \\"Explica la mitosis.\\", \\"points\\": 3, \\"model\\": \\"Las cuatro fases y que salen dos células iguales.\\" }\\n:::" }] }
+\`\`\`
+
+## Correcting
+
+When the user says "corrige el examen": find the page, and call grade_exam. It corrects the closed questions and returns the open ones in \`toRead\`, with the answer and the model.
+
+\`\`\`json grade_exam
+{ "id": "EXAM_ID" }
+\`\`\`
+
+Read those answers and call it again with their marks. Judge the ideas, not the wording; partial points are fine; the feedback says what was good and what was missing, in one or two sentences.
+
+\`\`\`json grade_exam
+{ "id": "EXAM_ID", "revision": 1, "marks": [{ "number": 3, "points": 1.5, "feedback": "Bien la crisis; faltan las ideas ilustradas." }], "feedback": "Repasa las causas." }
+\`\`\`
+
+- Then tell the user the mark, what failed and what to review. Offering flashcards or another exam about what failed is a good next step.
+- \`marks\` also overrides an automatic correction that was too strict. \`reset: true\` clears it to repeat it.
+- To look at the answers without correcting, use read_components: each answered question carries \`check\`.
+- An exam with nothing answered is not corrected.
+- A published exam does not show its solutions.
+
+## Studying
+
+flashcards for vocabulary and definitions, blanks for texts, tabs to compare, and single questions without an \`:::exam\` above to check each section of a lesson: those are corrected one by one.`,
+  },
+  tasks: {
+    title: 'Tasks, boards and tables', about: 'Entries and their properties, custom fields, subtasks, views, filters and the Today list.', access: 'read',
+    text: `
+tasks, board and database pages hold the same thing: entries. Everything here works on the three of them, except \`view\`, which is only for board and database. A calendar is a view of a board or a table, not a page of its own: \`"type": "calendar"\` in create_pages makes a table that opens as one, and any other gets it with addViews.
 
 ## An entry
 
@@ -312,7 +491,7 @@ In a formula a percentage counts as a fraction: with IVA 21, \`{Precio} * (1 + {
 - **gallery**: things with a picture. \`cover\` is an image property; \`size\` small, medium or large.
 - **list**: short and quick to read, with checkboxes. **calendar**: \`dateBy\` a date.
 - **chart**: \`groupBy\` says each bar or point, \`measure\` its figure and \`chart\` how it is drawn. Read the charts topic.
-- **dashboard**: several charts of the page together. \`charts\` names them, in order.
+- **dashboard**: several charts of the page together. \`charts\` names them, in order, and says how wide each one is.
 
 \`properties\` is what is shown, in that order: two to four on cards, more in tables. The first view is the one that opens; \`activeView\` opens another. Every view shares the same rows, so do not copy rows to see them in another way.
 
@@ -418,7 +597,7 @@ Units and \`better\` are what make it readable: with them the best comes first a
     { "title": "Modelo B", "fields": { "Precisión": 88.5, "Latencia": 180, "Coste": 0.8, "Tipo": "Abierto" } },
     { "title": "Modelo C", "fields": { "Precisión": 84.1, "Latencia": 95, "Coste": 0.3, "Tipo": "Abierto" } } ],
   "views": [
-    { "name": "Resumen", "type": "dashboard", "charts": ["Precisión", "Todo", "Calidad y coste"] },
+    { "name": "Resumen", "type": "dashboard", "charts": [{ "chart": "Precisión", "size": "large" }, "Todo", "Calidad y coste"] },
     { "name": "Precisión", "type": "chart", "tab": false, "groupBy": "title", "measure": { "property": "Precisión", "kind": "average" }, "chart": { "style": "bars", "baseline": "Modelo A" } },
     { "name": "Todo", "type": "chart", "tab": false, "groupBy": "title", "chart": { "style": "matrix", "measures": [{ "property": "Precisión", "kind": "average" }, { "property": "Latencia", "kind": "average" }, { "property": "Coste", "kind": "average" }] } },
     { "name": "Calidad y coste", "type": "chart", "tab": false, "colorBy": "Tipo", "chart": { "style": "scatter", "x": "Coste", "y": "Precisión" } },
@@ -441,7 +620,7 @@ When each test has many runs, use one row per run, with a select for the test an
 1. Use only figures the user gave you or that you have found, and say in \`note\` where they come from. Never make them up: leave the cell empty.
 2. One question per chart, and its name says which: «Latencia por modelo», not «Gráfico 1».
 3. Averages or medians for scores and times, sums for amounts.
-4. Two to four charts in a dashboard, the most important first. Give the biggest one \`"size": "large"\`.
+4. Two to four charts in a dashboard, the most important first. The order is that of \`charts\`, and each one can say its width: \`"small"\` a third of the line, \`"medium"\` half, \`"wide"\` two thirds, \`"large"\` all of it. Those without a width share what is left, so nothing is left empty. A ranking of many or a long series needs \`"large"\`; a single figure, \`"small"\`.
 5. Check it: query_database with \`view\` returns the figures a chart or dashboard shows, with the best marked ★.
 
 \`\`\`json query_database
@@ -792,6 +971,7 @@ duplicate_page, then replace_text steps on the copy for its placeholders.`,
 | Pasa también la «revision» | Block numbers need the revision of the read_page they come from |
 | No existe la página / No tienes acceso | Wrong id, deleted, or no longer shared. Look for it with search or get_history |
 | No aparece «…» dentro de un mismo bloque | \`find\` must be the exact visible text, without marks and within one block. Copy it from read_page, or use replace |
+| El componente … no está bien | The message says which field, where and what it takes. Nothing was written: correct it and send it again |
 | Falta cerrar el bloque ::: | A line that is only \`:::\` is missing |
 | No tiene la propiedad «…» | Create it first with update_database, or use the name in the message |
 | No tiene la opción / la columna / la vista «…» | The message lists the ones that exist. Use one of those names, or create it with update_database |

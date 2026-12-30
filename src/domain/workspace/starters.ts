@@ -1,6 +1,7 @@
+import { withoutCalendarType, type NewPageKind } from './calendar-pages';
 import { DEFAULT_DATABASE_PROPERTIES } from '@/domain/workspace/constants';
 import { makeId } from '@/domain/workspace/ids';
-import type { BoardStatus, DatabaseProperty, DatabaseViewState, PageEntry, PageType, TodayTask, WorkspacePage } from '@/domain/workspace/types';
+import type { BoardStatus, DatabaseProperty, DatabaseViewState, PageEntry, TodayTask, WorkspacePage } from '@/domain/workspace/types';
 
 export type StarterId = 'personal' | 'estudios' | 'proyecto' | 'viaje';
 export interface Starter { id: StarterId; label: string; hint: string; description: string; cover: string }
@@ -41,16 +42,16 @@ class Draft {
     return new Date(this.now.getFullYear(), this.now.getMonth(), this.now.getDate() + offset, 12);
   }
 
-  page(type: PageType, title: string, parentId: string | null, { view, show, ...extras }: Extras = {}): string {
+  page(type: NewPageKind, title: string, parentId: string | null, { view, show, ...extras }: Extras = {}): string {
     const id = 'page-' + makeId();
     // Creation order is the order of the sidebar; the first page of each set is also the most recent one.
     const position = this.pages.length;
-    this.pages.push({
+    this.pages.push(withoutCalendarType({
       // Without one of their own, pages would all repeat the icon of their folder.
       ...(type === 'calendar' || type === 'code' ? { icon: type } : {}),
       id, title, type, parentId, content: '', favorite: false, entries: [],
       createdAt: this.now.getTime() + position, updatedAt: this.now.getTime() - position, ...extras,
-    });
+    }) as WorkspacePage);
     if (view) {
       this.databaseViewStates[id] = { view, query: '', filter: 'Todas', sort: 'manual', properties: show ?? [...DEFAULT_DATABASE_PROPERTIES], collapsedEntryIds: [] };
     }

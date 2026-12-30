@@ -55,7 +55,6 @@ const contentNote = computed(() => {
     case 'whiteboard': return 'Quien abra el enlace verá siempre la última versión, sin poder editarla.';
     case 'folder': return 'Se verán los nombres de todas sus páginas, pero solo se podrán abrir las que también publiques.';
     case 'board': case 'database': return 'Se verán todas las tareas con su contenido y sus propiedades, también lo que ocultes con filtros.';
-    case 'calendar': return 'Se verán todos los eventos con su contenido.';
     case 'tasks': return 'Se verán todos los pasos con su contenido.';
     default: return '';
   }

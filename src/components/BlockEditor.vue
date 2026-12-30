@@ -5,6 +5,7 @@ import {
   AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, Check, ChevronDown, Code2, Columns3, Copy, GripVertical, Highlighter, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic,
   Heading1, Heading2, Heading3, Keyboard, Link2, List, ListOrdered, ListTodo, Minus, Plus, Quote, Repeat2, Sigma, Strikethrough, Table as TableIcon,
   BookOpen, ListTree, SeparatorHorizontal, Trash2, Type, Underline, Unlink, X,
+  LayoutGrid,
 } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import CommandMenu from '@/components/ui/CommandMenu.vue';
@@ -13,6 +14,10 @@ import Icon from '@/components/ui/Icon.vue';
 import ColorPicker from '@/components/ui/ColorPicker.vue';
 import Attachment from '@/components/ui/Attachment.vue';
 import TableBlockEditor from '@/components/BlockTableEditor.vue';
+import ComponentGallery from '@/components/document/ComponentGallery.vue';
+import { componentHost } from '@/components/document/mount';
+import { iconOf } from '@/components/document/tools';
+import { COMPONENT_GROUPS, COMPONENTS, type ComponentShape } from '@/domain/components/catalog';
 import type { CommandGroup, CommandItem } from '@/components/ui/command';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import { CALL_OUT_ICONS, EMPTY_TABLE, LANGUAGE_IDS, LANGUAGES, RICH_PREFIX, TABLE_LIMITS, calloutGlyph, codeBlockText, initialHtml, normalizeTableData, safeBlockColor, safeFontSize, safeLanguage, sanitizeNodes, tableDataFromBlock, textAlignment, type EditorTableData } from '@/components/block-editor/content';
@@ -102,7 +107,7 @@ const blockContextMenuItems = computed<readonly MenuItem[]>(() => {
   const block = contextTargetBlock.value ?? hoveredBlock.value;
   const turnInto = block ? TURN_INTO_OPTIONS.filter(([id]) => canApplyBlock(id, [block])) : [];
   return [
-    ...(block?.matches('pre, .knote-callout, .knote-image-block') ? [{ id: 'settings', label: 'Configurar bloque' }] : []),
+    ...(block?.matches('pre, .knote-callout, .knote-image-block, .knote-component') ? [{ id: 'settings', label: 'Configurar bloque' }] : []),
     ...(turnInto.length ? [{ id: 'turn-into', label: 'Convertir en', icon: Repeat2, type: 'submenu' as const, children: turnInto.map(([id, label, icon]) => ({ id: 'turn:' + id, label, icon })) }] : []),
     { id: 'duplicate', label: 'Duplicar', icon: Copy, shortcut: 'Ctrl+D' },
     { id: 'move-up', label: 'Mover arriba', icon: ArrowUp, disabled: !block?.previousElementSibling },
@@ -140,6 +145,7 @@ const imageResizeLabels: Record<(typeof imageResizeDirections)[number], string> 
 const tableApps = new Map<HTMLElement, ReturnType<typeof createApp>>();
 const tableEditors = new WeakMap<HTMLElement, { update: (data: EditorTableData) => void }>();
 let nextTableId = 0;
+const components = componentHost(() => editor.value, { id: `${props.pageId}-${Math.random().toString(36).slice(2, 7)}`, changed: (group) => emitDocument(false, group) });
 let savedRange: Range | null = null;
 let savedSelectedBlocks: HTMLElement[] = [];
 let lastModelValue = props.modelValue;
@@ -205,7 +211,10 @@ const slashBlockGroups: readonly CommandGroup[] = [{
     { id: 'block:columns:wide-left', label: 'Columna lateral derecha', description: 'Columna principal ancha con un lateral a la derecha.', keywords: ['columnas', 'imagen', 'diseño'], icon: Columns3 },
     { id: 'block:columns:wide-right', label: 'Columna lateral izquierda', description: 'Columna principal ancha con un lateral a la izquierda.', keywords: ['columnas', 'imagen', 'diseño'], icon: Columns3 },
   ],
-}];
+}, ...(Object.keys(COMPONENT_GROUPS) as ComponentShape['group'][]).map((group): CommandGroup => ({
+  id: 'insert-' + group, label: COMPONENT_GROUPS[group],
+  items: [...(group === 'content' ? [{ id: 'gallery', label: 'Ver todos los componentes', description: 'Elige por cómo se ven.', keywords: ['galería', 'componente', 'catálogo'], icon: LayoutGrid }] : []), ...COMPONENTS.filter((item) => item.group === group).map((item) => ({ id: 'block:component:' + item.id, label: item.name, description: item.description, keywords: [...item.keywords, 'componente'], icon: iconOf(item.icon) }))],
+}))];
 
 function mountTableBlocks(root: HTMLElement): void {
   for (const [block, app] of tableApps) {
@@ -232,10 +241,12 @@ function mountTableBlocks(root: HTMLElement): void {
     tableEditors.set(block, app.mount(block) as unknown as { update: (data: EditorTableData) => void });
     tableApps.set(block, app);
   });
+  components.mount();
 }
 function unmountTableBlocks(): void {
   tableApps.forEach((app) => app.unmount());
   tableApps.clear();
+  components.unmount();
 }
 function rootElement(): HTMLElement | null { return editor.value; }
 function directBlock(node: Node | null): HTMLElement | null {
@@ -243,7 +254,7 @@ function directBlock(node: Node | null): HTMLElement | null {
   if (!root || !node) return null;
   let element = node instanceof HTMLElement ? node : node.parentElement;
   while (element && element !== root) {
-    const callout = element.closest<HTMLElement>('.knote-callout, .knote-toc, dl');
+    const callout = element.closest<HTMLElement>('.knote-component') ?? element.closest<HTMLElement>('.knote-callout, .knote-toc, dl');
     if (callout instanceof HTMLElement && root.contains(callout)) return callout;
     // A list is one editor block. Returning each LI here created a fresh
     // manager for every line and made dragging/deleting a list unpredictable.
@@ -252,10 +263,10 @@ function directBlock(node: Node | null): HTMLElement | null {
     const figure = element.closest<HTMLElement>('figure.knote-image-block');
     if (figure && root.contains(figure)) return figure;
     if (['P', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'BLOCKQUOTE', 'PRE', 'HR', 'DETAILS', 'FIGURE'].includes(element.tagName)) return element;
-    if (element instanceof HTMLDivElement && (element.classList.contains('knote-table-block') || element.classList.contains('knote-preview-columns') || element.classList.contains('knote-equation'))) return element;
+    if (element instanceof HTMLDivElement && (element.classList.contains('knote-table-block') || element.classList.contains('knote-component') || element.classList.contains('knote-preview-columns') || element.classList.contains('knote-equation'))) return element;
     if (element.parentElement === root && element.tagName !== 'DIV') return element;
     if (element.parentElement === root && element.tagName === 'DIV'
-      && (element.classList.contains('knote-callout') || element.classList.contains('knote-table-block') || element.classList.contains('knote-preview-columns') || element.classList.contains('knote-equation'))) return element;
+      && (element.classList.contains('knote-callout') || element.classList.contains('knote-table-block') || element.classList.contains('knote-component') || element.classList.contains('knote-preview-columns') || element.classList.contains('knote-equation'))) return element;
     element = element.parentElement;
   }
   return null;
@@ -264,7 +275,7 @@ function nearestBlockAtY(clientY: number): HTMLElement | null {
   const root = rootElement();
   if (!root) return null;
   const candidates = Array.from(root.querySelectorAll<HTMLElement>(
-    'p, h1, h2, h3, h4, ul, ol, blockquote, pre, hr, details, figure, dl, .knote-toc, .knote-callout, .knote-table-block, .knote-preview-columns, .knote-equation',
+    'p, h1, h2, h3, h4, ul, ol, blockquote, pre, hr, details, figure, dl, .knote-toc, .knote-callout, .knote-table-block, .knote-component, .knote-preview-columns, .knote-equation',
   )).filter((candidate) => directBlock(candidate) === candidate);
   let nearest: HTMLElement | null = null;
   let nearestDistance = Number.POSITIVE_INFINITY;
@@ -444,13 +455,13 @@ function bookmarkEditorSelection(root: HTMLElement): () => void {
   };
 }
 // Blocks the caret cannot leave with the keyboard alone when nothing follows them.
-const exitableBlock = 'pre, dl, details, figure, hr, blockquote, .knote-toc, .knote-callout, .knote-table-block, .knote-preview-columns, .knote-equation';
+const exitableBlock = 'pre, dl, details, figure, hr, blockquote, .knote-toc, .knote-callout, .knote-table-block, .knote-component, .knote-preview-columns, .knote-equation';
 const editorContainers = '.knote-preview-column, details > div';
-const plainEditorDiv = 'div:not(.knote-toc, .knote-callout, .knote-table-block, .knote-preview-columns, .knote-equation)';
+const plainEditorDiv = 'div:not(.knote-toc, .knote-callout, .knote-table-block, .knote-component, .knote-preview-columns, .knote-equation)';
 const inlineEditorNode = 'a, span, strong, b, em, i, u, s, del, strike, code, mark, img, br';
 
 function normalizeEditorDom(root: HTMLElement): void {
-  const containers = [root, ...root.querySelectorAll<HTMLElement>(editorContainers)];
+  const containers = [root, ...Array.from(root.querySelectorAll<HTMLElement>(editorContainers)).filter((container) => !container.closest('.knote-component'))];
   const isInlineNode = (child: Node) => (child.nodeType === Node.TEXT_NODE && hasVisibleEditorText(child.textContent))
     || (child instanceof HTMLElement && child.matches(inlineEditorNode));
   const needsRepair = containers.some((container) => Array.from(container.childNodes).some((child) =>
@@ -497,7 +508,7 @@ function normalizeEditorDom(root: HTMLElement): void {
       const caption = figure.querySelector('figcaption');
       if (caption) caption.dataset.empty = String(!hasVisibleEditorText(caption.textContent));
     });
-    root.querySelectorAll<HTMLElement>('ul, ol').forEach((list) => { if (!list.querySelector(':scope > li')) list.remove(); });
+    root.querySelectorAll<HTMLElement>('ul, ol').forEach((list) => { if (!list.querySelector(':scope > li') && !list.closest('.knote-component')) list.remove(); });
   } finally {
     restoreSelection();
   }
@@ -824,7 +835,7 @@ function insertBlockAt(anchor: HTMLElement | null, id: string): void {
     if (isBlankParagraph(target)) target.replaceWith(...(trailing ? [block, trailing] : [block]));
     else target.after(...(trailing ? [block, trailing] : [block]));
   } else root.append(...(trailing ? [block, trailing] : [block]));
-  if (id === 'block:table') mountTableBlocks(root);
+  if (id === 'block:table' || block.matches('.knote-component')) mountTableBlocks(root);
   insertionAnchor.value = null;
   const caretTarget = (block.matches('hr, .knote-toc') && trailing) || block.querySelector<HTMLElement>(':scope > dd') || block;
   placeCaretAtEnd(caretTarget);
@@ -872,7 +883,7 @@ function handleBlockContextSelection(selection: MenuSelection): void {
   if (!block || !root?.contains(block)) return;
   if (selection.id === 'delete-block') deleteContextTargetBlock();
   if (selection.id === 'move-up' || selection.id === 'move-down') moveBlockByKeyboard(selection.id === 'move-up' ? -1 : 1, block);
-  if (selection.id === 'settings') showComponentSettings(block);
+  if (selection.id === 'settings') { if (block.matches('.knote-component')) components.edit(block); else showComponentSettings(block); }
   if (selection.id.startsWith('turn:')) {
     const range = document.createRange();
     range.selectNodeContents(block);
@@ -887,7 +898,7 @@ function handleBlockContextSelection(selection: MenuSelection): void {
     const copy = template.content.firstElementChild as HTMLElement | null;
     if (!copy) return;
     block.after(copy);
-    if (copy.matches('.knote-table-block')) mountTableBlocks(root);
+    if (copy.matches('.knote-table-block, .knote-component')) mountTableBlocks(root);
     finishBlockAction(copy);
     void hydrateImageAssets(root);
   }
@@ -978,8 +989,20 @@ function openBlockMenu(): void {
   closeInsertMenu();
   if (block && editor.value?.contains(block)) showInsertMenu(block, 'button');
 }
+const galleryOpen = ref(false);
+let galleryAnchor: HTMLElement | null = null;
+function insertFromGallery(type: string): void {
+  if (galleryAnchor && editor.value?.contains(galleryAnchor)) insertBlockAt(galleryAnchor, `block:component:${type}`);
+}
 function handleBlockMenuSelection(item: CommandItem): void {
   const menu = insertMenu.value;
+  if (menu && item.id === 'gallery') {
+    insertMenu.value = null;
+    insertQuery.value = '';
+    galleryAnchor = menu.anchor;
+    galleryOpen.value = true;
+    return;
+  }
   if (!menu || !item.id.startsWith('block:')) return;
   insertMenu.value = null;
   insertQuery.value = '';
@@ -1219,7 +1242,7 @@ function beginBlockPointerDrag(event: PointerEvent): void {
   const root = rootElement();
   dropBlockRects = new Map(
     Array.from(root?.querySelectorAll<HTMLElement>(
-      'p, h1, h2, h3, h4, ul, ol, blockquote, pre, hr, details, figure, dl, .knote-toc, .knote-callout, .knote-table-block, .knote-preview-columns, .knote-equation',
+      'p, h1, h2, h3, h4, ul, ol, blockquote, pre, hr, details, figure, dl, .knote-toc, .knote-callout, .knote-table-block, .knote-component, .knote-preview-columns, .knote-equation',
     ) ?? [])
       .filter((block) => directBlock(block) === block)
       .map((block) => {
@@ -1273,7 +1296,7 @@ function dropTargetAtPointer(clientX: number, clientY: number): HTMLElement | nu
   // Resolve empty gaps and the space after the final block to the nearest
   // compatible block so the insertion marker can reach every slot.
   const candidates = Array.from(root.querySelectorAll<HTMLElement>(
-    'p, h1, h2, h3, h4, ul, ol, blockquote, pre, hr, details, figure, dl, .knote-toc, .knote-callout, .knote-table-block, .knote-preview-columns, .knote-equation',
+    'p, h1, h2, h3, h4, ul, ol, blockquote, pre, hr, details, figure, dl, .knote-toc, .knote-callout, .knote-table-block, .knote-component, .knote-preview-columns, .knote-equation',
   )).filter((candidate) =>
     directBlock(candidate) === candidate
     && (!dragged || canDropBlock(dragged, candidate)),
@@ -1787,12 +1810,18 @@ function applyColor(kind: 'text' | 'background', color: string | null): void {
   }
 }
 
+/** A component has no line to write in: the first thing that can be used takes the focus. */
+function focusComponent(block: HTMLElement, last: boolean): void {
+  const controls = Array.from(block.querySelectorAll<HTMLElement>('input, textarea, button, a[href], [tabindex="0"], summary')).filter((control) => !control.matches(':disabled'));
+  (last ? controls.at(-1) : controls[0])?.focus({ preventScroll: true });
+}
 function placeCaretAtEnd(target: HTMLElement | null, atStart = false): void {
   const root = rootElement();
   const selection = window.getSelection();
   if (!root || !selection) return;
   let block = target && root.contains(target) ? target : root.lastElementChild as HTMLElement | null;
   if (!block) return;
+  if (block.matches('.knote-component')) { focusComponent(block, false); return; }
   if (block.matches('.knote-table-block')) {
     const cell = block.querySelector<HTMLElement>('[data-table-row="0"][data-table-column="0"]');
     cell?.focus({ preventScroll: true });
@@ -1887,7 +1916,7 @@ defineExpose({ focusEnd });
 function canApplyBlock(id: string, targets: readonly HTMLElement[]): boolean {
   if (['block:toc', 'block:page-break', 'block:definition'].includes(id)) return false;
   if (['block:image', 'block:divider', 'block:highlight'].includes(id)) return true;
-  if (targets.some((target) => target.matches('figure, .knote-table-block, .knote-preview-columns, details, hr'))) return false;
+  if (targets.some((target) => target.matches('figure, .knote-table-block, .knote-component, .knote-preview-columns, details, hr'))) return false;
   return !targets.some((target) => target.matches('ul, ol'))
     || ['block:paragraph', 'block:bullet', 'block:numbered', 'block:task', 'block:table'].includes(id);
 }
@@ -2523,6 +2552,7 @@ function deleteCrossBlockSelection(): boolean {
 }
 /** Places the caret at the edge of a neighbouring block whose content must not be merged. */
 function enterBlock(block: HTMLElement, side: 'start' | 'end'): void {
+  if (block.matches('.knote-component')) { focusComponent(block, side === 'end'); return; }
   if (block.matches('.knote-table-block')) {
     const cells = block.querySelectorAll<HTMLElement>('[data-table-row]');
     const cell = side === 'start' ? cells[0] : cells[cells.length - 1];
@@ -2539,7 +2569,7 @@ function enterBlock(block: HTMLElement, side: 'start' | 'end'): void {
   const line = side === 'start' ? lines[0] : lines.at(-1);
   if (line) setCaret(side === 'start' ? lineStart(line) : lineEnd(line));
 }
-const separateBlock = 'pre, details, figure, .knote-equation, .knote-preview-columns, .knote-table-block';
+const separateBlock = 'pre, details, figure, .knote-equation, .knote-preview-columns, .knote-table-block, .knote-component';
 
 function deleteBackwardAtBlockStart(): boolean {
   const root = rootElement();
@@ -2645,7 +2675,7 @@ function deleteForwardAtBlockEnd(): boolean {
   history.remember(captureDocumentSelection(root));
   const empty = isEmptyLine(line);
   const sibling = line.tagName === 'LI' ? null : line.nextElementSibling as HTMLElement | null;
-  if (sibling && isAtom(sibling) && !sibling.matches('.knote-table-block')) {
+  if (sibling && isAtom(sibling) && !sibling.matches('.knote-table-block, .knote-component')) {
     sibling.remove();
     commitEdit(null);
     return true;
@@ -2662,7 +2692,7 @@ function deleteForwardAtBlockEnd(): boolean {
   const between = document.createRange();
   between.setStartAfter(line);
   between.setEndBefore(next);
-  if (!line.contains(next) && between.cloneContents().querySelector('hr, figure, .knote-table-block, .knote-toc, .knote-preview-columns')) return true;
+  if (!line.contains(next) && between.cloneContents().querySelector('hr, figure, .knote-table-block, .knote-component, .knote-toc, .knote-preview-columns')) return true;
   if (line.matches('pre, .knote-equation, summary, figcaption') || next.matches('pre, .knote-equation, summary, figcaption')) return true;
   const list = line.closest('ul, ol');
   const caret = mergeLines(line, next);
@@ -3179,6 +3209,11 @@ function followDocument(value: string): void {
   const current = readDocument(root);
   const next = current === drawnValue ? value : mergeText(drawnValue, current, value);
   const updateTable = (block: HTMLElement, source: HTMLElement) => {
+    if (block.matches('.knote-component')) {
+      block.dataset.knoteData = source.dataset.knoteData ?? '{}';
+      components.follow(block);
+      return;
+    }
     const data = tableDataFromBlock(source);
     block.dataset.knoteTable = JSON.stringify(data);
     tableEditors.get(block)?.update(data);
@@ -3342,6 +3377,7 @@ onBeforeUnmount(() => {
       </DropdownMenu>
     </div>
 
+    <ComponentGallery :id="`component-gallery-${pageId}`" v-model="galleryOpen" @select="insertFromGallery" />
     <div v-if="insertMenu" class="knote-editor-command knote-block-insert-menu knote-editor-control" :style="insertPosition" @keydown.esc.capture="handleCommandEscape($event, () => closeInsertMenu(true))">
       <CommandMenu
         :id="`insert-blocks-${pageId}`"

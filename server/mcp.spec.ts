@@ -25,10 +25,26 @@ vi.mock('./asset-store.js', async (importOriginal) => ({
 }));
 const { handleCloudRequest } = await import('./cloud-router');
 const { personId } = await import('./live');
+const { convertCalendars } = await import('./calendar-migration');
 const { GUIDE_IDS } = await import('./mcp/guide');
 
 const origin = 'https://knote.example';
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const SAMPLE_EXAM = `:::exam Historia
+{ "minutes": 20 }
+:::
+
+:::question
+{ "text": "¿Cuándo empezó?", "options": [{ "text": "1789", "correct": true, "chosen": true }, { "text": "1815" }] }
+:::
+
+:::question
+{ "kind": "long", "text": "¿Por qué empezó?", "points": 2, "model": "Crisis e Ilustración", "answer": "Por la crisis." }
+:::
+
+:::question
+{ "kind": "blanks", "text": "El rey era [[Luis XVI]]." }
+:::`;
 const db = () => state.database as Db;
 async function request(path: string, body: unknown, headers: Record<string, string> = {}, method = 'POST') {
   const response = await handleCloudRequest(new Request(origin + path, { method, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify(body) }));
@@ -257,6 +273,32 @@ describe('MCP tools', () => {
     const to = await create(call, { type: 'board', title: 'B', fields: [{ name: 'color', type: 'select', options: ['Azul'] }] });
     await call('move_entries', { pageId: from, ids: [(await stored(from)).entries[0].id], toPageId: to });
     expect((await call('query_database', { pageId: to })).data.rows).toMatchObject([{ title: 'x', status: 'Hecho', fields: { color: 'Rojo' } }]);
+  });
+
+  it('makes a calendar as a view of a table, and reads the old ones so', async () => {
+    const { call } = await connect();
+    const made = (await call('create_pages', { pages: [{ type: 'calendar', title: 'Agenda', entries: [{ title: 'Dentista', due: '2027-01-04' }] }] })).data.created[0];
+    expect(made).toMatchObject({ type: 'database', views: ['Calendario (calendar)', 'Tabla (table)'] });
+    expect(await stored(made.id)).toMatchObject({ type: 'database', icon: 'calendar' });
+    await db().collection('pages').updateOne({ pageId: made.id }, { $set: { page: { ...await stored(made.id), type: 'calendar', views: undefined } } });
+    expect((await call('list_pages', { type: 'database' })).text).toContain('Agenda');
+    expect((await call('add_entries', { pageId: made.id, entries: [{ title: 'Cena', due: '2027-01-05' }] })).error).toBe(false);
+    expect((await stored(made.id)).type).toBe('database');
+    await db().collection('pages').updateOne({ pageId: made.id }, { $set: { page: { ...await stored(made.id), type: 'calendar', views: undefined } } });
+    expect([await convertCalendars(db()), await convertCalendars(db())]).toEqual([1, 0]);
+    expect((await stored(made.id)).views?.[0].type).toBe('calendar');
+    const [version] = (await call('get_history', { id: made.id })).data.versions;
+    expect(version.replacedBy).toBe('calendar_to_table');
+  });
+
+  it('decides the order and the width of the charts of a dashboard', async () => {
+    const { call } = await connect();
+    const chart = (name: string) => ({ name, type: 'chart', groupBy: 'status' });
+    const id = await create(call, { type: 'database', title: 'Ventas', entries: [{ title: 'x' }], views: [{ name: 'Panel', type: 'dashboard', charts: ['B', { chart: 'A', size: 'large' }] }, chart('A'), chart('B')] });
+    const read = async () => { const { views } = await stored(id); return [views![0].panels!.map((panel) => views!.find((view) => view.id === panel)!.name), views![1].size, views![2].size]; };
+    expect(await read()).toEqual([['B', 'A'], 'large', undefined]);
+    expect((await call('update_database', { pageId: id, updateViews: [{ name: 'Panel', charts: [{ chart: 'A', size: null }, { chart: 'B', size: 'wide' }] }] })).error).toBe(false);
+    expect(await read()).toEqual([['A', 'B'], undefined, 'wide']);
   });
 
   it('changes statuses, priorities, tabs and charts', async () => {
@@ -627,6 +669,51 @@ describe('MCP tools', () => {
     expect((await stored(id)).entries).toHaveLength(12);
   });
 
+  it('writes components, changes a piece of them and explains what is wrong', async () => {
+    const { call } = await connect();
+    const id = await create(call, { title: 'Guía', content: 'Hola\n\n:::steps Instalar\n[{ "title": "Descarga" }, { "title": "Abre", "text": "El **archivo**" }]\n:::\n\n:::toggle Más\n:::stats\n{ "items": [{ "title": "Ventas", "value": "10 €" }] }\n:::\n:::\n\n:::table Precios {"style":"zebra","color":"#338ced","rows":{"1":"#ffc9a3"}}\n| A | B |\n| --- | ---: |\n| [web](https://example.com) | 2 |\n:::' });
+    const first = (await call('read_components', { id })).data;
+    expect(first.components).toMatchObject([{ number: 1, type: 'steps', title: 'Instalar', items: [{ title: 'Descarga' }, { title: 'Abre' }] }, { number: 2, type: 'stats' }]);
+    const page = (await call('read_page', { id })).text;
+    expect(page).toContain(':::table Precios {"style":"zebra","color":"#338ced","rows":{"1":"#ffc9a3"}}');
+    expect(page).toContain('[web](https://example.com)');
+    expect((await call('update_components', { id, changes: [{ number: 1, set: { title: 'X' } }] })).text).toContain('revision');
+    const reply = await call('update_components', { id, revision: first.revision, changes: [
+      { number: 1, set: { title: null, style: 'checks' }, items: [{ op: 'set', at: 2, item: { title: 'Ábrelo' } }, { op: 'add', at: 1, item: { title: 'Busca' } }, { op: 'move', at: 3, to: 1 }] }, { type: 'stats', items: [{ op: 'add', item: { title: 'Bajas', value: '3' } }] },
+    ] });
+    expect(reply.data.changed).toEqual([1, 2]);
+    expect((await call('read_components', { id })).data.components).toEqual([
+      { number: 1, type: 'steps', style: 'checks', items: [{ title: 'Ábrelo', text: 'El **archivo**' }, { title: 'Busca' }, { title: 'Descarga' }] },
+      { number: 2, type: 'stats', items: [{ title: 'Ventas', value: '10 €' }, { title: 'Bajas', value: '3' }] },
+    ]);
+    const revision = reply.data.revision;
+    expect((await call('update_components', { id, revision, changes: [{ number: 1, set: { style: 'nube' } }] })).text).toContain('numbers, dots, checks');
+    expect((await call('update_components', { id, revision, changes: [{ number: 9, set: { title: 'x' } }] })).text).toContain('No existe el componente 9');
+    expect((await call('create_pages', { pages: [{ title: 'x', content: ':::cards\n[{ "titulo": "x" }]\n:::' }] })).text).toContain('titulo: no existe');
+    expect((await call('restore_version', { versionId: reply.data.undoWith })).error).toBe(false);
+    expect((await call('search', { query: 'descarga' })).data.results).toMatchObject([{ id }]);
+  });
+
+  it('corrects an exam and keeps what the user wrote', async () => {
+    const { call } = await connect();
+    const id = await create(call, { title: 'Examen', content: SAMPLE_EXAM });
+    const before = (await call('read_components', { id })).data;
+    expect(before.exams).toEqual([{ exam: 1, title: 'Historia', state: 'open', questions: [2, 3, 4], answered: 2 }]);
+    expect(before.components[1].check).toEqual({ points: 1, state: 'right' });
+    const first = (await call('grade_exam', { id })).data;
+    expect(first).toMatchObject({ state: 'pending', score: 1, total: 4, results: [{ number: 2, state: 'right' }, { number: 3, state: 'pending', points: null }, { number: 4, state: 'wrong', points: 0 }], toRead: [{ number: 3, answer: 'Por la crisis.', of: 2 }] });
+    expect((await call('grade_exam', { id, revision: first.revision, marks: [{ number: 3, points: 5 }] })).text).toContain('vale 2 puntos');
+    const done = (await call('grade_exam', { id, revision: first.revision, marks: [{ number: 3, points: 1.5, feedback: 'Faltan las ideas ilustradas.' }], feedback: 'Repasa las fechas.' })).data;
+    expect(done).toMatchObject({ state: 'graded', score: 2.5, total: 4, mark: 6.25, outOf: 10 });
+    const after = (await call('read_components', { id })).data;
+    expect(after.components[2]).toMatchObject({ answer: 'Por la crisis.', result: { points: 1.5, state: 'partial', feedback: 'Faltan las ideas ilustradas.' } });
+    expect(after.exams[0]).toMatchObject({ mark: 6.25, feedback: 'Repasa las fechas.' });
+    expect((await call('grade_exam', { id, reset: true })).data).toMatchObject({ state: 'open', questions: 3 });
+    expect((await call('grade_exam', { id })).text).toContain('todavía no ha contestado');
+    const plain = await create(call, { title: 'Doc', content: 'hola' });
+    expect((await call('grade_exam', { id: plain })).text).toContain('ningún examen');
+  });
+
   it('teaches with examples that work', async () => {
     const { client, call, names } = await connect();
     expect((await call('read_guide')).text).toContain('- whiteboards:');
@@ -637,15 +724,15 @@ describe('MCP tools', () => {
       // Each one starts from fresh pages, so that their numbers and revisions are those of the example.
       const { created } = (await call('create_pages', { pages: [
         { title: 'Doc', content: 'Primero\n\nSegundo\n\nTercero' }, { type: 'board', title: 'Tablero', entries: [{ title: 'A', due: '2027-01-01' }] },
-        { type: 'whiteboard', title: 'Pizarra', shapes: [{ id: 'a', type: 'rectangle', text: 'A' }] }, { type: 'code', title: 'Código', content: 'a = 1\nprint(a)' }, { type: 'folder', title: 'Carpeta' },
+        { type: 'whiteboard', title: 'Pizarra', shapes: [{ id: 'a', type: 'rectangle', text: 'A' }] }, { type: 'code', title: 'Código', content: 'a = 1\nprint(a)' }, { type: 'folder', title: 'Carpeta' }, { title: 'Examen', content: SAMPLE_EXAM },
       ] })).data;
-      const [doc, board, whiteboard, code, folder] = created.map((page: { id: string }) => page.id);
-      const ids: Record<string, string> = { DOC_ID: doc, BOARD_ID: board, WHITEBOARD_ID: whiteboard, CODE_ID: code, FOLDER_ID: folder, ENTRY_ID: (await stored(board)).entries[0].id, IMAGE_ID: (await call('upload_image', { data: PNG.toString('base64') })).data.image };
+      const [doc, board, whiteboard, code, folder, exam] = created.map((page: { id: string }) => page.id);
+      const ids: Record<string, string> = { DOC_ID: doc, BOARD_ID: board, WHITEBOARD_ID: whiteboard, CODE_ID: code, FOLDER_ID: folder, EXAM_ID: exam, ENTRY_ID: (await stored(board)).entries[0].id, IMAGE_ID: (await call('upload_image', { data: PNG.toString('base64') })).data.image };
       const reply = await call(name, JSON.parse(source.replace(/\b[A-Z]+_ID\b/g, (key) => ids[key])));
       expect(reply.error, `${name}: ${reply.text}\n${source}`).toBe(false);
     }
     // Every tool it talks about exists, and it leaves none of them out.
-    const mentioned = new Set(guide.match(/\b(?:read|get|list|query|create|update|edit|duplicate|delete|restore|add|move|draw|view|upload|publish|unpublish|invite|remove|answer)_[a-z_]+\b/g));
+    const mentioned = new Set(guide.match(/\b(?:read|get|list|query|grade|create|update|edit|duplicate|delete|restore|add|move|draw|view|upload|publish|unpublish|invite|remove|answer)_[a-z_]+\b/g));
     expect([...mentioned].filter((name) => !names.includes(name))).toEqual([]);
     expect(names.filter((name) => name !== 'read_guide' && !mentioned.has(name) && !guide.includes(name))).toEqual([]);
     expect(JSON.stringify(await client.readResource({ uri: 'knote://guide/tasks' }))).toContain('Por hacer');
@@ -664,7 +751,7 @@ describe('MCP tools', () => {
     expect(client.getInstructions()).toContain('get_workspace');
     expect((await client.listResources()).resources).toEqual(expect.arrayContaining([expect.objectContaining({ uri: `knote://page/${id}`, name: 'Doc' }), expect.objectContaining({ uri: 'knote://guide/start' })]));
     expect((await client.readResource({ uri: `knote://page/${id}` })).contents[0]).toMatchObject({ text: '# Doc\n\n**hola**' });
-    expect((await client.listPrompts()).prompts).toHaveLength(3);
+    expect((await client.listPrompts()).prompts).toHaveLength(5);
     expect(JSON.stringify(await client.getPrompt({ name: 'planificar_semana', arguments: { tema: 'el viaje' } }))).toContain('el viaje');
   });
 });

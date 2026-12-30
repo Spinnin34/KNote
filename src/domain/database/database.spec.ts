@@ -8,7 +8,7 @@ import { applyStage, entryStage, formatNumber, pageProperties, parseNumber, prop
 import { choiceItems, choicesProblem, convertField, setChoices, setStages, stagesProblem } from './schema';
 import { axisOf, buildChart, chartFigures, tickText } from './charts';
 import { applyKit, KIT_BASES, KIT_PIECE_IDS, kitProblem, readMetric } from './kit';
-import { activeViewOf, defaultViews, groupEntries, matchesRule, moveToGroup, newView, normalizeViews, showsTotals, sortEntries, summarize, tabViews, viewEntries, withValues } from './views';
+import { activeViewOf, dashboardSpans, defaultViews, groupEntries, matchesRule, moveToGroup, newView, normalizeViews, showsTotals, sortEntries, summarize, tabViews, viewEntries, withValues } from './views';
 
 let count = 0;
 const makeId = () => `id-${count += 1}`;
@@ -316,4 +316,22 @@ it('two people can change different views and columns at the same time', () => {
   expect(merged.views).toHaveLength(3);
   expect(merged.fields![2]).toMatchObject({ name: 'Categoría', options: [{}, {}, { name: 'Hogar' }] });
   expect(applyPagePatch(base, diffPage(base, mine)!).views![0].name).toBe('Precios');
+});
+
+it('gives each chart of a dashboard the width it was given and shares only what is left', () => {
+  // Nobody chose: two share a line and the last one takes the whole of the next.
+  expect(dashboardSpans([{}, {}, {}])).toEqual([3, 3, 6]);
+  expect(dashboardSpans([{ size: 'large' }, { size: 'large' }])).toEqual([6, 6]);
+  expect(dashboardSpans([{}, {}, { size: 'medium' }])).toEqual([3, 3, 3]);
+  expect(dashboardSpans([{ size: 'wide' }, {}])).toEqual([4, 6]);
+  expect(dashboardSpans([{ size: 'small' }, {}])).toEqual([2, 4]);
+  expect(dashboardSpans([])).toEqual([]);
+});
+
+it('opens the calendars of before as tables with the same entries', () => {
+  const [page] = normalizePages([{ id: 'agenda', title: 'Agenda', type: 'calendar', content: '', entries: [{ id: 'a', title: 'Dentista', due: '2027-01-04' }] }]);
+  expect(page).toMatchObject({ type: 'database', icon: 'calendar' });
+  expect(page.views?.map((view) => [view.id, view.type])).toEqual([['view-calendar', 'calendar'], ['view-table', 'table']]);
+  expect(page.entries[0].due).toBe('2027-01-04');
+  expect(normalizePages([page])[0]).toEqual(page);
 });

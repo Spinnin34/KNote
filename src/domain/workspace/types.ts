@@ -1,4 +1,4 @@
-export type PageType = 'folder' | 'doc' | 'code' | 'whiteboard' | 'board' | 'database' | 'calendar' | 'tasks';
+export type PageType = 'folder' | 'doc' | 'code' | 'whiteboard' | 'board' | 'database' | 'tasks';
 export type BoardStatus = 'Por hacer' | 'En curso' | 'Hecho';
 /** Id of one of the priorities of the page. These four are what a page has until it makes its own. */
 export type TaskPriority = 'Baja' | 'Media' | 'Alta' | 'Urgente' | (string & {});
@@ -53,10 +53,12 @@ export interface ChartSettings {
   /** Numeric properties of the two axes of a scatter chart. */
   x?: string; y?: string;
 }
+/** Of a card, or how much of the line of a dashboard a chart takes: a third, half, two thirds or all of it. */
+export type ChartSize = 'small' | 'medium' | 'wide' | 'large';
 /** A saved way of looking at a board or table. Everyone who edits the page shares them. */
 export interface DatabaseView {
   id: string; name: string; type: DatabaseViewType; filters: FilterRule[]; match: 'all' | 'any'; sorts: SortRule[]; hidden: string[];
-  groupBy?: string; colorBy?: string; dateBy?: string; cover?: string; size?: 'small' | 'medium' | 'large'; hideEmpty?: boolean;
+  groupBy?: string; colorBy?: string; dateBy?: string; cover?: string; size?: ChartSize; hideEmpty?: boolean;
   chart?: ChartSettings;
   /** Ids of the charts of a dashboard, in order. Without them, all of the page. */
   panels?: string[];
