@@ -265,7 +265,7 @@ When the kit does not fit, leave it out and write \`fields\`, \`columns\` and \`
 | select | "Café" | options: ["Café", { "name": "Té", "color": "#0aac23" }] |
 | multiselect | ["Rojo", "Azul"] | options |
 | date | "2027-03-01" | |
-| image | https address, or knote-asset:<id> from upload_image | |
+| image | https address, or knote-asset:<id> from upload_image, which also fills it with \`entryId\` and \`field\` | |
 | formula | calculated, never written | formula, format (number, currency, percent), currency, decimals, unit |
 
 - \`better: "higher"\` or \`"lower"\` on any figure says which end is good. Give it to everything that is compared: charts then put the best first and mark it.
@@ -446,7 +446,7 @@ When each test has many runs, use one row per run, with a select for the test an
 \`\`\``,
   },
   whiteboards: {
-    title: 'Whiteboards and diagrams', about: 'Flowcharts, mind maps, sticky notes and architecture diagrams, with automatic layout.', access: 'read',
+    title: 'Whiteboards and diagrams', about: 'Flowcharts, mind maps, architecture diagrams and boards with images, with automatic layout.', access: 'read',
     text: `
 ## Let it do the layout
 
@@ -465,12 +465,40 @@ Give each shape an \`id\`, connect them with arrows by \`from\` and \`to\`, and 
 ] }] }
 \`\`\`
 
-- Types: rectangle, ellipse, diamond, note (sticky note), text (without a box), arrow and line.
+- Types: rectangle, ellipse, diamond, text (without a box), image, arrow and line. There is also note, for when the user asks for sticky notes.
 - \`color\` fills with a hex colour, or none. Use pastel tones, on which text reads well: ${PASTEL_TONES.join(', ')}. \`stroke\` is the outline. Use few colours, each with a meaning.
 - Boxes grow to fit their text. Keep it to a few words, and put explanations in a document.
 - Flowchart: ellipse for start and end, rectangle for steps, diamond for questions, text on the arrows that leave them.
 - Mind map or left-to-right process: draw_whiteboard with \`direction: "right"\` on an empty whiteboard.
-- Shapes without arrows are placed in rows of four: good for sticky notes.
+- Shapes without arrows are placed in rows of four.
+
+## Not everything is a sticky note
+
+A board full of sticky notes explains nothing. Choose by what each thing is:
+
+| To say | Use |
+| --- | --- |
+| The title of the board or of an area | text with \`fontSize\` 32 or more |
+| An idea, a step, a part of a system | rectangle, with a colour per kind |
+| How things relate | arrows, with a few words on them |
+| A remark about something | text with \`fontSize\` 16 next to it |
+| What something looks like | image |
+| A long explanation | a document, not the board |
+
+Sticky notes are for when the user asks for them: a brainstorm, a retrospective. A board takes 3; for more, \`stickyNotes: true\`, only if they were asked for.
+
+## Images
+
+\`image\` is an https address, which KNote copies, or the \`knote-asset:<id>\` that upload_image returns. For a file of this computer, upload it first with \`placement: "none"\` and draw it afterwards. An image keeps its proportions: give only \`width\`, or nothing for a medium size. \`text\` is its caption, and arrows can join it to other shapes.
+
+\`\`\`json draw_whiteboard
+{ "id": "WHITEBOARD_ID", "add": [
+  { "id": "titulo", "type": "text", "text": "Rediseño de la portada", "fontSize": 36, "x": 0, "y": -500 },
+  { "id": "antes", "type": "image", "image": "IMAGE_ID", "text": "Antes", "width": 360, "x": 0, "y": -400 },
+  { "id": "despues", "type": "image", "image": "IMAGE_ID", "text": "Después", "width": 360, "x": 560, "y": -400 },
+  { "type": "arrow", "from": "antes", "to": "despues", "text": "Más aire" }
+] }
+\`\`\`
 
 ## Placing things yourself
 
@@ -478,10 +506,10 @@ x grows to the right and y down; they are the top left corner. A normal box is a
 
 ## Changing a whiteboard
 
-read_page returns its shapes with id, position and text. Moving a shape takes its text and its arrows with it.
+read_page returns its shapes with id, position and text, and images with their \`image\`, which read_image shows. Moving a shape takes its text and its arrows with it.
 
 \`\`\`json draw_whiteboard
-{ "id": "WHITEBOARD_ID", "update": [{ "id": "a", "text": "Nuevo texto", "color": "#ffc9a3" }], "add": [{ "id": "nota", "type": "note", "text": "Revisar con Ana" }, { "type": "arrow", "from": "nota", "to": "a" }] }
+{ "id": "WHITEBOARD_ID", "update": [{ "id": "a", "text": "Nuevo texto", "color": "#ffc9a3" }], "add": [{ "id": "revision", "type": "rectangle", "text": "Revisar con Ana", "color": "#d3c2ff" }, { "type": "arrow", "from": "a", "to": "revision" }] }
 \`\`\`
 
 New shapes go below what is there. To rearrange a whole diagram, draw it again with \`clear: true\`. Do not do that to a drawing made by the user unless they ask for it.`,
@@ -508,17 +536,38 @@ read_page numbers the lines, and edit_content uses those numbers. \`markdown\` h
 replace_text can span several lines here, if every step of the call is a replace_text.`,
   },
   images: {
-    title: 'Images and covers', about: 'Images from the web, uploads, covers and looking at stored images.', access: 'read',
+    title: 'Images and covers', about: 'Uploading from the web or from this computer, and putting pictures in documents, tasks, tables, covers and whiteboards.', access: 'read',
     text: `
-- **On the web:** nothing to upload. Write \`![description|60](https://… "caption")\` in the document. The number is the width in percent.
-- **A file you have:** upload_image with its base64 data (PNG, JPEG, GIF or WebP, up to 8 MB). \`placement\`: "end" adds it to the end of a document, "cover" makes it the cover of the page, "none" only stores it.
-- **In an exact place:** upload with "none" and put the \`image\` it returns in the text with edit_content: \`![description](knote-asset:…)\`. An image belongs to the page it was uploaded for.
-- **Looking at one:** images appear in pages as \`knote-asset:<id>\`. read_image shows them, up to 4 MB.
-- **Removing a cover:** update_pages with \`banner: null\`.
+Pictures (PNG, JPEG, GIF or WebP, up to 12 MB) fit in documents, task descriptions, image properties, covers and whiteboards.
+
+## Getting it into KNote
+
+- **From the web:** upload_image with \`url\`, the address of the file itself. KNote keeps its own copy, so it does not break if the site changes.
+- **A file of this computer:** upload_image without \`url\` or \`data\`. It answers with \`run\`, a command that sends the file: put its path in and run it. Nothing is stored until then. The address lasts 15 minutes and takes several files.
+- **\`data\`** (base64) is only for tiny pictures. Do not write out the base64 of a photo: it is slow and gets damaged.
 
 \`\`\`json upload_image
-{ "pageId": "DOC_ID", "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "mimeType": "image/png", "alt": "Croquis", "width": 50 }
-\`\`\``,
+{ "pageId": "DOC_ID", "caption": "Plano de la planta baja", "width": 60 }
+\`\`\`
+
+## Choosing the place
+
+| Where | How |
+| --- | --- |
+| End of a document | \`pageId\` |
+| Between two blocks | also \`after\` with the block number, and \`revision\` |
+| Description of a task or row | \`entryId\` |
+| Image property of a row | \`entryId\` and \`field\` |
+| Cover | \`placement: "cover"\`, or \`banner\` in create_pages and update_pages |
+| Whiteboard | \`pageId\` for a free place; draw_whiteboard with type image to choose it |
+| Not yet | \`placement: "none"\`, or no \`pageId\` if the page does not exist |
+
+Every upload answers with \`image\` (\`knote-asset:<id>\`) and its size in pixels. That reference can be used again: \`![description|50](knote-asset:… "caption")\` in Markdown, as the value of an image property, as \`banner\` or as \`image\` on a whiteboard.
+
+A web address also works directly in those places. Whiteboards and covers copy it. Documents and image properties only link to it, and linked pictures may disappear or not show in Safari and on iPhone: upload the ones that matter.
+
+- **Looking at one:** images appear in pages as \`knote-asset:<id>\`. read_image shows them, up to 4 MB.
+- **Removing a cover:** update_pages with \`banner: null\`.`,
   },
   organize: {
     title: 'Organising, deleting and undoing', about: 'Folders, order, icons and colours, copies, deleting and the history.', access: 'read',
@@ -643,6 +692,8 @@ duplicate_page, then replace_text steps on the copy for its placeholders.`,
 | Fórmula de «…» | The message says which part is not understood. Properties go in braces and values are separated by ; |
 | Puede ser 1200 o 1.2 | A number written as a text is ambiguous. Pass it as a JSON number, without quotes or thousands separators |
 | Se calcula sola | A formula cannot be written: change the properties it uses |
+| No se pudo descargar … | The address must be public, https and of the file itself, not of the page that shows it. Look for another, or upload the file |
+| Demasiadas notas adhesivas | Draw it with shapes, titles, arrows and images. \`stickyNotes: true\` only if the user asked for notes |
 | No es una carpeta | Only folders contain pages. Create one and move both inside |
 | Está cambiando en este momento | Wait a moment and try once more |
 | Acceso MCP no válido o caducado | The key expired (they last 30 days) or the user disconnected the application. They can issue another key in Mi espacio → Tu cuenta → Conexiones MCP, or connect the application again |
@@ -654,6 +705,7 @@ A call that fails changes nothing in that page. In calls about several pages, th
 
 - Title: 500 characters. Page: 2 MB. Markdown in one call: 500,000 characters.
 - create_pages: 50 pages, with 1000 entries and 500 shapes each. add_entries: 1000. update_entries: 500.
+- Images: 12 MB each, 30 different ones per call.
 - Boards and tables: 30 columns, 50 views, 200 options per property. query_database: 500 rows per answer.
 - read_page answers in parts of about 24,000 characters.
 - Today: 500 tasks. Subtasks: 100 per entry. Tags: 12 per entry.`,

@@ -171,7 +171,8 @@ La clave dura 30 días y sigue activa al cerrar sesión. **Revocar acceso** la r
 - **Consultar:** `get_profile`, `fetch` (con `search`, el formato que usa ChatGPT para citar), `get_workspace`, `list_pages`, `search`, `read_page`, `read_entry`, `query_tasks`, `read_image`, `get_history`, `get_sharing`.
 - **Páginas:** `create_pages` (estructuras completas de una vez), `update_pages`, `edit_content` (por bloques, o por líneas en las páginas de código), `duplicate_page`, `delete_pages`, `restore_version`.
 - **Tareas y tablas:** `add_entries`, `update_entries`, `move_entries`, `delete_entries`, `update_database` (propiedades, etiquetas y vista).
-- **Pizarras e imágenes:** `draw_whiteboard` (coloca los diagramas a partir de sus flechas) y `upload_image`.
+- **Pizarras:** `draw_whiteboard` coloca los diagramas a partir de sus flechas y admite imágenes con pie. Limita las notas adhesivas a 3 por pizarra, salvo que el usuario las pida.
+- **Imágenes:** `upload_image` las pone en documentos, descripciones, propiedades de imagen, portadas y pizarras. Copia una dirección https pública o da una dirección cifrada de 15 minutos (`/api/mcp/upload/…`) a la que enviar un archivo del equipo con `curl`, hasta 12 MB.
 - **Espacio:** `update_today` y `update_preferences`.
 - **Compartir:** `publish_page`, `unpublish_page`, `invite_to_page`, `remove_from_page`, `answer_invitation`.
 

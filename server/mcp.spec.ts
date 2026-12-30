@@ -8,7 +8,11 @@ import type { WorkspacePage } from '../src/domain/workspace/types';
 import { liveConnections, type LiveConnection } from './live-hub';
 import { createMemoryDatabase } from './testing/memory-database';
 
-const state = vi.hoisted(() => ({ database: null as unknown }));
+const state = vi.hoisted(() => ({ database: null as unknown, files: new Map<string, Buffer>() }));
+vi.mock('node:dns/promises', async (importOriginal) => {
+  const lookup = async (host: string) => [{ address: host.startsWith('interno') ? '10.0.0.7' : '93.184.216.34', family: 4 }];
+  return { ...await importOriginal<object>(), default: { lookup }, lookup };
+});
 vi.mock('./mongodb.js', () => ({ getDatabase: async () => state.database }));
 vi.mock('./karmancos-auth.js', () => ({ getAuthenticatedProfile: async (request: Request) => {
   const user = request.headers.get('cookie');
@@ -16,14 +20,15 @@ vi.mock('./karmancos-auth.js', () => ({ getAuthenticatedProfile: async (request:
 } }));
 vi.mock('./asset-store.js', async (importOriginal) => ({
   ...await importOriginal<typeof import('./asset-store')>(),
-  storeImage: async (_owner: string, data: Buffer, contentType: string) => ({ pathname: 'a'.repeat(64), size: data.length, contentType }),
-  loadImage: async () => Buffer.from('foto'),
+  storeImage: async (_owner: string, data: Buffer, contentType: string) => { const pathname = String(state.files.size); state.files.set(pathname, data); return { pathname, size: data.length, contentType }; },
+  loadImage: async ({ pathname }: { pathname: string }) => state.files.get(pathname) ?? null,
 }));
 const { handleCloudRequest } = await import('./cloud-router');
 const { personId } = await import('./live');
 const { GUIDE_IDS } = await import('./mcp/guide');
 
 const origin = 'https://knote.example';
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 const db = () => state.database as Db;
 async function request(path: string, body: unknown, headers: Record<string, string> = {}, method = 'POST') {
   const response = await handleCloudRequest(new Request(origin + path, { method, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...headers }, body: JSON.stringify(body) }));
@@ -360,12 +365,102 @@ describe('MCP tools', () => {
   it('stores and shows images', async () => {
     const { call, client } = await connect();
     const id = await create(call, { title: 'Fotos' });
-    const { image } = (await call('upload_image', { pageId: id, data: Buffer.from('foto').toString('base64'), mimeType: 'image/png', alt: 'a]b', caption: 'Pie "x"', width: 40 })).data;
+    const { image } = (await call('upload_image', { pageId: id, data: PNG.toString('base64'), mimeType: 'image/png', alt: 'a]b', caption: 'Pie "x"', width: 40 })).data;
     expect((await stored(id)).content).toContain(`data-asset-id="${image.slice('knote-asset:'.length)}"`);
     expect((await stored(id)).content).toContain('data-width="40"');
     const seen = await client.callTool({ name: 'read_image', arguments: { assetId: image } });
-    expect(seen.content).toEqual([{ type: 'image', mimeType: 'image/png', data: Buffer.from('foto').toString('base64') }]);
+    expect(seen.content).toEqual([{ type: 'image', mimeType: 'image/png', data: PNG.toString('base64') }]);
     expect((await (await connect('bea')).call('read_image', { assetId: image })).error).toBe(true);
+    expect((await call('upload_image', { pageId: id, data: Buffer.from('esto no es una foto').toString('base64') })).text).toContain('no es una imagen');
+  });
+
+  it('puts images between blocks, in tasks, in their properties and as covers', async () => {
+    const { call } = await connect();
+    const doc = await create(call, { title: 'Doc', content: 'Uno\n\nDos' });
+    const data = PNG.toString('base64');
+    expect((await call('upload_image', { pageId: doc, data, after: 1 })).text).toContain('revision');
+    expect((await call('upload_image', { pageId: doc, data, after: 9, revision: 1 })).text).toContain('No existe el bloque 9');
+    expect((await call('upload_image', { pageId: doc, data, after: 1, revision: 1 })).data.placed).toBe(true);
+    expect((await call('read_page', { id: doc })).text).toMatch(/\[1\] Uno\s+\[2\] !\[\]\(knote-asset:[\w-]+\)\s+\[3\] Dos/);
+
+    const table = await create(call, { type: 'database', title: 'Catálogo', fields: [{ name: 'Foto', type: 'image' }, { name: 'Precio', type: 'number' }], entries: [{ title: 'Silla' }] });
+    const entryId = (await stored(table)).entries[0].id;
+    expect((await call('upload_image', { pageId: table, data })).text).toContain('entryId');
+    expect((await call('upload_image', { pageId: table, data, entryId, field: 'Precio' })).text).toContain('no es una propiedad de imagen');
+    const { image } = (await call('upload_image', { pageId: table, data, entryId, field: 'Foto' })).data;
+    expect(Object.values((await stored(table)).entries[0].fields!)).toEqual([image]);
+    await call('upload_image', { pageId: table, data, entryId });
+    expect((await stored(table)).entries[0].content).toContain('data-asset-id=');
+    await call('upload_image', { pageId: table, data, placement: 'cover' });
+    expect((await stored(table)).banner).toMatch(/^knote-asset:/);
+
+    const covered = await create(call, { title: 'Con portada', banner: image });
+    expect((await stored(covered)).banner).toBe(image);
+    await call('update_pages', { changes: [{ id: covered, banner: null }] });
+    expect((await stored(covered)).banner).toBeUndefined();
+    await call('update_pages', { changes: [{ id: covered, banner: image }] });
+    expect((await stored(covered)).banner).toBe(image);
+    expect((await call('create_pages', { pages: [{ type: 'whiteboard', title: 'P', banner: image }] })).error).toBe(true);
+  });
+
+  it('takes a file of the computer through an address of its own', async () => {
+    const { call } = await connect();
+    const id = await create(call, { title: 'Doc' });
+    const { url, run, uploaded } = (await call('upload_image', { pageId: id, caption: 'Secreto' })).data;
+    expect(uploaded).toBe(false);
+    expect(run).toContain(url);
+    expect(Buffer.from(url.split('/').at(-1), 'base64url').toString('latin1')).not.toMatch(/Secreto|ana/);
+    const send = (address: string, body: BodyInit | null, method = 'PUT') => handleCloudRequest(new Request(address, { method, body }));
+    const reply = await send(url, new Uint8Array(PNG));
+    expect(reply.status).toBe(200);
+    expect(await reply.json()).toMatchObject({ placed: true, width: 1, height: 1 });
+    expect((await stored(id)).content).toContain('Secreto');
+    expect((await send(url, 'esto no es ninguna foto')).status).toBe(400);
+    expect((await send(url, null, 'GET')).status).toBe(405);
+    expect((await send(url.slice(0, -4) + 'AAAA', new Uint8Array(PNG))).status).toBe(401);
+    expect((await send(url, new Uint8Array(12 * 1024 * 1024 + 1))).status).toBe(413);
+    vi.useFakeTimers({ now: Date.now() + 16 * 60_000, toFake: ['Date'] });
+    try { expect((await send(url, new Uint8Array(PNG))).status).toBe(401); } finally { vi.useRealTimers(); }
+    expect((await call('upload_image', { pageId: 'no-existe' })).error).toBe(true);
+  });
+
+  it('copies images of the web, and never opens the inner network', async () => {
+    const { call } = await connect();
+    const id = await create(call, { type: 'whiteboard', title: 'Pizarra' });
+    const web: Record<string, () => Response> = {
+      'https://fotos.example/a.png': () => new Response(null, { status: 302, headers: { location: '/b.png' } }), 'https://fotos.example/b.png': () => new Response(new Uint8Array(PNG)),
+      'https://fotos.example/web': () => new Response('<!doctype html><title>Foto</title>'), 'https://fotos.example/dentro': () => new Response(null, { status: 302, headers: { location: 'https://interno.example/x.png' } }),
+    };
+    const fetched = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => web[String(input)]?.() ?? new Response(null, { status: 404 }));
+    try {
+      const draw = (image: string) => call('draw_whiteboard', { id, add: [{ id: 'foto', type: 'image', image, text: 'La foto' }] });
+      for (const [address, reason] of [['https://fotos.example/web', 'no lleva a una imagen'], ['https://fotos.example/nada', '404'], ['https://fotos.example/dentro', 'públicas'], ['https://interno.example/x.png', 'públicas'], ['https://127.0.0.1/x.png', 'públicas']]) {
+        expect((await draw(address)).text).toContain(reason);
+      }
+      expect(fetched.mock.calls.some(([input]) => String(input).includes('interno'))).toBe(false);
+      expect((await draw('https://fotos.example/a.png')).error).toBe(false);
+    } finally { fetched.mockRestore(); }
+    const scene = JSON.parse((await stored(id)).content);
+    const picture = scene.elements.find((element: { id: string }) => element.id === 'foto');
+    const { dataURL } = scene.files[picture.fileId];
+    expect(dataURL).toMatch(/^knote-asset:/);
+    expect((await call('read_page', { id })).text).toContain(`"image":"${dataURL}"`);
+    expect((await call('read_image', { assetId: dataURL })).error).toBe(false);
+    expect((await (await connect('bea')).call('create_pages', { pages: [{ type: 'whiteboard', title: 'Ajena', shapes: [{ type: 'image', image: dataURL }] }] })).error).toBe(true);
+    const made = await create(call, { type: 'whiteboard', title: 'Otra', shapes: [{ type: 'image', image: dataURL }] });
+    expect((await stored(made)).content).toContain(dataURL);
+  });
+
+  it('does not fill a whiteboard with sticky notes unless they were asked for', async () => {
+    const { call } = await connect();
+    const notes = (count: number) => Array.from({ length: count }, (_, index) => ({ type: 'note', text: String(index) }));
+    expect((await call('create_pages', { pages: [{ type: 'whiteboard', title: 'Ideas', shapes: notes(4) }] })).text).toContain('stickyNotes');
+    const id = await create(call, { type: 'whiteboard', title: 'Ideas', shapes: notes(2) });
+    expect((await call('draw_whiteboard', { id, add: notes(2) })).text).toContain('stickyNotes');
+    expect((await call('draw_whiteboard', { id, add: notes(1) })).error).toBe(false);
+    expect((await call('draw_whiteboard', { id, add: [{ type: 'rectangle', text: 'Idea' }] })).error).toBe(false);
+    expect((await call('draw_whiteboard', { id, add: notes(3), clear: true })).error).toBe(false);
+    expect((await call('draw_whiteboard', { id, add: notes(10), stickyNotes: true })).error).toBe(false);
   });
 
   it('publishes, invites and works on pages shared by someone else', async () => {
@@ -423,7 +518,7 @@ describe('MCP tools', () => {
         { type: 'whiteboard', title: 'Pizarra', shapes: [{ id: 'a', type: 'rectangle', text: 'A' }] }, { type: 'code', title: 'Código', content: 'a = 1\nprint(a)' }, { type: 'folder', title: 'Carpeta' },
       ] })).data;
       const [doc, board, whiteboard, code, folder] = created.map((page: { id: string }) => page.id);
-      const ids: Record<string, string> = { DOC_ID: doc, BOARD_ID: board, WHITEBOARD_ID: whiteboard, CODE_ID: code, FOLDER_ID: folder, ENTRY_ID: (await stored(board)).entries[0].id };
+      const ids: Record<string, string> = { DOC_ID: doc, BOARD_ID: board, WHITEBOARD_ID: whiteboard, CODE_ID: code, FOLDER_ID: folder, ENTRY_ID: (await stored(board)).entries[0].id, IMAGE_ID: (await call('upload_image', { data: PNG.toString('base64') })).data.image };
       const reply = await call(name, JSON.parse(source.replace(/\b[A-Z]+_ID\b/g, (key) => ids[key])));
       expect(reply.error, `${name}: ${reply.text}\n${source}`).toBe(false);
     }

@@ -4,6 +4,7 @@ import { agentName } from '../src/domain/live/agents.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, readJson, requireSameOrigin } from './cloud-http.js';
 import type { Access, Session } from './mcp/store.js';
 import { createServer } from './mcp/tools.js';
+import { handleUpload } from './mcp/uploads.js';
 import { getDatabase } from './mongodb.js';
 import { challenge } from './oauth.js';
 import { grantOf } from './oauth/grants.js';
@@ -69,6 +70,8 @@ export async function serveNotes(request: Request, session: Session) {
 }
 
 export async function handleMcp(request: Request, path: string) {
+  // The address itself says what may be stored and where: whoever sends the file has no key at hand.
+  if (path.startsWith('/api/mcp/upload/')) return handleUpload(request, path.slice('/api/mcp/upload/'.length));
   if (request.method !== 'POST') return cloudError('Usa POST', 405);
   if (path === '/api/mcp/access') return manage(request);
   // Only the Authorization header counts here, never the cookies, so it does not matter which site a request comes from.

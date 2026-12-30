@@ -26,6 +26,34 @@ describe('whiteboards drawn by agents', () => {
     expect(arrow.y).toBeGreaterThanOrEqual(b.y + b.height - 1);
     expect(b.boundElements).toHaveLength(4);
   });
+  it('draws pictures with their caption, in proportion', () => {
+    const scene = readScene('');
+    const pictures = new Map([['foto', { assetId: 'b'.repeat(36), mimeType: 'image/png', width: 1600, height: 800 }]]);
+    addShapes(scene, [
+      { id: 'foto', type: 'image', image: 'foto', text: 'Un pie de foto' }, { id: 'caja', type: 'rectangle', text: 'Abajo' }, { id: 'une', type: 'arrow', from: 'foto', to: 'caja' }, { id: 'ancha', type: 'image', image: 'foto', width: 500 },
+    ], 'down', pictures);
+    const find = (id: string) => scene.elements.find((element) => element.id === id)!;
+    const caption = scene.elements.find((element) => element.text === 'Un pie de foto')!;
+    expect(find('foto')).toMatchObject({ width: 320, height: 160, status: 'saved' });
+    expect(find('ancha')).toMatchObject({ width: 500, height: 250 });
+    expect(caption.y).toBeGreaterThan(find('foto').y + 160);
+    expect(caption.groupIds).toEqual(find('foto').groupIds);
+    expect(find('une').y).toBeGreaterThan(caption.y + caption.height);
+    expect(find('caja').y).toBeGreaterThan(find('une').y);
+    expect(describeScene(scene).find(({ id }) => id === 'foto')).toMatchObject({ type: 'image', text: 'Un pie de foto', image: `knote-asset:${'b'.repeat(36)}` });
+    expect(describeScene(scene)).toHaveLength(4);
+
+    changeShapes(scene, [{ id: 'foto', x: 1000, y: 1000, height: 80 }, { id: 'ancha', text: 'Otro pie' }]);
+    expect(find('foto')).toMatchObject({ width: 160, height: 80 });
+    expect(caption).toMatchObject({ y: 1088 });
+    expect(caption.x + caption.width / 2).toBeCloseTo(1080, 0);
+    expect(sceneText(JSON.stringify(scene))).toContain('Otro pie');
+    removeShapes(scene, ['foto', 'ancha']);
+    expect(scene.elements.map((element) => element.type).sort()).toEqual(['arrow', 'rectangle', 'text']);
+    expect(scene.files).toEqual({});
+    expect(() => addShapes(scene, [{ type: 'image' }])).toThrow('necesita «image»');
+    expect(() => addShapes(scene, [{ type: 'rectangle', image: 'foto' }], 'down', pictures)).toThrow('solo va en');
+  });
   it('gives every element an order that live editing can merge', () => {
     const scene = flow();
     addShapes(scene, [{ type: 'note', text: 'Otra' }]);

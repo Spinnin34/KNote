@@ -78,12 +78,17 @@ export function publicAddress(address: string): boolean {
   return isIP(address) === 6 && global6.check(address, 'ipv6') && !reserved6.check(address, 'ipv6');
 }
 
+/** Whether an address chosen by someone else can be opened from here: https, by name, and never towards the inner network. */
+export async function leadsOutside(url: URL): Promise<boolean> {
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || !url.hostname.includes('.') || isIP(url.hostname) || url.hostname.startsWith('[')) return false;
+  const addresses = await lookup(url.hostname, { all: true });
+  return addresses.length > 0 && addresses.every(({ address }) => publicAddress(address));
+}
+
 /** A client whose id is the address of a document about itself, as ChatGPT does. The address is chosen by whoever asks, so it must never reach the inner network. */
 async function fetchClient(id: string): Promise<OAuthClient | null> {
   const url = parse(id);
-  if (!url || url.protocol !== 'https:' || url.href !== id || url.port || url.username || url.password || url.hash || url.pathname === '/' || !url.hostname.includes('.') || isIP(url.hostname) || url.hostname.startsWith('[')) return null;
-  const addresses = await lookup(url.hostname, { all: true });
-  if (!addresses.length || !addresses.every(({ address }) => publicAddress(address))) return null;
+  if (!url || url.href !== id || url.hash || url.pathname === '/' || !await leadsOutside(url)) return null;
   // Following a redirect would skip the check above.
   const response = await fetch(url, { redirect: 'error', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(5_000) });
   if (response.status !== 200 || !response.body) return null;

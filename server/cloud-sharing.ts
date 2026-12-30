@@ -1,5 +1,5 @@
 import { createCipheriv, createDecipheriv, createHash, hkdfSync, randomBytes } from 'node:crypto';
-import { exists, imageLimit, loadImage, storeImage } from './asset-store.js';
+import { exists, loadImage, readBytes, storeImage } from './asset-store.js';
 import type { KarmancosProfile } from './karmancos-auth.js';
 import { editablePage, ownersSharingWith, pagesSharedWith } from './live.js';
 import { getDatabase } from './mongodb.js';
@@ -275,23 +275,12 @@ export async function handleAssetUpload(request: Request): Promise<Response> {
   if (!assetIdIsValid(assetId) || !request.body) return cloudError('Imagen no válida.', 400);
   const owner = await assetOwner(request, profile);
   if (!owner) return cloudError('Ya no tienes acceso a esta página.', 403);
-  const chunks: Buffer[] = [];
-  let size = 0;
-  const reader = request.body.getReader();
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > imageLimit) {
-      await reader.cancel();
-      return cloudError('La imagen supera los 12 MB.', 413);
-    }
-    chunks.push(Buffer.from(value));
-  }
+  const bytes = await readBytes(request.body);
+  if (!bytes) return cloudError('La imagen supera los 12 MB.', 413);
   const assets = (await getDatabase()).collection<AssetDocument>('assets');
   // A guest can add images to the owner's space, never replace one.
   if (owner !== profile.subject && await assets.findOne({ owner, assetId })) return cloudResponse({ registered: true });
-  const metadata = await storeImage(owner, Buffer.concat(chunks), request.headers.get('content-type') ?? '');
+  const metadata = await storeImage(owner, bytes, request.headers.get('content-type') ?? '');
   if (!metadata) return cloudError('Se requiere una imagen PNG, JPEG, GIF o WebP.', 400);
   await assets.updateOne({ owner, assetId }, {
     $set: metadata, $setOnInsert: { owner, assetId, createdAt: Date.now() },

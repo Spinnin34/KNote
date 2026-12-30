@@ -1,5 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { generateNKeysBetween } from 'fractional-indexing';
+import type { Picture } from './images.js';
 import { ToolError } from './store.js';
 
 /** Whiteboards are stored as Excalidraw scenes. These build complete elements, as its editor would, from a short description. */
@@ -13,9 +14,10 @@ export interface BoardElement {
 export interface Scene { elements: BoardElement[]; appState?: Record<string, unknown>; files?: Record<string, unknown> }
 
 export interface ShapeInput {
-  id?: string; type: 'rectangle' | 'ellipse' | 'diamond' | 'note' | 'text' | 'arrow' | 'line';
+  id?: string; type: 'rectangle' | 'ellipse' | 'diamond' | 'note' | 'text' | 'image' | 'arrow' | 'line';
   x?: number; y?: number; width?: number; height?: number; text?: string; color?: string; stroke?: string; fontSize?: number;
   from?: string; to?: string; points?: [number, number][]; dashed?: boolean; link?: string;
+  /** What `pictures` calls the picture of an image. */ image?: string;
 }
 export interface ShapeChange { id: string; x?: number; y?: number; width?: number; height?: number; text?: string; color?: string; stroke?: string; fontSize?: number }
 
@@ -24,6 +26,12 @@ const NOTE = '#ffec99';
 const COLORS: Record<string, string> = { yellow: '#ffec99', blue: '#a5d8ff', red: '#ffc9c9', green: '#b2f2bb', purple: '#d0bfff', orange: '#ffd8a8', gray: '#e9ecef', none: 'transparent' };
 const paint = (value: string | undefined, fallback: string) => (value === undefined ? fallback : COLORS[value] ?? value);
 const containers = new Set(['rectangle', 'ellipse', 'diamond']);
+const solid = new Set([...containers, 'image']);
+const PICTURE_SIDE = 320;
+const CAPTION_SIZE = 16;
+const CAPTION_GAP = 8;
+/** Assistants fill boards with sticky notes when nobody stops them. A few more need someone to have asked for them. */
+const NOTE_LIMIT = 3;
 const nonce = () => randomInt(1, 2 ** 31);
 const round = (value: number) => Math.round(value * 100) / 100;
 
@@ -83,6 +91,13 @@ function sizeFor(type: string, text: string, size: number, width?: number, heigh
   return { width: wide, height: Math.max(height ?? (type === 'diamond' ? 100 : 70), text ? (inner.height + 20) / usable(type) : 0) };
 }
 
+const captionLimit = (width: number) => Math.max(120, width);
+/** A picture keeps its proportions: it fits in the measures given, or in a comfortable size. */
+function pictureSize({ width, height }: { width: number; height: number }, wide?: number, high?: number) {
+  const scale = wide === undefined && high === undefined ? Math.min(1, PICTURE_SIDE / Math.max(width, height)) : Math.min((wide ?? Infinity) / width, (high ?? Infinity) / height);
+  return { width: Math.max(1, width * scale), height: Math.max(1, height * scale) };
+}
+
 const center = (element: BoardElement): [number, number] => [element.x + element.width / 2, element.y + element.height / 2];
 /** Where a line from the middle of a shape towards a point leaves its outline. */
 function edge(element: BoardElement, [toX, toY]: [number, number], gap: number): [number, number] {
@@ -130,15 +145,36 @@ class Board {
     if (!element || element.isDeleted) throw new ToolError(`No hay ningún elemento «${id}» en la pizarra.`);
     return element;
   }
+  /** The text inside a shape, in the middle of an arrow or under a picture. */
   label(owner: BoardElement): BoardElement | undefined {
+    if (owner.type === 'image') return this.scene.elements.find((element) => element.type === 'text' && !element.isDeleted && element.customData?.knoteCaption === owner.id);
     return (owner.boundElements ?? []).filter((item) => item.type === 'text').map((item) => this.byId.get(item.id)).find((item) => item && !item.isDeleted);
   }
-  /** Fits the text of a shape inside it, and the text of an arrow in its middle. */
+  /** Pictures cannot hold text, so theirs goes under them and they move as a group. */
+  caption(picture: BoardElement, value: string, size = CAPTION_SIZE): void {
+    const group = randomUUID();
+    const label = this.add({ ...textElement(randomUUID(), value, size, 0, 0, null), textAlign: 'center', groupIds: [group], customData: { knoteCaption: picture.id } });
+    label.strokeColor = INK;
+    picture.groupIds = [group, ...picture.groupIds as string[] ?? []];
+    this.placeLabel(picture);
+  }
+  /** The room a shape takes: a picture with its caption. */
+  box(shape: BoardElement): BoardElement {
+    const label = shape.type === 'image' ? this.label(shape) : undefined;
+    return label ? { ...shape, height: Math.max(shape.height, label.y + label.height - shape.y) } : shape;
+  }
+  /** Fits the text of a shape inside it, the text of an arrow in its middle and the text of a picture under it. */
   placeLabel(owner: BoardElement): void {
     const label = this.label(owner);
     if (!label) return;
     const size = label.fontSize ?? 20;
     const value = label.originalText ?? label.text ?? '';
+    if (owner.type === 'image') {
+      const under = measure(value, size, captionLimit(owner.width));
+      Object.assign(label, { text: under.text, width: round(under.width), height: round(under.height), x: round(center(owner)[0] - under.width / 2), y: round(owner.y + owner.height + CAPTION_GAP) });
+      touch(label);
+      return;
+    }
     const arrow = owner.type === 'arrow' || owner.type === 'line';
     const box = measure(value, size, arrow ? 220 : Math.max(size, owner.width * usable(owner.type) - 16));
     if (!arrow && box.height + 10 > owner.height * usable(owner.type)) owner.height = round((box.height + 20) / usable(owner.type));
@@ -154,7 +190,7 @@ class Board {
   /** A point beside the shapes a straight arrow would cross, or beside the arrow that already goes the other way. */
   detour(arrow: BoardElement, from: BoardElement, to: BoardElement): [number, number] | null {
     const [start, end] = [center(from), center(to)];
-    const blocking = this.scene.elements.filter((shape) => shape !== from && shape !== to && !shape.isDeleted && containers.has(shape.type) && crosses(start, end, shape));
+    const blocking = this.scene.elements.filter((shape) => shape.id !== from.id && shape.id !== to.id && !shape.isDeleted && solid.has(shape.type)).map((shape) => this.box(shape)).filter((shape) => crosses(start, end, shape));
     const opposite = this.scene.elements.some((other) => other !== arrow && !other.isDeleted && other.points?.length === 2 && other.startBinding?.elementId === to.id && other.endBinding?.elementId === from.id);
     if (!blocking.length && !opposite) return null;
     const middle: [number, number] = [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2];
@@ -167,12 +203,11 @@ class Board {
     return middle;
   }
   route(arrow: BoardElement): void {
-    const from = arrow.startBinding && this.byId.get(arrow.startBinding.elementId);
-    const to = arrow.endBinding && this.byId.get(arrow.endBinding.elementId);
+    const [from, to] = [arrow.startBinding, arrow.endBinding].map((binding) => { const shape = binding && this.byId.get(binding.elementId); return shape ? this.box(shape) : undefined; });
     const points = (arrow.points ?? [[0, 0], [0, 0]]).map(([x, y]) => [arrow.x + x, arrow.y + y] as [number, number]);
     // The bends someone drew stay where they are. The ones added here are worked out again.
     let bends = arrow.customData?.knoteRoute ? [] : points.slice(1, -1);
-    if (!bends.length && from && to && from !== to) {
+    if (!bends.length && from && to && from.id !== to.id) {
       const bend = this.detour(arrow, from, to);
       bends = bend ? [bend] : [];
       arrow.customData = { ...arrow.customData, knoteRoute: Boolean(bend) };
@@ -235,13 +270,27 @@ function arrange(shapes: ShapeInput[], arrows: ShapeInput[], direction: 'down' |
   }
 }
 
-export function addShapes(scene: Scene, inputs: ShapeInput[], direction: 'down' | 'right' = 'down'): string[] {
+/** Refuses to fill a board with sticky notes that nobody asked for. */
+export function checkNotes(scene: Scene, inputs: readonly ShapeInput[], wanted: boolean): void {
+  const added = inputs.filter((input) => input.type === 'note').length;
+  const present = scene.elements.filter((element) => !element.isDeleted && element.customData?.knoteNote).length;
+  if (wanted || !added || added + present <= NOTE_LIMIT) return;
+  throw new ToolError(`Son demasiadas notas adhesivas (${added + present}; caben ${NOTE_LIMIT} por pizarra). Usa rectangle, ellipse y diamond unidos con flechas para las ideas, text con fontSize grande para los títulos, text para las explicaciones e image para las imágenes. Solo si el usuario ha pedido notas adhesivas, repite la llamada con stickyNotes: true.`);
+}
+
+export function addShapes(scene: Scene, inputs: ShapeInput[], direction: 'down' | 'right' = 'down', pictures: ReadonlyMap<string, Picture> = new Map()): string[] {
   const board = new Board(scene);
   const taken = new Set(board.byId.keys());
   const items = inputs.map((input) => {
     if (input.id && taken.has(input.id)) throw new ToolError(`Ya hay un elemento con el id «${input.id}».`);
     const item = { ...input, id: input.id ?? randomUUID() };
     taken.add(item.id);
+    if (item.image && item.type !== 'image') throw new ToolError('«image» solo va en un elemento de tipo image.');
+    if (item.type === 'image') {
+      const picture = pictures.get(item.image ?? '');
+      if (!picture) throw new ToolError('Un elemento image necesita «image»: una dirección https o knote-asset:<id> de upload_image.');
+      return { ...item, ...pictureSize(picture, item.width, item.height) };
+    }
     if (item.type === 'arrow' || item.type === 'line' || item.type === 'text') {
       if (item.type === 'text') Object.assign(item, { ...measure(item.text ?? '', item.fontSize ?? 20, item.width), text: item.text ?? '' });
       return item;
@@ -251,7 +300,11 @@ export function addShapes(scene: Scene, inputs: ShapeInput[], direction: 'down' 
   const linear = (item: ShapeInput) => item.type === 'arrow' || item.type === 'line';
   const present = scene.elements.filter((element) => !element.isDeleted);
   const start = present.length ? (direction === 'right' ? Math.max(...present.map((element) => element.x + element.width)) : Math.max(...present.map((element) => element.y + element.height))) + 100 : 0;
+  // The caption of a picture also takes room.
+  const captions = items.flatMap((item) => (item.type === 'image' && item.text?.trim() ? [{ item, room: measure(item.text, item.fontSize ?? CAPTION_SIZE, captionLimit(item.width!)).height + CAPTION_GAP }] : []));
+  for (const { item, room } of captions) item.height! += room;
   arrange(items.filter((item) => !linear(item)), items.filter(linear), direction, start);
+  for (const { item, room } of captions) item.height! -= room;
 
   for (const item of items.filter((entry) => !linear(entry))) {
     const size = item.fontSize ?? 20;
@@ -262,11 +315,20 @@ export function addShapes(scene: Scene, inputs: ShapeInput[], direction: 'down' 
       element.link = item.link ?? null;
       continue;
     }
+    if (item.type === 'image') {
+      const { assetId, mimeType } = pictures.get(item.image!)!;
+      const fileId = randomUUID().replaceAll('-', '');
+      (scene.files ??= {})[fileId] = { id: fileId, mimeType, created: Date.now(), dataURL: `knote-asset:${assetId}` };
+      const element = board.add({ ...base('image', item.id, item.x!, item.y!, item.width!, item.height!), strokeColor: 'transparent', fileId, status: 'saved', scale: [1, 1], crop: null, link: item.link ?? null });
+      if (item.text?.trim()) board.caption(element, item.text, item.fontSize);
+      continue;
+    }
     const note = item.type === 'note';
     const element = board.add({
       ...base(note ? 'rectangle' : item.type, item.id, item.x!, item.y!, item.width!, item.height!),
       backgroundColor: paint(item.color, note ? NOTE : 'transparent'), strokeColor: paint(item.stroke, note ? 'transparent' : INK),
       strokeStyle: item.dashed ? 'dashed' : 'solid', roundness: item.type === 'ellipse' ? null : { type: item.type === 'diamond' ? 2 : 3 }, link: item.link ?? null,
+      ...(note ? { customData: { knoteNote: true } } : {}),
     });
     if (item.text) {
       const label = board.add(textElement(randomUUID(), item.text, size, 0, 0, item.id));
@@ -303,8 +365,12 @@ export function changeShapes(scene: Scene, changes: ShapeChange[]): void {
     const [dx, dy] = [(change.x ?? element.x) - element.x, (change.y ?? element.y) - element.y];
     Object.assign(element, { x: round(element.x + dx), y: round(element.y + dy) });
     if (element.points && (change.width !== undefined || change.height !== undefined)) throw new ToolError('El tamaño de una flecha depende de lo que une: mueve las figuras o vuelve a dibujarla.');
-    if (change.width !== undefined) element.width = change.width;
-    if (change.height !== undefined) element.height = change.height;
+    if (element.type === 'image') {
+      if (change.width !== undefined || change.height !== undefined) { const size = pictureSize(element, change.width, change.height); Object.assign(element, { width: round(size.width), height: round(size.height) }); }
+    } else {
+      if (change.width !== undefined) element.width = change.width;
+      if (change.height !== undefined) element.height = change.height;
+    }
     if (change.color !== undefined) element.backgroundColor = paint(change.color, 'transparent');
     if (change.stroke !== undefined) element.strokeColor = paint(change.stroke, INK);
     const label = board.label(element);
@@ -317,8 +383,9 @@ export function changeShapes(scene: Scene, changes: ShapeChange[]): void {
         Object.assign(element, { text: box.text, width: round(box.width), height: round(box.height) });
       }
     } else if (change.text !== undefined || change.fontSize) {
-      if (!containers.has(element.type) && element.type !== 'arrow') throw new ToolError(`El elemento «${change.id}» no puede llevar texto.`);
-      if (!label && change.text) {
+      if (!solid.has(element.type) && element.type !== 'arrow') throw new ToolError(`El elemento «${change.id}» no puede llevar texto.`);
+      if (!label && change.text && element.type === 'image') board.caption(element, change.text, change.fontSize);
+      else if (!label && change.text) {
         board.bind(element, board.add(textElement(randomUUID(), change.text, change.fontSize ?? 20, 0, 0, element.id)).id, 'text');
       } else if (label && change.text === '') drop(board, [label.id]);
       else if (label) Object.assign(label, { ...(change.text === undefined ? {} : { originalText: change.text }), ...(change.fontSize ? { fontSize: change.fontSize } : {}) });
@@ -332,7 +399,12 @@ export function changeShapes(scene: Scene, changes: ShapeChange[]): void {
 
 function drop(board: Board, ids: readonly string[]): void {
   const gone = new Set(ids);
-  for (const id of ids) for (const item of board.shape(id).boundElements ?? []) if (item.type === 'text') gone.add(item.id);
+  for (const id of ids) {
+    const shape = board.shape(id);
+    for (const item of shape.boundElements ?? []) if (item.type === 'text') gone.add(item.id);
+    const caption = shape.type === 'image' && board.label(shape);
+    if (caption) gone.add(caption.id);
+  }
   for (const id of gone) board.byId.delete(id);
   board.scene.elements = board.scene.elements.filter((element) => !gone.has(element.id));
   for (const element of board.scene.elements) {
@@ -365,12 +437,14 @@ function order(scene: Scene): void {
 /** What is on a board, in the same words used to draw on it. */
 export function describeScene(scene: Scene): Record<string, unknown>[] {
   const board = new Board(scene);
-  return scene.elements.filter((element) => !element.isDeleted && !(element.type === 'text' && element.containerId && board.byId.has(element.containerId))).map((element) => {
+  const captions = new Set(scene.elements.filter((element) => element.type === 'image' && !element.isDeleted).map((element) => board.label(element)?.id));
+  return scene.elements.filter((element) => !element.isDeleted && !captions.has(element.id) && !(element.type === 'text' && element.containerId && board.byId.has(element.containerId))).map((element) => {
+    const source = element.type === 'image' ? (scene.files?.[String(element.fileId)] as { dataURL?: string } | undefined)?.dataURL : undefined;
     const label = board.label(element);
     const value = element.type === 'text' ? element.originalText ?? element.text : label && (label.originalText ?? label.text);
     return {
-      id: element.id, type: element.type, x: round(element.x), y: round(element.y), width: round(element.width), height: round(element.height),
-      ...(value ? { text: value } : {}),
+      id: element.id, type: element.customData?.knoteNote ? 'note' : element.type, x: round(element.x), y: round(element.y), width: round(element.width), height: round(element.height),
+      ...(value ? { text: value } : {}), ...(source?.startsWith('knote-asset:') ? { image: source } : {}),
       ...(element.backgroundColor && element.backgroundColor !== 'transparent' ? { color: element.backgroundColor } : {}),
       ...(element.startBinding ? { from: element.startBinding.elementId } : {}), ...(element.endBinding ? { to: element.endBinding.elementId } : {}),
     };

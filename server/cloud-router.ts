@@ -5,7 +5,7 @@ import { handleWorkspaceRoute } from './cloud-workspace.js';
 
 export async function handleCloudRequest(request: Request, path = new URL(request.url).pathname): Promise<Response> {
   try {
-    if (path === '/api/mcp' || path === '/api/mcp/access') {
+    if (path === '/api/mcp' || path === '/api/mcp/access' || path.startsWith('/api/mcp/upload/')) {
       return await (await import('./mcp.js')).handleMcp(request, path);
     }
     if (path.startsWith('/api/oauth/') || path.startsWith('/.well-known/')) {
