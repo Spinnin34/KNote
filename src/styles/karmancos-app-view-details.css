@@ -559,3 +559,18 @@ button[id^="entry-icon-"][id$="-trigger"] .knote-icon-trigger { width: 1.35rem; 
   /* Stacked columns: a tall picture must not fill the whole screen. */
   :is(.knote-block-editor, .knote-public-content) .knote-preview-column > figure.knote-image-block img { width: auto; max-width: 100%; max-height: 20rem; margin-inline: auto; }
 }
+
+/* ── Bold has to stand out: heavier, and at full ink against softer running text ── */
+:is(.knote-block-editor, .knote-public-content) {
+  --knote-text: color-mix(in oklab, var(--balsa-role-foreground) 80%, var(--balsa-role-background));
+  color: var(--knote-text);
+}
+html[data-contrast="more"] :is(.knote-block-editor, .knote-public-content) { --knote-text: var(--balsa-role-foreground); }
+:is(.knote-block-editor, .knote-public-content) :is(h1, h2, h3, h4, th, dt, summary) { color: var(--balsa-role-foreground); }
+:is(.knote-block-editor, .knote-public-content) td { color: var(--knote-text); }
+:is(.knote-block-editor, .knote-public-content) :is(strong, b) { font-weight: 800; }
+:is(.knote-block-editor, .knote-public-content) :is(h1, h2, h3, h4, th, dt, summary) :is(strong, b) { font-weight: 880; }
+/* Only right inside its line: a colour chosen for the text goes on winning. */
+:is(.knote-block-editor, .knote-public-content) :is(p, li:not([data-task="true"]), dd, td, blockquote) > :is(strong, b) { color: var(--balsa-role-foreground); }
+:is(.knote-block-editor, .knote-public-content) .knote-callout > p { color: color-mix(in oklab, var(--balsa-role-foreground) 84%, transparent); }
+html[data-contrast="more"] :is(.knote-block-editor, .knote-public-content) .knote-callout > p { color: var(--balsa-role-foreground); }
