@@ -3,8 +3,11 @@ import { PASTEL_TONES, STRONG_TONES } from '../../src/domain/database/properties
 import { KIT_BASES, KIT_PIECES } from '../../src/domain/database/kit.js';
 import { FILTER_OPERATORS, SUMMARY_KINDS } from '../../src/domain/database/views.js';
 import { PAGE_ICON_IDS } from '../../src/domain/workspace/page-icon-ids.js';
+import { HEADS } from './board.js';
+import { CHECKPOINTS } from './checkpoints.js';
+import { FIGURE_NAMES } from './figures.js';
 import { CALLOUT_ICONS } from './markdown.js';
-import type { Access } from './store.js';
+import { HISTORY_PER_PAGE, type Access } from './store.js';
 
 /**
  * The manual agents read before doing something they are not sure about.
@@ -446,7 +449,7 @@ When each test has many runs, use one row per run, with a select for the test an
 \`\`\``,
   },
   whiteboards: {
-    title: 'Whiteboards and diagrams', about: 'Flowcharts, mind maps, architecture diagrams and boards with images, with automatic layout.', access: 'read',
+    title: 'Whiteboards, diagrams and drawings', about: 'Flowcharts, mind maps, architecture diagrams, boards with images, and free drawing with figures, strokes and SVG paths.', access: 'read',
     text: `
 ## Let it do the layout
 
@@ -465,7 +468,7 @@ Give each shape an \`id\`, connect them with arrows by \`from\` and \`to\`, and 
 ] }] }
 \`\`\`
 
-- Types: rectangle, ellipse, diamond, text (without a box), image, arrow and line. There is also note, for when the user asks for sticky notes.
+- Types: rectangle, ellipse, diamond, text (without a box), image, arrow and line, and the figures and strokes of «Drawing». There is also note, for when the user asks for sticky notes.
 - \`color\` fills with a hex colour, or none. Use pastel tones, on which text reads well: ${PASTEL_TONES.join(', ')}. \`stroke\` is the outline. Use few colours, each with a meaning.
 - Boxes grow to fit their text. Keep it to a few words, and put explanations in a document.
 - Flowchart: ellipse for start and end, rectangle for steps, diamond for questions, text on the arrows that leave them.
@@ -486,6 +489,59 @@ A board full of sticky notes explains nothing. Choose by what each thing is:
 | A long explanation | a document, not the board |
 
 Sticky notes are for when the user asks for them: a brainstorm, a retrospective. A board takes 3; for more, \`stickyNotes: true\`, only if they were asked for.
+
+## Figures
+
+These work like a rectangle: they hold \`text\`, arrows join them and the layout places them.
+
+${FIGURE_NAMES.join(', ')}.
+
+Use the one that means something: cylinder for a database, document for a file, cloud for the internet or an outside service, speech for what someone says, parallelogram for data that goes in or out, hexagon for a preparation, burst to call attention.
+
+\`\`\`json create_pages
+{ "pages": [{ "type": "whiteboard", "title": "Arquitectura", "shapes": [
+  { "id": "web", "type": "cloud", "text": "Internet", "color": "#a9d3ff" },
+  { "id": "api", "type": "hexagon", "text": "API", "color": "#d3c2ff" },
+  { "id": "datos", "type": "cylinder", "text": "MongoDB", "color": "#b5ecb5" },
+  { "type": "arrow", "from": "web", "to": "api", "text": "HTTPS" },
+  { "type": "arrow", "from": "api", "to": "datos", "startHead": "arrow", "strokeWidth": 3 }
+] }] }
+\`\`\`
+
+## Drawing
+
+You can draw anything, not only diagrams: an animal, a logo, a map, a plan of a house, an icon.
+
+| Type | What it is |
+| --- | --- |
+| path | Any outline, with the \`d\` of an SVG path (M L H V C S Q T A Z, capitals or not). The best one for illustrations |
+| polygon | A closed figure through \`points\`; \`curved: true\` makes its outline soft |
+| draw | A freehand stroke through \`points\`, like that of a pen: a signature, a scribble, hair |
+| line | Straight or curved sections, without filling |
+
+1. Choose a canvas in your head, such as 400 × 400 with its corner at 0,0, and give every piece absolute coordinates in it. Do not leave out x and y in ellipses and rectangles: they would go to the automatic layout. Paths, polygons and strokes already have their place in their points.
+2. Draw from back to front: what comes later covers what came before. First the big masses with their fill, then the details.
+3. Give all the pieces the same \`group\`, such as «gato». The user moves the drawing as one thing, and you too.
+4. Work out symmetry with numbers: if the face is centred on x = 200, an eye at 160 has the other at 240.
+5. Soft shapes need C or Q curves, not many short straight lines.
+
+\`\`\`json draw_whiteboard
+{ "id": "WHITEBOARD_ID", "add": [
+  { "type": "path", "group": "gato", "d": "M110 150 L120 50 L180 105 Z", "color": "#ffb066", "strokeWidth": 3 },
+  { "type": "path", "group": "gato", "d": "M290 150 L280 50 L220 105 Z", "color": "#ffb066", "strokeWidth": 3 },
+  { "type": "ellipse", "group": "gato", "x": 90, "y": 90, "width": 220, "height": 190, "color": "#ffc98f", "strokeWidth": 3 },
+  { "type": "ellipse", "group": "gato", "x": 145, "y": 155, "width": 26, "height": 36, "color": "#1e1e1e" },
+  { "type": "ellipse", "group": "gato", "x": 229, "y": 155, "width": 26, "height": 36, "color": "#1e1e1e" },
+  { "type": "path", "group": "gato", "d": "M188 205 L212 205 L200 219 Z", "color": "#ff8fa3" },
+  { "type": "path", "group": "gato", "d": "M200 219 C198 238 176 240 170 228 M200 219 C202 238 224 240 230 228", "strokeWidth": 3 },
+  { "type": "draw", "group": "gato", "points": [[130, 210], [95, 205], [60, 210]] },
+  { "type": "draw", "group": "gato", "points": [[270, 210], [305, 205], [340, 210]] }
+] }
+\`\`\`
+
+How it is painted: \`color\` fills, \`stroke\` is the ink (none for a fill without outline), \`strokeWidth\`, \`opacity\` from 0 to 100, \`dashed\` or \`dotted\`, \`fill\` (solid, hachure, cross-hatch, zigzag), \`sketchy\` for an uneven hand, \`angle\` in degrees and \`textColor\`. Arrows take \`startHead\` and \`endHead\`: ${Object.keys(HEADS).join(', ')}.
+
+A path can be written in the small numbers of an icon, such as 24 × 24, and placed with \`x\`, \`y\` and \`width\`. A path with holes is not possible: put on top a figure with the colour of the background.
 
 ## Images
 
@@ -511,6 +567,14 @@ read_page returns its shapes with id, position and text, and images with their \
 \`\`\`json draw_whiteboard
 { "id": "WHITEBOARD_ID", "update": [{ "id": "a", "text": "Nuevo texto", "color": "#ffc9a3" }], "add": [{ "id": "revision", "type": "rectangle", "text": "Revisar con Ana", "color": "#d3c2ff" }, { "type": "arrow", "from": "a", "to": "revision" }] }
 \`\`\`
+
+\`update\` and \`remove\` also take the name of a \`group\`, to move, resize, repaint or delete a drawing whole. \`layer\` puts something over (front) or under (back) everything else.
+
+\`\`\`json draw_whiteboard
+{ "id": "WHITEBOARD_ID", "add": [{ "type": "star", "group": "cielo", "x": 0, "y": 0, "width": 60, "height": 60, "color": "#ffe08a" }], "update": [{ "id": "a", "angle": 15, "opacity": 60, "layer": "back" }] }
+\`\`\`
+
+After drawing, read_page says where everything ended up. You do not see the picture: check with the numbers that nothing important overlaps, and tell the user it may need adjusting.
 
 New shapes go below what is there. To rearrange a whole diagram, draw it again with \`clear: true\`. Do not do that to a drawing made by the user unless they ask for it.`,
   },
@@ -602,17 +666,47 @@ duplicate_page copies a page or a whole folder. It is the way to use a page as a
 
 delete_pages needs \`includeChildren: true\` for a folder that is not empty. Check with read_page what is inside and tell the user. Deleting also ends its public link and its invitations, and restoring the page does not bring them back.
 
-## Undoing
+## History, as in git
 
-Before each change by an agent, the previous version is kept for 30 days (the last 20 of each page). Changes the user makes by hand are not there.
+| In git | Here |
+| --- | --- |
+| git log | get_history |
+| git diff | compare_versions |
+| git commit | save_checkpoint |
+| git revert | restore_version |
+| git reset | go_back |
+
+Before each change by an agent, the previous version is kept for 30 days (the last ${HISTORY_PER_PAGE} of each page), with the application that made it and the lines it added and removed. Changes the user makes by hand have no version of their own: \`editedByHandAfter\` says there were some.
 
 \`\`\`json get_history
 { "id": "DOC_ID", "limit": 5 }
 \`\`\`
 
 - restore_version with a \`versionId\` (or the \`undoWith\` of an edit) puts the page back as it was before that change, and loses what was done after it. Undoing can be undone too.
-- get_history without \`id\` also lists deleted pages. A folder deleted with its contents comes back page by page: restore the folder first.
-- Today and the appearance have no history.`,
+- compare_versions with that \`versionId\` in \`from\` shows everything that changed from then until now, or until another version in \`to\`.
+- get_history without \`id\` also lists deleted pages and the checkpoints. A folder deleted with its contents comes back page by page: restore the folder first.
+- Today and the appearance have no history.
+
+## Checkpoints
+
+Before reorganising, rewriting, deleting or changing several pages, save how they are. It costs little: pages that have not changed are not stored again.
+
+\`\`\`json save_checkpoint
+{ "name": "Antes de ordenar las carpetas", "ids": ["FOLDER_ID", "DOC_ID"] }
+\`\`\`
+
+If it does not turn out well, or the user changes their mind:
+
+\`\`\`json go_back
+{ "since": "2026-01-01T00:00:00Z", "ids": ["DOC_ID"], "preview": true }
+\`\`\`
+
+- \`checkpoint\` is its id or its name. Without one, \`since\` undoes what agents did from a moment on: use the \`savedAt\` of the first change to undo, from get_history.
+- \`preview: true\` only says what would change. compare_versions with a checkpoint in \`from\` lists the pages that have changed since, and with \`id\` shows the lines of one.
+- Deleted pages come back, and pages return to their folder. The pages created since then are in \`createdSince\`: they are not deleted, ask the user what to do with them.
+- Pages the user also changed by hand are in \`skipped\`. Tell the user what they would lose before repeating with \`overUserEdits: true\`.
+- go_back saves first how everything was: \`undoWith\` is a checkpoint to undo it.
+- The last ${CHECKPOINTS} checkpoints are kept, for 30 days. They hold the user's own pages, not those shared by others.`,
   },
   sharing: {
     title: 'Publishing and working with others', about: 'Public links, invitations and pages shared with the user.', access: 'full',

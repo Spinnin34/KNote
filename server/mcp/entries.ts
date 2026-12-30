@@ -6,7 +6,7 @@ import { contentMarkdown, contentText, markdownToContent } from './markdown.js';
 import { applyStage, entryStage, fold, kindOfField, optionIds, pagePriorities, pageProperties, pageStages, parseNumber, propertyText, propertyValue, safeLink, type Property } from '../../src/domain/database/properties.js';
 import { toDay } from '../../src/domain/database/schema.js';
 import { ALIASES, ensureOption, findField, resolveColumn, resolvePriority } from './database.js';
-import { ToolError } from './store.js';
+import { ToolError } from './errors.js';
 
 export const ENTRY_PAGES: ReadonlySet<string> = new Set(['board', 'database', 'calendar', 'tasks']);
 const SUBTASK_LIMIT = 100;

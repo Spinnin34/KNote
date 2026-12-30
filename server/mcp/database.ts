@@ -14,7 +14,7 @@ import { walkTasks } from '../../src/domain/workspace/task-tree.js';
 import type {
   BoardStage, BoardStatus, ChartSettings, DatabaseField, DatabaseProperty, DatabaseView, DatabaseViewState, FieldType, FilterOperator, FilterRule, PageEntry, SortRule, SummaryKind, Tone, WorkspacePage,
 } from '../../src/domain/workspace/types.js';
-import { ToolError } from './store.js';
+import { ToolError } from './errors.js';
 
 // ---- What the tools accept. Everything is said by name: ids stay inside KNote.
 

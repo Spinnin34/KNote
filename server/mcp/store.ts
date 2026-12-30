@@ -11,10 +11,11 @@ import type { KarmancosProfile } from '../karmancos-auth.js';
 import { inOrder } from '../live-hub.js';
 import { editablePage, forgetPageSharing, knownProfile, library, pageReplaced, personId, sharingChanged, workspaceChanged } from '../live.js';
 import { getDatabase } from '../mongodb.js';
+import { summarize } from './changes.js';
+import { ToolError } from './errors.js';
 import { MarkdownError } from './markdown.js';
 
-/** A message written for whoever is using the tool. Any other error stays on the server. */
-export class ToolError extends Error {}
+export { ToolError };
 export function isSafeError(error: unknown): error is Error {
   return error instanceof ToolError || error instanceof MarkdownError;
 }
@@ -27,12 +28,16 @@ export interface Session { owner: string; access: Access; origin: string; agent?
 type HistoryDocument = {
   _id: string; owner: string; pageId: string; by: string; action: string; deleted: boolean;
   title: string; page: Record<string, unknown>; revision: number; createdAt: number; expiresAt: Date;
+  /** The application that made the change, and what it did. Missing in the oldest ones. */
+  agent?: string; added?: number; removed?: number; sample?: string[];
+  /** First revision since which only this account's agents have changed the page. */
+  streakFrom?: number;
 };
-const HISTORY_DAYS = 30;
-const HISTORY_PER_PAGE = 20;
+export const HISTORY_DAYS = 30;
+export const HISTORY_PER_PAGE = 50;
 const CONTENT_LIMIT = 2_000_000;
-const pagesOf = (db: Db) => db.collection<StoredPage>('pages');
-const historyOf = (db: Db) => db.collection<HistoryDocument>('page_history');
+export const pagesOf = (db: Db) => db.collection<StoredPage>('pages');
+export const historyOf = (db: Db) => db.collection<HistoryDocument>('page_history');
 export const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
 export function profileOf(session: Session): Promise<KarmancosProfile> { return knownProfile(session.owner); }
@@ -83,12 +88,22 @@ function checkPage(page: WorkspacePage): void {
   if (!safePage(page)) throw new ToolError('El resultado no es una página válida: revisa el título (máximo 500 caracteres) y el número de tareas.');
 }
 
-async function remember(db: Db, session: Session, stored: StoredPage, action: string, deleted = false): Promise<string> {
+/** The latest change by an agent, when nobody has touched the page since. */
+export async function lastChange(db: Db, stored: Pick<StoredPage, 'owner' | 'pageId' | 'revision'>, by: string): Promise<HistoryDocument | null> {
+  const [last] = await historyOf(db).find({ owner: stored.owner, pageId: stored.pageId, revision: stored.revision - 1, by }, { projection: { page: 0 } }).sort({ createdAt: -1 }).limit(1).toArray();
+  return last ?? null;
+}
+
+async function remember(db: Db, session: Session, stored: StoredPage, action: string, next: WorkspacePage | null): Promise<string> {
   const _id = randomUUID();
   const now = Date.now();
+  const deleted = !next;
+  const last = await lastChange(db, stored, session.owner);
   await historyOf(db).insertOne({
     _id, owner: stored.owner, pageId: stored.pageId, by: session.owner, action, deleted, title: String(stored.page.title ?? ''),
     page: stored.page, revision: stored.revision, createdAt: now, expiresAt: new Date(now + HISTORY_DAYS * 86_400_000),
+    ...(session.agent ? { agent: session.agent.name } : {}), ...(next ? summarize(stored.page as unknown as WorkspacePage, next) : {}),
+    streakFrom: last ? last.streakFrom ?? last.revision : stored.revision,
   });
   return _id;
 }
@@ -123,7 +138,7 @@ export async function changePage<T>(session: Session, id: string, action: string
       }
       page.updatedAt = Date.now();
       checkPage(page);
-      const versionId = await remember(db, session, current, action);
+      const versionId = await remember(db, session, current, action, page);
       const revision = current.revision + 1;
       const written = await pagesOf(db).updateOne({ owner, pageId, revision: current.revision }, {
         $set: { page: clone(page) as unknown as Record<string, unknown>, revision, updatedAt: page.updatedAt },
@@ -139,11 +154,12 @@ export async function changePage<T>(session: Session, id: string, action: string
   });
 }
 
-export async function insertPages(session: Session, pages: WorkspacePage[]): Promise<void> {
+/** `revisions` go on counting from where a page that comes back was. */
+export async function insertPages(session: Session, pages: WorkspacePage[], revisions: ReadonlyMap<string, number> = new Map()): Promise<void> {
   pages.forEach(checkPage);
   const db = await getDatabase();
   for (const page of pages) {
-    await pagesOf(db).insertOne({ owner: session.owner, pageId: page.id, page: clone(page) as unknown as Record<string, unknown>, revision: 1, updatedAt: page.updatedAt });
+    await pagesOf(db).insertOne({ owner: session.owner, pageId: page.id, page: clone(page) as unknown as Record<string, unknown>, revision: revisions.get(page.id) ?? 1, updatedAt: page.updatedAt });
   }
   await sharingChanged(session.owner);
   workspaceChanged(session.owner);
@@ -159,7 +175,7 @@ export async function deletePages(session: Session, ids: readonly string[]): Pro
       for (let attempt = 0; attempt < 5; attempt += 1) {
         const current = await pagesOf(db).findOne({ owner, pageId });
         if (!current) return;
-        const versionId = await remember(db, session, current, 'delete_pages', true);
+        const versionId = await remember(db, session, current, 'delete_pages', null);
         const { deletedCount } = await pagesOf(db).deleteOne({ owner, pageId, revision: current.revision });
         if (!deletedCount) { await historyOf(db).deleteOne({ _id: versionId }); continue; }
         await stopSharingPage(owner, pageId);
@@ -180,9 +196,36 @@ export async function pageHistory(session: Session, id: string | undefined, limi
     // On someone else's page, only what this account's agents replaced.
     : await locate(session, id).then(({ owner, pageId, mine }) => ({ owner, pageId, ...(mine ? {} : { by: session.owner }) }));
   const versions = await historyOf(db).find(target, { projection: { page: 0 } }).sort({ createdAt: -1 }).limit(limit).toArray();
-  return versions.map(({ _id, pageId, title, action, deleted, revision, createdAt }) => ({
-    versionId: _id, pageId, title, replacedBy: action, deleted, revision, savedAt: new Date(createdAt).toISOString(),
-  }));
+  const current = new Map((await pagesOf(db).find({ owner: { $in: [...new Set(versions.map((version) => version.owner))] }, pageId: { $in: [...new Set(versions.map((version) => version.pageId))] } }, { projection: { owner: 1, pageId: 1, revision: 1 } }).toArray())
+    .map((document) => [`${document.owner}\n${document.pageId}`, document.revision]));
+  const newer = new Map<string, number>();
+  return versions.map(({ _id, owner, pageId, title, action, agent, added, removed, sample, deleted, revision, createdAt }) => {
+    const key = `${owner}\n${pageId}`;
+    const following = newer.get(key) ?? current.get(key);
+    newer.set(key, revision);
+    return {
+      versionId: _id, pageId, title, replacedBy: action, ...(agent ? { by: agent } : {}), deleted, revision, savedAt: new Date(createdAt).toISOString(),
+      ...(added === undefined ? {} : { changed: `+${added} -${removed}`, lines: sample }),
+      // Changes by hand have no version of their own, but they leave a gap.
+      ...(!deleted && following !== undefined && following !== revision + 1 ? { editedByHandAfter: true } : {}),
+    };
+  });
+}
+
+/** A version this account may see: of its own pages, or one its agents replaced on a page that is still shared with it. */
+export async function readVersion(session: Session, versionId: string): Promise<{ pageId: string; page: WorkspacePage; savedAt: number }> {
+  const version = await historyOf(await getDatabase()).findOne({ _id: versionId });
+  if (!version || (version.owner !== session.owner && version.by !== session.owner)) throw new ToolError('Esa versión no existe o ya ha caducado (se guardan 30 días).');
+  const pageId = version.owner === session.owner ? version.pageId : sharedPageId({ owner: personId(version.owner), page: version.pageId });
+  if (version.owner !== session.owner) await locate(session, pageId);
+  return { pageId, page: version.page as unknown as WorkspacePage, savedAt: version.createdAt };
+}
+
+/** Fills a page with an earlier one, keeping nothing of what it had. */
+export function replacePage(page: WorkspacePage, saved: WorkspacePage, place: Pick<WorkspacePage, 'parentId' | 'sortOrder'>): void {
+  for (const key of Object.keys(page)) delete (page as unknown as Record<string, unknown>)[key];
+  Object.assign(page, clone(saved), { parentId: place.parentId });
+  if (place.sortOrder === undefined) delete page.sortOrder; else page.sortOrder = place.sortOrder;
 }
 
 /** Puts a page back as it was. What it had until now goes to the history too, so this can also be undone. */
@@ -201,16 +244,13 @@ export async function restoreVersion(session: Session, versionId: string): Promi
   }
   if (await pagesOf(db).findOne({ owner: session.owner, pageId: version.pageId })) {
     await changePage(session, version.pageId, 'restore_version', (page) => {
-      const { parentId, sortOrder } = page;
-      for (const key of Object.keys(page)) delete (page as unknown as Record<string, unknown>)[key];
       // The page stays where it is now: its old folder may be gone.
-      Object.assign(page, clone(saved), { parentId }, sortOrder === undefined ? {} : { sortOrder });
-      if (sortOrder === undefined) delete page.sortOrder;
+      replacePage(page, saved, { parentId: page.parentId, sortOrder: page.sortOrder });
     });
     return { id: version.pageId, title: saved.title, recreated: false };
   }
   const parent = saved.parentId && await pagesOf(db).findOne({ owner: session.owner, pageId: saved.parentId });
-  await insertPages(session, [{ ...clone(saved), parentId: parent ? saved.parentId : null, updatedAt: Date.now() }]);
+  await insertPages(session, [{ ...clone(saved), parentId: parent ? saved.parentId : null, updatedAt: Date.now() }], new Map([[version.pageId, version.revision + 1]]));
   return { id: version.pageId, title: saved.title, recreated: true };
 }
 

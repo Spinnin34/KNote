@@ -32,6 +32,7 @@ const WORDS: Record<string, (amount?: number) => Words> = {
   read_image: () => ['Mirando una imagen', 'Miró una imagen'], get_history: () => ['Consultando el historial', 'Consultó el historial'], get_sharing: () => ['Mirando con quién se comparte', 'Miró con quién se comparte'],
   create_pages: (amount) => [`Creando ${count(amount, 'página', 'páginas')}`, `Creó ${count(amount, 'página', 'páginas')}`], update_pages: (amount) => [`Organizando ${count(amount, 'página', 'páginas')}`, `Organizó ${count(amount, 'página', 'páginas')}`],
   edit_content: () => ['Escribiendo en', 'Editó'], duplicate_page: () => ['Duplicando', 'Duplicó'], delete_pages: (amount) => [`Eliminando ${count(amount, 'página', 'páginas')}`, `Eliminó ${count(amount, 'página', 'páginas')}`],
+  compare_versions: () => ['Comparando versiones', 'Comparó versiones'], save_checkpoint: () => ['Guardando un punto al que volver', 'Guardó un punto al que volver'], go_back: () => ['Volviendo a un punto anterior', 'Volvió a un punto anterior'],
   restore_version: () => ['Deshaciendo un cambio', 'Deshizo un cambio'], add_entries: (amount) => [`Añadiendo ${count(amount, 'elemento', 'elementos')} en`, `Añadió ${count(amount, 'elemento', 'elementos')} en`],
   update_entries: (amount) => [`Actualizando ${count(amount, 'elemento', 'elementos')} de`, `Actualizó ${count(amount, 'elemento', 'elementos')} de`], move_entries: (amount) => [`Moviendo ${count(amount, 'elemento', 'elementos')} de`, `Movió ${count(amount, 'elemento', 'elementos')} de`],
   delete_entries: (amount) => [`Eliminando ${count(amount, 'elemento', 'elementos')} de`, `Eliminó ${count(amount, 'elemento', 'elementos')} de`], update_database: () => ['Configurando', 'Configuró'],
@@ -41,7 +42,7 @@ const WORDS: Record<string, (amount?: number) => Words> = {
 };
 /** These end where the name of the page goes. */
 const PLACED = new Set(['fetch', 'read_page', 'read_entry', 'query_database', 'edit_content', 'duplicate_page', 'add_entries', 'update_entries', 'move_entries', 'delete_entries', 'update_database', 'draw_whiteboard', 'upload_image', 'publish_page', 'unpublish_page', 'invite_to_page', 'remove_from_page']);
-const READS = /^(read_|get_|list_|query_|search$|fetch$)/;
+const READS = /^(read_|get_|list_|query_|compare_|search$|fetch$)/;
 export const agentReads = (tool: string): boolean => READS.test(tool);
 export const agentKnows = (tool: string): boolean => tool in WORDS;
 

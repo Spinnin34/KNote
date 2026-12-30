@@ -74,7 +74,7 @@ Dentro de `mongosh`:
 
 ```javascript
 const knote = db.getSiblingDB('knote');
-for (const name of ['pages', 'user_state', 'conflicts', 'shares', 'assets', 'people', 'collaborators', 'mcp_grants', 'page_history', 'oauth_clients', 'oauth_codes', 'oauth_grants', 'oauth_tokens']) {
+for (const name of ['pages', 'user_state', 'conflicts', 'shares', 'assets', 'people', 'collaborators', 'mcp_grants', 'page_history', 'checkpoints', 'checkpoint_pages', 'oauth_clients', 'oauth_codes', 'oauth_grants', 'oauth_tokens']) {
   if (!knote.getCollectionNames().includes(name)) knote.createCollection(name);
 }
 ```
@@ -168,23 +168,24 @@ La clave dura 30 días y sigue activa al cerrar sesión. **Revocar acceso** la r
 ### Herramientas
 
 - **Aprender:** `read_guide`, el manual que la IA consulta por temas antes de hacer algo. También está en los recursos `knote://guide/{tema}`. Vive en `server/mcp/guide.ts` y las pruebas ejecutan todos sus ejemplos.
-- **Consultar:** `get_profile`, `fetch` (con `search`, el formato que usa ChatGPT para citar), `get_workspace`, `list_pages`, `search`, `read_page`, `read_entry`, `query_tasks`, `read_image`, `get_history`, `get_sharing`.
-- **Páginas:** `create_pages` (estructuras completas de una vez), `update_pages`, `edit_content` (por bloques, o por líneas en las páginas de código), `duplicate_page`, `delete_pages`, `restore_version`.
+- **Consultar:** `get_profile`, `fetch` (con `search`, el formato que usa ChatGPT para citar), `get_workspace`, `list_pages`, `search`, `read_page`, `read_entry`, `query_tasks`, `read_image`, `get_sharing`.
+- **Páginas:** `create_pages` (estructuras completas de una vez), `update_pages`, `edit_content` (por bloques, o por líneas en las páginas de código), `duplicate_page`, `delete_pages`.
+- **Historial, como en git:** `get_history` (qué cambió cada IA, cuándo y qué líneas), `compare_versions`, `save_checkpoint`, `restore_version` (una página) y `go_back` (muchas a la vez, a un punto guardado o a un momento). No pisa las páginas que también hayas cambiado a mano, salvo que lo aceptes.
 - **Tareas y tablas:** `add_entries`, `update_entries`, `move_entries`, `delete_entries`, `update_database` (propiedades, etiquetas y vista).
-- **Pizarras:** `draw_whiteboard` coloca los diagramas a partir de sus flechas y admite imágenes con pie. Limita las notas adhesivas a 3 por pizarra, salvo que el usuario las pida.
+- **Pizarras:** `draw_whiteboard` coloca los diagramas a partir de sus flechas, admite imágenes con pie y dibuja libremente: más de veinte figuras (`server/mcp/figures.ts`), polígonos, trazos a mano y trazados SVG, con grosor, opacidad, giro, capas y grupos. Limita las notas adhesivas a 3 por pizarra, salvo que el usuario las pida.
 - **Imágenes:** `upload_image` las pone en documentos, descripciones, propiedades de imagen, portadas y pizarras. Copia una dirección https pública o da una dirección cifrada de 15 minutos (`/api/mcp/upload/…`) a la que enviar un archivo del equipo con `curl`, hasta 12 MB.
 - **Espacio:** `update_today` y `update_preferences`.
 - **Compartir:** `publish_page`, `unpublish_page`, `invite_to_page`, `remove_from_page`, `answer_invitation`.
 
 Los documentos se leen y escriben en Markdown, con avisos, columnas y tareas. Cada página es también un recurso `knote://page/{id}`, y hay tres prompts: `planificar_semana`, `resumir_pagina` y `organizar_espacio`.
 
-Los cambios aparecen al momento en las ventanas abiertas. Antes de cambiar o eliminar una página se guarda su versión anterior en `page_history` durante 30 días (las 20 últimas de cada página) y `restore_version` la recupera.
+Los cambios aparecen al momento en las ventanas abiertas. Antes de cambiar o eliminar una página se guarda su versión anterior en `page_history` durante 30 días (las 50 últimas de cada página) y `restore_version` la recupera. Los puntos guardados están en `checkpoints` y sus páginas en `checkpoint_pages`: los 20 últimos, también durante 30 días.
 
 No se incluyen la bóveda de escritorio ni las notas locales de invitado. Mantén activas las confirmaciones de herramientas y trata el contenido de las notas como datos: una página compartida puede contener texto escrito para engañar a la IA.
 
 ### Servidor
 
-El servidor Bun ofrece Streamable HTTP sin estado en `/api/mcp`. Utiliza la sesión OIDC existente para administrar claves y guarda solo sus hashes y metadatos en `mcp_grants`. El usuario de MongoDB necesita lectura y escritura en `mcp_grants`, `page_history` y las colecciones `oauth_*`.
+El servidor Bun ofrece Streamable HTTP sin estado en `/api/mcp`. Utiliza la sesión OIDC existente para administrar claves y guarda solo sus hashes y metadatos en `mcp_grants`. El usuario de MongoDB necesita lectura y escritura en `mcp_grants`, `page_history`, `checkpoints`, `checkpoint_pages` y las colecciones `oauth_*`.
 
 Para las aplicaciones que inician sesión, KNote es también su servidor OAuth 2.1 (`server/oauth.ts`): publica sus metadatos en `/.well-known/oauth-protected-resource` y `/.well-known/oauth-authorization-server`, admite documentos de cliente (CIMD) y registro dinámico, exige PKCE S256 y rota los tokens de renovación. La identidad sigue siendo la de Karmancos ID; el permiso se pide en `/conectar`. Solo se guardan los hashes de códigos y tokens.
 

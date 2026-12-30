@@ -355,6 +355,105 @@ describe('MCP tools', () => {
     expect((await stored(a)).parentId).toBe(folder);
   });
 
+  it('tells what was done, by whom and which lines, as git does', async () => {
+    const { call } = await connect();
+    const id = await create(call, { title: 'Plan', content: 'Uno\n\nDos\n\nTres' });
+    await call('edit_content', { id, steps: [{ op: 'replace_text', find: 'Dos', replacement: 'Dos y medio' }] });
+    const [first] = (await call('get_history', { id })).data.versions;
+    expect(first).toMatchObject({ by: 'Codex', replacedBy: 'edit_content', changed: '+1 -1', lines: ['- Dos', '+ Dos y medio'] });
+    expect(first.editedByHandAfter).toBeUndefined();
+    await call('edit_content', { id, steps: [{ op: 'append', markdown: 'Cuatro' }] });
+    const diff = await call('compare_versions', { from: first.versionId });
+    expect(diff.data).toMatchObject({ id, added: 2, removed: 1 });
+    expect(diff.text).toContain('+ Cuatro');
+    const { versions } = (await call('get_history', { id })).data;
+    expect((await call('compare_versions', { from: versions[1].versionId, to: versions[0].versionId })).data).toMatchObject({ added: 1, removed: 1 });
+    // The user writes something in the app.
+    await db().collection('pages').updateOne({ pageId: id }, { $set: { revision: 9 } });
+    expect((await call('get_history', { id })).data.versions[0].editedByHandAfter).toBe(true);
+    expect((await (await connect('bea')).call('compare_versions', { from: first.versionId })).error).toBe(true);
+  });
+
+  it('goes back to a checkpoint with everything that was in it', async () => {
+    const { call } = await connect();
+    const folder = await create(call, { type: 'folder', title: 'Proyecto' });
+    const doc = await create(call, { title: 'Notas', parentId: folder, content: 'Original' });
+    const list = await create(call, { type: 'tasks', title: 'Lista', parentId: folder, entries: [{ title: 'Primera' }] });
+    const other = await create(call, { title: 'Aparte', content: 'Sin tocar' });
+    const saved = (await call('save_checkpoint', { name: 'Antes del lío', ids: [folder] })).data;
+    expect(saved).toMatchObject({ name: 'Antes del lío', pages: 3 });
+    expect((await call('save_checkpoint', { name: 'Todo' })).data.pages).toBe(4);
+    // What has not changed is stored once.
+    expect(await db().collection('checkpoint_pages').find({}).toArray()).toHaveLength(4);
+
+    await call('edit_content', { id: doc, steps: [{ op: 'set', markdown: 'Estropeado' }] });
+    await call('update_pages', { changes: [{ id: doc, parentId: null, title: 'Otra cosa' }] });
+    await call('delete_pages', { ids: [folder], includeChildren: true });
+    await call('edit_content', { id: other, steps: [{ op: 'append', markdown: 'Nuevo' }] });
+    const extra = await create(call, { title: 'Reciente' });
+    await db().collection('pages').updateOne({ pageId: extra }, { $set: { 'page.createdAt': Date.now() + 1_000 } });
+
+    const since = (await call('compare_versions', { from: 'antes del lio' })).data;
+    expect(since.pages).toEqual(expect.arrayContaining([expect.objectContaining({ id: list, deleted: true }), expect.objectContaining({ id: doc, changed: expect.any(String) })]));
+    expect((await call('compare_versions', { from: saved.checkpoint, id: doc })).text).toContain('- Original');
+    const preview = (await call('go_back', { checkpoint: 'Antes del lío', preview: true })).data;
+    expect(preview.wouldChange).toHaveLength(3);
+    expect((await stored(doc)).title).toBe('Otra cosa');
+
+    const back = (await call('go_back', { checkpoint: 'Antes del lío' })).data;
+    expect(back.restored).toHaveLength(3);
+    expect(back.createdSince).toEqual([{ id: extra, title: 'Reciente' }]);
+    expect(await stored(doc)).toMatchObject({ title: 'Notas', parentId: folder });
+    expect((await stored(doc)).content).toContain('Original');
+    expect((await stored(list)).entries[0].title).toBe('Primera');
+    expect((await stored(other)).content).toContain('Nuevo');
+    // And going back can be undone.
+    await call('go_back', { checkpoint: back.undoWith });
+    expect(await stored(doc)).toMatchObject({ title: 'Otra cosa', parentId: null });
+    expect((await call('go_back', { checkpoint: 'Otro' })).text).toContain('Antes del lío');
+    expect((await call('go_back', {})).error).toBe(true);
+    expect((await (await connect('bea')).call('go_back', { checkpoint: saved.checkpoint })).error).toBe(true);
+  });
+
+  it('undoes what agents did since a moment, and never what the user wrote', async () => {
+    const { call } = await connect();
+    const [mine, theirs] = [await create(call, { title: 'A', content: 'uno' }), await create(call, { title: 'B', content: 'uno' })];
+    await db().collection('pages').updateMany({}, { $set: { 'page.createdAt': 1 } });
+    for (const id of [mine, theirs]) for (const markdown of ['dos', 'tres']) await call('edit_content', { id, steps: [{ op: 'append', markdown }] });
+    const byHand = await stored(theirs);
+    const { revision } = (await db().collection('pages').findOne({ pageId: theirs }))!;
+    await db().collection('pages').updateOne({ pageId: theirs }, { $set: { page: { ...byHand, title: 'A mano' }, revision: revision + 1 } });
+    await call('edit_content', { id: theirs, steps: [{ op: 'append', markdown: 'cuatro' }] });
+
+    const since = '2020-01-01T00:00:00Z';
+    const back = (await call('go_back', { since })).data;
+    expect(back.restored.map((page: { id: string }) => page.id)).toEqual([mine]);
+    expect(back.skipped.map((page: { id: string }) => page.id)).toEqual([theirs]);
+    expect((await stored(mine)).content).not.toContain('dos');
+    expect((await stored(theirs)).title).toBe('A mano');
+    await call('go_back', { since, ids: [theirs], overUserEdits: true });
+    expect((await stored(theirs)).title).toBe('B');
+    // Nor does it bring back what the user deleted.
+    await call('save_checkpoint', { name: 'Con A' });
+    await db().collection('pages').deleteOne({ pageId: mine });
+    expect((await call('go_back', { checkpoint: 'Con A' })).data.skipped).toHaveLength(1);
+    expect(await stored(mine)).toBeUndefined();
+  });
+
+  it('keeps the last checkpoints only', async () => {
+    const { call } = await connect();
+    const id = await create(call, { title: 'A' });
+    let last: Record<string, unknown> = {};
+    for (let index = 0; index <= 20; index += 1) {
+      await call('update_pages', { changes: [{ id, title: `A${index}` }] });
+      last = (await call('save_checkpoint', { name: `Punto ${index}` })).data;
+      await new Promise((resolve) => setTimeout(resolve, 2));
+    }
+    expect(last.dropped).toEqual(['Punto 0']);
+    expect((await call('get_history')).data.checkpoints).toHaveLength(20);
+    expect(await db().collection('checkpoint_pages').find({}).toArray()).toHaveLength(20);
+  });
+
   it('keeps today and the look of the space', async () => {
     const { call } = await connect();
     const { today } = (await call('update_today', { add: [{ title: 'Uno' }, { title: 'Dos', group: 'Casa' }] })).data;
