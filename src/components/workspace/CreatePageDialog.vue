@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import Checkbox from '@/components/ui/Checkbox.vue';
 import Attachment from '@/components/ui/Attachment.vue';
 import type { ImportedPdf } from '@/lib/pdf-import';
 import Button from '@/components/ui/Button.vue';
 import Input from '@/components/ui/Input.vue';
 import Modal from '@/components/ui/Modal.vue';
+import Progress from '@/components/ui/Progress.vue';
 import Select from '@/components/ui/Select.vue';
 import { compareByPageOrder } from '@/domain/workspace/page-order';
 import Tabs from '@/components/ui/Tabs.vue';
@@ -57,12 +58,20 @@ const selectedType = computed({
 const files = ref<readonly File[]>([]);
 const preserveLayout = ref(false);
 const progress = ref('');
+const share = ref<number | null>(null);
+const password = ref('');
+const wrongPassword = ref(false);
+/** Set while a protected file waits for its password. */
+const unlock = ref<((value: string) => void) | null>(null);
 const failure = ref('');
 let controller: AbortController | undefined;
 function resetImport() {
   controller?.abort();
   controller = undefined;
   progress.value = '';
+  share.value = null;
+  unlock.value = null;
+  password.value = '';
   failure.value = '';
   files.value = [];
   preserveLayout.value = false;
@@ -71,6 +80,22 @@ watch(isOpen, () => { resetImport(); importMode.value = false; }, { flush: 'sync
 watch(importMode, resetImport);
 watch(files, () => { failure.value = ''; });
 onBeforeUnmount(resetImport);
+
+function askPassword(wrong: boolean): Promise<string> {
+  wrongPassword.value = wrong;
+  password.value = '';
+  return new Promise((resolve) => {
+    unlock.value = resolve;
+    void nextTick(() => document.getElementById('import-pdf-password')?.focus());
+  });
+}
+function sendPassword(): void {
+  if (!password.value || !unlock.value) return;
+  const open = unlock.value;
+  unlock.value = null;
+  open(password.value);
+  password.value = '';
+}
 
 async function convertPdf() {
   const file = files.value[0];
@@ -81,12 +106,13 @@ async function convertPdf() {
   failure.value = '';
   try {
     const { importPdf } = await import('@/lib/pdf-import');
-    await importPdf(file, request.signal, { preserveLayout: preserveLayout.value, liftTitle: !title.value.trim() }, (current, total) => { progress.value = `Convirtiendo página ${current} de ${total}…`; },
+    await importPdf(file, request.signal, { preserveLayout: preserveLayout.value, liftTitle: !title.value.trim(), password: askPassword },
+      (current, total) => { progress.value = `Convirtiendo página ${current} de ${total}`; share.value = (current - 1) / total * 100; },
       (result) => emit('importPdf', result));
   } catch (error) {
     if (!request.signal.aborted) failure.value = error instanceof Error ? error.message : 'No se pudo importar el PDF.';
   } finally {
-    if (controller === request) { controller = undefined; progress.value = ''; }
+    if (controller === request) { controller = undefined; progress.value = ''; share.value = null; unlock.value = null; password.value = ''; }
   }
 }
 
@@ -103,7 +129,8 @@ const createTypeTabs = [
 ];
 
 function submitPage(close?: () => void): void {
-  if (importMode.value) void convertPdf();
+  if (importMode.value && unlock.value) sendPassword();
+  else if (importMode.value) void convertPdf();
   else emit('submit', close);
 }
 </script>
@@ -115,9 +142,11 @@ function submitPage(close?: () => void): void {
       <div class="knote-create-type-label"><span>Tipo de página</span></div>
       <Tabs id="new-page-type-tabs" v-model="selectedType" :items="createTypeTabs" label="Tipo de página" type="segmented" variant="surface" size="sm" class="knote-create-tabs">
         <template #pdf>
-          <Attachment id="import-pdf-file" v-model="files" label="Archivo PDF" accept=".pdf,application/pdf" :max-size="32 * 1024 * 1024" :disabled="Boolean(progress)" hint="Hasta 32 MB. Se recuperan el texto con formato, las tablas y las imágenes. Las páginas escaneadas se conservan como imágenes." />
-          <Checkbox id="import-pdf-layout" class="knote-import-option" v-model="preserveLayout" label="Guardar una vista de referencia de cada página" :disabled="Boolean(progress)" size="sm" />
-          <p v-if="progress" role="status">{{ progress }}</p>
+          <Attachment id="import-pdf-file" v-model="files" label="Archivo PDF" accept=".pdf,application/pdf" :max-size="32 * 1024 * 1024" :disabled="Boolean(progress)" hint="Hasta 32 MB. Se recuperan el texto con formato, las listas, las tablas, los recuadros y las imágenes. Los que exportaste desde KNote vuelven tal como eran." />
+          <Checkbox v-if="!progress" id="import-pdf-layout" class="knote-import-option" v-model="preserveLayout" label="Guardar una vista de referencia de cada página" size="sm" />
+          <div v-if="unlock" class="knote-import-option"><Input id="import-pdf-password" v-model="password" type="password" label="Contraseña del PDF" autocomplete="off" size="md" variant="surface"
+            :status="wrongPassword ? 'unvalidated' : 'default'" :status-message="wrongPassword ? 'Esa contraseña no lo abre.' : undefined" hint="Solo se usa para abrirlo; no se guarda." @keydown.enter.prevent.stop="sendPassword" /></div>
+          <Progress v-else-if="progress" class="knote-import-option" :label="progress" :value="share" :show-value="false" indeterminate-label="Abriendo el archivo" color="primary" size="sm" />
           <p v-if="failure" class="knote-cloud-inline-error" role="alert">{{ failure }}</p>
         </template>
         <template #doc>Una página abierta para notas, ideas y texto.</template>
@@ -135,7 +164,7 @@ function submitPage(close?: () => void): void {
     </div>
     <template #footer="{ close }">
       <Button variant="soft" color="neutral" @click="close">Cancelar</Button>
-      <Button :prefix-icon="importMode ? FileUp : Plus" :loading="Boolean(progress)" :disabled="importMode && (!files.length || Boolean(progress))" @click="submitPage(close)">{{ importMode ? 'Importar documento' : 'Crear página' }}</Button>
+      <Button :prefix-icon="importMode ? FileUp : Plus" :loading="Boolean(progress) && !unlock" :disabled="importMode && (unlock ? !password : !files.length || Boolean(progress))" @click="submitPage(close)">{{ unlock ? 'Abrir' : importMode ? 'Importar documento' : 'Crear página' }}</Button>
     </template>
   </Modal>
 </template>

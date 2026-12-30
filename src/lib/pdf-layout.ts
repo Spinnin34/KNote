@@ -16,6 +16,10 @@ export interface PdfRun extends PdfBox {
   color?: string;
 }
 export interface PdfFigure extends PdfBox { asset: string }
+/** A tinted box behind some text. */
+export interface PdfPanel extends PdfBox { color: string }
+/** A box to tick. */
+export interface PdfCheck extends PdfBox { done: boolean }
 export interface PdfRule { horizontal: boolean; axis: number; from: number; to: number }
 export interface PdfPageContent {
   width: number;
@@ -23,32 +27,37 @@ export interface PdfPageContent {
   runs: PdfRun[];
   figures: PdfFigure[];
   rules: PdfRule[];
+  panels?: PdfPanel[];
   /** Asset with the whole page, for pages without selectable text. */
   scan?: string;
 }
 
-type Marker = { kind: 'bullet' | 'number' | 'letter'; value: number; length: number; textLeft: number };
+type Marker = { kind: 'bullet' | 'number' | 'letter'; value: number; length: number; textLeft: number; done?: boolean };
 interface Line extends PdfBox { runs: PdfRun[]; baseline: number; size: number; rtl: boolean; text: string; bold: boolean; color?: string; marker?: Marker; breakBefore?: boolean }
 interface Piece { text: string; bold: boolean; italic: boolean; mono: boolean; href?: string; color?: string }
 interface TextBlock extends PdfBox { kind: 'text'; lines: Line[]; align?: 'center' | 'right' }
-interface ListItem { lines: Line[]; children?: ListBlock }
+interface ListItem { lines: Line[]; done?: boolean; children?: ListBlock }
 interface ListBlock extends PdfBox { kind: 'list'; ordered: boolean; start: number; items: ListItem[]; lineCount: number }
 interface CodeBlock extends PdfBox { kind: 'code'; lines: Line[] }
 interface TableBlock extends PdfBox { kind: 'table'; data: EditorTableData }
 interface FigureBlock extends PdfBox { kind: 'figure'; asset: string; width: number; offset: number; caption: Line[] }
+/** A box with a coloured background. */
+interface NoteBlock extends PdfBox { kind: 'note'; color: string; blocks: Block[] }
 interface ColumnsBlock extends PdfBox { kind: 'columns'; columns: Block[][]; widths: number[] }
-type Block = TextBlock | ListBlock | CodeBlock | TableBlock | FigureBlock | ColumnsBlock;
+type Block = TextBlock | ListBlock | CodeBlock | TableBlock | FigureBlock | NoteBlock | ColumnsBlock;
 interface Grid { x: number[]; y: number[]; ruled: boolean }
 
 const strokeOps = new Set([OPS.stroke, OPS.closeStroke, OPS.fillStroke, OPS.eoFillStroke, OPS.closeFillStroke, OPS.closeEOFillStroke]);
 const fillOps = new Set([OPS.fill, OPS.eoFill]);
 
 /** Reads the straight rules (table borders), the areas with vector drawings and the small shapes that may be list bullets. */
-export function pdfGraphics(operators: PDFOperatorList, viewport: number[], page: { width: number; height: number }): { rules: PdfRule[]; drawings: PdfBox[]; dots: PdfBox[] } {
-  let transform = viewport;
-  const stack: number[][] = [];
+export function pdfGraphics(operators: PDFOperatorList, viewport: number[], page: { width: number; height: number }): { rules: PdfRule[]; drawings: PdfBox[]; dots: PdfBox[]; panels: PdfPanel[]; checks: PdfCheck[] } {
+  let transform = viewport, fill = '#000000', opacity = 1;
+  const stack: [transform: number[], fill: string, opacity: number][] = [];
   const rules: PdfRule[] = [];
-  const shapes: (PdfBox & { complex: number })[] = [];
+  const panels: PdfPanel[] = [];
+  const checks: PdfCheck[] = [];
+  let shapes: (PdfBox & { complex: number; boxy?: boolean })[] = [];
   const dots: PdfBox[] = [];
   function point(x: number, y: number): number[] {
     const result = [x, y];
@@ -70,11 +79,17 @@ export function pdfGraphics(operators: PDFOperatorList, viewport: number[], page
     const args = operators.argsArray[index];
     switch (op) {
       case OPS.save: case OPS.paintFormXObjectBegin:
-        stack.push(transform);
+        stack.push([transform, fill, opacity]);
         if (op === OPS.paintFormXObjectBegin && args?.[0]) transform = Util.transform(transform, args[0]);
         return;
       case OPS.restore: case OPS.paintFormXObjectEnd:
-        transform = stack.pop() ?? viewport;
+        [transform, fill, opacity] = stack.pop() ?? [viewport, '#000000', 1];
+        return;
+      case OPS.setFillRGBColor: fill = typeof args?.[0] === 'string' ? args[0] : '#000000'; return;
+      // Patterns and gradients have no single colour.
+      case OPS.setFillColorN: fill = '#000000'; return;
+      case OPS.setGState:
+        for (const [key, value] of (Array.isArray(args?.[0]) ? args[0] : []) as [string, unknown][]) if (key === 'ca' && typeof value === 'number') opacity = value;
         return;
       case OPS.transform: transform = Util.transform(transform, args); return;
       case OPS.constructPath: break;
@@ -89,8 +104,10 @@ export function pdfGraphics(operators: PDFOperatorList, viewport: number[], page
     // DrawOPS encodes the path in the PDF.js operator list.
     let start: number[] | undefined;
     let previous: number[] | undefined;
-    let complex = 0;
+    let complex = 0, longest = 0;
+    const ends: number[][] = [];
     const line = (from: number[], to: number[]) => {
+      if (Math.abs(from[1] - to[1]) < 1) longest = Math.max(longest, Math.abs(from[0] - to[0]));
       if (stroked ? !segment(from, to) : Math.abs(from[0] - to[0]) > 1 && Math.abs(from[1] - to[1]) > 1) complex++;
     };
     for (let i = 0; i < path.length && rules.length < 5_000;) {
@@ -106,6 +123,7 @@ export function pdfGraphics(operators: PDFOperatorList, viewport: number[], page
         if (command === 1 && previous) line(previous, next);
         if (command === 2 || command === 3) complex++;
         previous = next;
+        ends.push(next);
       }
     }
     const corners = [point(x1, y1), point(x2, y1), point(x1, y2), point(x2, y2)];
@@ -115,9 +133,21 @@ export function pdfGraphics(operators: PDFOperatorList, viewport: number[], page
     if ((box.right - box.left) > page.width * 0.9 && (box.bottom - box.top) > page.height * 0.5) return;
     const width = box.right - box.left, height = box.bottom - box.top;
     if (width >= 1.5 && width <= 8 && Math.abs(width - height) < 1 && dots.length < 2_000) dots.push(box);
-    if (shapes.length < 4_000) shapes.push({ ...box, complex: Math.min(complex, 12) });
+    // Straight or with rounded corners: every stretch starts and ends on one of its sides.
+    const boxy = longest > width * 0.3 && ends.every(([x, y]) => Math.min(Math.abs(x - box.left), Math.abs(x - box.right), Math.abs(y - box.top), Math.abs(y - box.bottom)) < 1.5);
+    const square = Math.abs(width - height) < 1 && width >= 6.5 && width <= 18;
+    const known = checks.find((check) => overlaps(check, box, -1));
+    if (known && width <= 18 && height <= 18) {
+      // The tick, or the filling of the same box.
+      if (!boxy || vivid(fill, opacity) && !stroked) known.done = true;
+    } else if (square && boxy && checks.length < 1_000) checks.push({ ...box, done: !stroked && vivid(fill, opacity) });
+    const color = !stroked && boxy && width > page.width * 0.3 && width < page.width * 0.97 && height >= 18 && panels.length < 500 && tint(fill, opacity);
+    if (color) panels.push({ ...box, color });
+    if (shapes.length < 4_000) shapes.push({ ...box, complex: Math.min(complex, 12), boxy });
   });
-  if (shapes.reduce((sum, shape) => sum + shape.complex, 0) < 6) return { rules, drawings: [], dots };
+  // The background of a note and its border are not part of a drawing.
+  shapes = shapes.filter((shape) => !shape.boxy || !panels.some((panel) => Math.abs(panel.left - shape.left) < 3 && Math.abs(panel.right - shape.right) < 3 && Math.abs(panel.top - shape.top) < 3 && Math.abs(panel.bottom - shape.bottom) < 3));
+  if (shapes.reduce((sum, shape) => sum + shape.complex, 0) < 6) return { rules, drawings: [], dots, panels, checks };
   const clusters: (PdfBox & { complex: number })[] = [];
   for (const shape of shapes) {
     let merged = { ...shape };
@@ -130,7 +160,36 @@ export function pdfGraphics(operators: PDFOperatorList, viewport: number[], page
     }
     clusters.push(merged);
   }
-  return { rules, drawings: clusters.filter((box) => box.complex >= 6 && box.right - box.left >= 60 && box.bottom - box.top >= 40), dots };
+  return { rules, drawings: clusters.filter((box) => box.complex >= 6 && box.right - box.left >= 60 && box.bottom - box.top >= 40), dots, panels, checks };
+}
+
+/** The colour of a pale background, strong enough for a note of KNote. White, dark and vivid ones are not backgrounds for text. */
+function tint(fill: string, opacity: number): string | undefined {
+  if (!/^#[\da-f]{6}$/i.test(fill)) return;
+  const paper = [1, 3, 5].map((at) => 255 - (255 - Number.parseInt(fill.slice(at, at + 2), 16)) * opacity);
+  const low = Math.min(...paper), high = Math.max(...paper);
+  if (low > 251 || (paper[0] * 0.299 + paper[1] * 0.587 + paper[2] * 0.114) < 190) return;
+  if (high - low < 6) return '#d4d4d8';
+  const strength = Math.max(1, (high - 150) / (high - low));
+  return '#' + paper.map((value) => Math.round(Math.max(0, high - (high - value) * strength)).toString(16).padStart(2, '0')).join('');
+}
+
+function vivid(fill: string, opacity: number): boolean {
+  const [red, green, blue] = [1, 3, 5].map((at) => Number.parseInt(fill.slice(at, at + 2), 16));
+  return opacity > 0.5 && red * 0.299 + green * 0.587 + blue * 0.114 < 190;
+}
+
+/** Boxes to tick are nearly always drawn, not written. Only those with text right after them count. */
+export function taskRuns(checks: PdfCheck[], runs: PdfRun[]): PdfRun[] {
+  const visible = runs.filter((run) => run.text.trim());
+  return checks.flatMap((check) => {
+    const middle = (check.top + check.bottom) / 2;
+    const row = visible.filter((run) => middle < run.baseline + run.size * 0.2 && middle > run.baseline - run.size);
+    const text = row.filter((run) => run.left >= check.right - 0.5 && run.left - check.right < run.size * 2).sort((a, b) => a.left - b.left)[0];
+    if (!text || check.right - check.left < text.size * 0.62 || check.right - check.left > text.size * 1.7) return [];
+    if (row.some((run) => run.left < check.right - 1 && run.right > check.left - run.size * 2)) return [];
+    return [{ ...check, text: check.done ? '☑' : '☐', baseline: text.baseline, size: text.size, bold: false, italic: false, rtl: text.rtl }];
+  });
 }
 
 /** Some generators draw bullets as shapes; turn them into text so their lists can be rebuilt. */
@@ -202,7 +261,9 @@ const BULLETS = '•◦▪▫‣●○■□➢➤►▶✓✔❖∙⁃';
 // Symbol and Wingdings store their bullets in the private use area.
 const SYMBOL_BULLETS = '\\uf0b7\\uf0a7\\uf0d8\\uf0fc\\uf076\\uf0a8\\uf0be\\uf071\\uf02d';
 const bulletPattern = new RegExp(`^(?:[${BULLETS}${SYMBOL_BULLETS}]\\s*|[·*–—-]\\s+)(?=\\S)`);
-const loneMarker = new RegExp(`^(?:[${BULLETS}${SYMBOL_BULLETS}·*–—o-]|\\d{1,3}[.)]|[a-zA-Z][.)])$`);
+// ☐ and ☑, those of Wingdings, and the ones typed by hand.
+const taskPattern = new RegExp(`^(?:[${BULLETS}]\\s*)?(?:([☐\\uf06f]|\\[ ?\\])|[☑☒\\uf0fe]|\\[[xX✓✔]\\])\\s*(?=\\S)`);
+const loneMarker = new RegExp(`^(?:[☐☑☒\\uf06f\\uf0fe]|\\[[ xX✓✔]?\\]|[${BULLETS}${SYMBOL_BULLETS}·*–—o-]|\\d{1,3}[.)]|[a-zA-Z][.)])$`);
 
 function linePieces(line: { runs: PdfRun[]; rtl: boolean }): { run: PdfRun; text: string }[] {
   const runs = line.rtl ? [...line.runs].reverse() : line.runs;
@@ -228,7 +289,8 @@ function lineText(line: { runs: PdfRun[]; rtl: boolean }): string {
 function findMarker(line: Line): Marker | undefined {
   const pieces = linePieces(line);
   const text = pieces.map((piece) => piece.text).join('');
-  const bullet = bulletPattern.exec(text) ?? (pieces[0]?.text.trim() === 'o' && /^o\s+\S/.test(text) ? /^o\s+/.exec(text) : null);
+  const task = taskPattern.exec(text);
+  const bullet = task ?? bulletPattern.exec(text) ?? (pieces[0]?.text.trim() === 'o' && /^o\s+\S/.test(text) ? /^o\s+/.exec(text) : null);
   const number = bullet ? null : /^(\d{1,3})[.)]\s+(?=\S)/.exec(text);
   const letter = bullet || number ? null : /^([a-z])[.)]\s+(?=\S)/i.exec(text);
   const match = bullet ?? number ?? letter;
@@ -246,6 +308,7 @@ function findMarker(line: Line): Marker | undefined {
   return {
     kind: bullet ? 'bullet' : number ? 'number' : 'letter', length: match[0].length, textLeft,
     value: number ? Number(number[1]) : letter ? letter[1].toLowerCase().charCodeAt(0) - 96 : 0,
+    ...(task ? { done: task[1] === undefined } : {}),
   };
 }
 
@@ -546,7 +609,7 @@ function nestList(blocks: TextBlock[]): ListBlock {
     lineCount: blocks.reduce((sum, block) => sum + block.lines.length, 0),
   };
   for (let index = 0; index < blocks.length;) {
-    const item: ListItem = { lines: blocks[index].lines };
+    const item: ListItem = { lines: blocks[index].lines, done: blocks[index].lines[0].marker!.done };
     const nested: TextBlock[] = [];
     while (++index < blocks.length && blocks[index].lines[0].left > first.lines[0].left + 8) nested.push(blocks[index]);
     if (nested.length) item.children = nestList(nested);
@@ -781,6 +844,31 @@ function codeBlocks(blocks: TextBlock[]): (TextBlock | CodeBlock)[] {
     ? { ...bounds([block]), kind: 'text' as const, lines: block.lines } : block);
 }
 
+/** Text over a tinted background becomes a note of the same colour. */
+function noteBlocks(page: PdfPageContent, lines: Line[], tables: TableBlock[], figures: FigureBlock[], style: DocumentStyle): { notes: NoteBlock[]; taken: Set<Line | FigureBlock> } {
+  const notes: NoteBlock[] = [], taken = new Set<Line | FigureBlock>();
+  const area = (box: PdfBox) => (box.right - box.left) * (box.bottom - box.top);
+  for (const panel of [...page.panels ?? []].sort((a, b) => area(b) - area(a))) {
+    if (notes.some((note) => overlaps(note, panel, -1)) || tables.some((table) => overlaps(table, panel, -2))) continue;
+    const own = lines.filter((line) => overlaps(line, panel, -1));
+    const icons = figures.filter((figure) => overlaps(figure, panel, -1));
+    if (!own.length || icons.some((figure) => figure.right - figure.left > 36 || figure.bottom - figure.top > 36)) continue;
+    if (own.some((line) => line.left < panel.left - 1 || line.right > panel.right + 1 || line.top < panel.top - 1 || line.bottom > panel.bottom + 1)) continue;
+    const box = bounds(own);
+    const length = own.reduce((sum, line) => sum + line.text.length, 0);
+    // A marked line hugs its text, a word or two are a label, code has its own block, and several texts in one row are a table.
+    if (panel.bottom - panel.top < box.bottom - box.top + 8 || length < 24 || length > 900) continue;
+    if (own.every((line) => line.runs.every((run) => run.mono || !run.text.trim())) || own.some((line) => own.some((other) => other !== line && Math.abs(other.baseline - line.baseline) < 3))) continue;
+    const blocks = lists(paragraphs(own, [], { ...panel, left: box.left, right: Math.max(box.right, panel.right - (box.left - panel.left)) }, style.leading), [], style).sort((a, b) => a.top - b.top);
+    // A title with a band behind it is still a title.
+    if (blocks.length === 1 && blocks[0].kind === 'text' && headingScore(blocks[0], style)) continue;
+    notes.push({ left: panel.left, top: panel.top, right: panel.right, bottom: panel.bottom, kind: 'note', color: panel.color, blocks });
+    own.forEach((line) => taken.add(line));
+    icons.forEach((figure) => taken.add(figure));
+  }
+  return { notes, taken };
+}
+
 function pageBlocks(page: PdfPageContent, style: DocumentStyle): Block[] {
   if (page.scan) return [{ left: 0, top: 0, right: page.width, bottom: page.height, kind: 'figure', asset: page.scan, width: 100, offset: 0, caption: [] }];
   const runs = alignScripts(page.runs);
@@ -790,18 +878,20 @@ function pageBlocks(page: PdfPageContent, style: DocumentStyle): Block[] {
     const table = tableFor(grid, runs, used);
     if (table) tables.push(table);
   }
-  const figures = page.figures.filter((figure) => !tables.some((table) => overlaps(table, figure, -4) && figure.bottom - figure.top < 20))
+  const pictures = page.figures.filter((figure) => !tables.some((table) => overlaps(table, figure, -4) && figure.bottom - figure.top < 20))
     .map((figure): FigureBlock => ({ ...figure, kind: 'figure', width: 100, offset: 0, caption: [] }));
-  const lines = textRows(runs.filter((run) => !used.has(run))).flatMap(textLines);
-  const content = [...lines, ...tables];
+  const everyLine = textRows(runs.filter((run) => !used.has(run))).flatMap(textLines);
+  const { notes, taken } = noteBlocks(page, everyLine, tables, pictures, style);
+  const lines = everyLine.filter((line) => !taken.has(line)), figures = pictures.filter((figure) => !taken.has(figure));
+  const content = [...lines, ...tables, ...notes];
   const occupied = content.length ? bounds(content) : { left: 0, top: 0, right: page.width, bottom: page.height };
   // Short pages must not look narrower than the document they belong to.
   const area = { ...occupied, left: Math.min(occupied.left, style.left), right: Math.max(occupied.right, Math.min(page.width, style.right)) };
-  const obstacles = [...figures, ...tables];
+  const obstacles = [...figures, ...tables, ...notes];
   const text = codeBlocks(paragraphs(lines, obstacles, area, style.leading));
   const prose = text.filter((block): block is TextBlock => block.kind === 'text');
   const code = text.filter((block) => block.kind === 'code');
-  return arrange(attachCaptions([...lists(prose, [...obstacles, ...code], style), ...code, ...tables, ...figures]), area, style);
+  return arrange(attachCaptions([...lists(prose, [...obstacles, ...code], style), ...code, ...tables, ...notes, ...figures]), area, style);
 }
 
 // Document --------------------------------------------------------------------
@@ -976,7 +1066,17 @@ function codeText(lines: Line[]): string {
 function renderList(list: ListBlock): string {
   const tag = list.ordered ? 'ol' : 'ul';
   const start = list.ordered && list.start !== 1 ? ` start="${list.start}"` : '';
-  return `<${tag}${start}>${list.items.map((item) => `<li>${piecesHtml(inlinePieces(item.lines))}${item.children ? renderList(item.children) : ''}</li>`).join('')}</${tag}>`;
+  return `<${tag}${start}>${list.items.map((item) => `<li${item.done === undefined ? '>' : ` data-task="${item.done}"><input type="checkbox"${item.done ? ' checked' : ''}>`}${piecesHtml(inlinePieces(item.lines))}${item.children ? renderList(item.children) : ''}</li>`).join('')}</${tag}>`;
+}
+
+/** A note holds one paragraph, so what it says goes in lines. */
+function noteLines(block: Block): string[] {
+  if (block.kind === 'text') return [piecesHtml(inlinePieces(block.lines, false))];
+  if (block.kind !== 'list') return [];
+  return block.items.flatMap((item, index) => [
+    (item.done === undefined ? block.ordered ? `${block.start + index}. ` : '• ' : item.done ? '☑ ' : '☐ ') + piecesHtml(inlinePieces(item.lines)),
+    ...(item.children ? noteLines(item.children) : []),
+  ]);
 }
 
 function render(blocks: Block[], style: DocumentStyle, levels: Map<TextBlock, number>): string {
@@ -985,6 +1085,7 @@ function render(blocks: Block[], style: DocumentStyle, levels: Map<TextBlock, nu
       case 'list': return renderList(block);
       case 'table': return tableBlockHtml({ ...block.data, columnWidths: readableWidths(block.data) });
       case 'code': return `<pre data-language="plaintext"><code>${escapeHtml(codeText(block.lines))}</code></pre>`;
+      case 'note': return `<div class="knote-callout knote-callout-plain" data-knote-callout="plain" data-empty="false" data-knote-color="${block.color}" style="--knote-callout-color:${block.color}"><p>${block.blocks.flatMap(noteLines).join('<br>')}</p></div>`;
       case 'columns': return `<div ${columnLayout(block.columns.length, block.widths)}>${block.columns.map((column) => columnHtml(render(column, style, levels))).join('')}</div>`;
       case 'figure': {
         const pieces = inlinePieces(block.caption, false);

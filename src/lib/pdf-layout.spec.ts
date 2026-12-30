@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { tableDataFromBlock } from '@/components/block-editor/content';
-import { bulletRuns, editablePdf, type PdfPageContent, type PdfRule, type PdfRun } from './pdf-layout';
+import { OPS } from 'pdfjs-dist';
+import { bulletRuns, editablePdf, pdfGraphics, taskRuns, type PdfPageContent, type PdfRule, type PdfRun } from './pdf-layout';
 
 const asset = '5c6579bb-01c9-4613-99a8-252717055c50';
 
@@ -80,6 +81,30 @@ describe('editable PDF reconstruction', () => {
     const html = convert(page([...runs, ...bulletRuns([dot(94), dot(108), { left: 400, right: 404, top: 94, bottom: 98 }], runs)]));
     expect(texts(html, 'ul li')).toEqual(['Uno', 'Dos']);
     expect(html.textContent).not.toContain('•');
+  });
+
+  it('turns written and drawn boxes to tick into a task list', () => {
+    const written = convert(page([run('☐ Comprar pan', 40, 100), run('☑ Llamar a casa', 40, 116), run('[ ] Pagar la luz', 40, 132), run('[x] Regar', 40, 148)]));
+    expect(Array.from(written.querySelectorAll('li'), (item) => [item.dataset.task, item.textContent])).toEqual([['false', 'Comprar pan'], ['true', 'Llamar a casa'], ['false', 'Pagar la luz'], ['true', 'Regar']]);
+    const labels = [run('Comprar pan', 60, 100), run('Llamar a casa', 60, 116)];
+    const box = (top: number, done: boolean) => ({ left: 44, right: 54, top, bottom: top + 10, done });
+    const drawn = convert(page([...labels, ...taskRuns([box(91, false), box(107, true), box(400, true)], labels)]));
+    expect(Array.from(drawn.querySelectorAll('li'), (item) => [item.dataset.task, item.textContent])).toEqual([['false', 'Comprar pan'], ['true', 'Llamar a casa']]);
+  });
+
+  it('turns text over a pale box into a note of its colour', () => {
+    const rectangle = [[0, 40, 90, 1, 560, 90, 1, 560, 150, 1, 40, 150, 4]];
+    const read = (color: string) => pdfGraphics({ fnArray: [OPS.setFillRGBColor, OPS.constructPath], argsArray: [[color], [OPS.fill, rectangle, [40, 90, 560, 150]]] } as never, [1, 0, 0, 1, 0, 0], { width: 600, height: 800 });
+    const { panels, drawings } = read('#fff3cd');
+    expect(drawings).toEqual([]);
+    expect(panels).toMatchObject([{ left: 40, top: 90, right: 560, bottom: 150 }]);
+    const runs = [run('Antes del recuadro hay un párrafo.', 40, 60), run('Recuerda llevar el pasaporte y las tarjetas.', 60, 115), run('• Y el cargador', 60, 135), run('Después sigue el texto.', 40, 200)];
+    const root = convert(page(runs, { panels }));
+    const note = root.querySelector<HTMLElement>('.knote-callout')!;
+    expect(note.dataset.knoteColor).toMatch(/^#ff[\da-f]{2}96$/);
+    expect(note.innerHTML).toBe('<p>Recuerda llevar el pasaporte y las tarjetas.<br>• Y el cargador</p>');
+    expect(Array.from(root.children).filter((item) => item.tagName === 'P').map((item) => item.textContent)).toEqual(['Antes del recuadro hay un párrafo.', 'Después sigue el texto.']);
+    for (const color of ['#ffffff', '#1f2937', '#dc2626']) expect(read(color).panels).toEqual([]);
   });
 
   it('places a picture beside its text with its caption', () => {

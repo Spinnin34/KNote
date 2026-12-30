@@ -10,7 +10,6 @@ import { fetchCloudShare, publishCloudPage, unpublishCloudPage } from '@/lib/clo
 const props = defineProps<{
   modelValue: boolean;
   page: WorkspacePage | null;
-  childTitles?: string[];
   signedIn: boolean;
   /** The page belongs to someone else: only they can publish it. */
   guest?: boolean;
@@ -20,6 +19,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: boolean];
   signIn: [];
+  exportPdf: [];
   notify: [title: string, description: string, color?: 'success' | 'info' | 'warning' | 'destructive'];
 }>();
 
@@ -28,20 +28,16 @@ const published = computed(() => share.value?.published === true);
 const url = computed(() => share.value?.url ?? null);
 const busy = ref(false);
 const exporting = ref(false);
-async function exportPdf() {
+async function exportFile() {
   if (!props.page || exporting.value) return;
+  if (!isWhiteboard.value) { emit('exportPdf'); return; }
   exporting.value = true;
   const page = props.page;
   try {
-    if (page.type === 'whiteboard') {
-      const { downloadWhiteboardPng } = await import('@/lib/whiteboard-export');
-      await downloadWhiteboardPng(page);
-    } else {
-      const { downloadPagePdf } = await import('@/lib/pdf-export');
-      await downloadPagePdf(page, undefined, props.childTitles);
-    }
+    const { downloadWhiteboardPng } = await import('@/lib/whiteboard-export');
+    await downloadWhiteboardPng(page);
   } catch (cause) {
-    emit('notify', isWhiteboard.value ? 'No se pudo exportar la imagen' : 'No se pudo exportar el PDF', cause instanceof Error ? cause.message : 'Vuelve a intentarlo.', 'warning');
+    emit('notify', 'No se pudo exportar la imagen', cause instanceof Error ? cause.message : 'Vuelve a intentarlo.', 'warning');
   } finally { exporting.value = false; }
 }
 const error = ref('');
@@ -200,8 +196,7 @@ async function unpublish(): Promise<void> {
     </template>
 
     <template #footer>
-      <Button v-if="page" variant="soft" color="neutral" size="sm" :prefix-icon="isWhiteboard ? ImageIcon : Download" :loading="exporting" :disabled="exporting"
-        :title="page.type === 'database' || page.type === 'board' ? 'Incluye la tabla completa y el documento de cada tarea' : undefined" @click="exportPdf">{{ isWhiteboard ? 'Descargar PNG' : 'Exportar PDF' }}</Button>
+      <Button v-if="page" variant="soft" color="neutral" size="sm" :prefix-icon="isWhiteboard ? ImageIcon : Download" :loading="exporting" :disabled="exporting" @click="exportFile">{{ isWhiteboard ? 'Descargar PNG' : 'Exportar a PDF' }}</Button>
       <Button variant="solid" color="neutral" size="sm" @click="emit('update:modelValue', false)">Listo</Button>
     </template>
   </Modal>

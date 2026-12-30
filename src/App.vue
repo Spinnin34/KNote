@@ -91,6 +91,7 @@ import { STARTERS, buildStarter, readStarterDone, saveStarterDone, type StarterI
 import type { CloudSnapshot } from '@/lib/cloud-cache';
 
 const BlockEditor = defineAsyncComponent({ loader: () => import('@/components/BlockEditor.vue'), delay: 120, timeout: 15000 });
+const PdfExportDialog = defineAsyncComponent(() => import('@/components/workspace/PdfExportDialog.vue'));
 const WhiteboardWorkspace = defineAsyncComponent(() => import('@/components/workspace/WhiteboardWorkspace.vue'));
 const CodeWorkspace = defineAsyncComponent({ loader: () => import('@/components/workspace/CodeWorkspace.vue'), delay: 100, timeout: 15000 });
 const isPublicRoute = /^\/p\/[\da-zA-Z_-]{40,64}\/?$/.test(window.location.pathname);
@@ -168,7 +169,14 @@ const entryInspectorOpen = ref(false);
 const expandedTask = ref(false);
 const propertiesOpen = ref(true);
 const subtasksOpen = ref(false);
-const exportingTask = ref(false);
+/** What is being exported to PDF: a page, or one of its tasks. */
+const pdfExport = shallowRef<{ page: WorkspacePage; entry?: PageEntry } | null>(null);
+const pdfDialogOpen = ref(false);
+function exportPdf(page: WorkspacePage, entry?: PageEntry): void {
+  pdfExport.value = { page, entry };
+  shareDialogOpen.value = false;
+  pdfDialogOpen.value = true;
+}
 watch(entryInspectorOpen, (open) => { if (!open) expandedTask.value = false; });
 const deleteEntryModalOpen = ref(false);
 const detailPageId = ref<string | null>(null);
@@ -190,7 +198,7 @@ const toasts = ref<readonly ToastItem[]>([]);
 const shareDialogOpen = ref(false);
 const conflictDialogOpen = ref(false);
 let clockTimer: number | undefined;
-useBackToClose([entryInspectorOpen, mobileSidebarOpen, accountModalOpen, preferencesOpen, shortcutsOpen, dataTransferOpen, createModalOpen, entryModalOpen, shareDialogOpen, commandOpen, deleteEntryModalOpen]);
+useBackToClose([entryInspectorOpen, mobileSidebarOpen, accountModalOpen, preferencesOpen, shortcutsOpen, dataTransferOpen, createModalOpen, entryModalOpen, shareDialogOpen, pdfDialogOpen, commandOpen, deleteEntryModalOpen]);
 let toastCounter = 0;
 let removeDesktopCloseListener: (() => void) | undefined;
 let desktopCloseInProgress = false;
@@ -386,6 +394,7 @@ const pageMenuItems = computed<readonly MenuItem[]>(() => [
   ...(activeShared.value ? [] : [{ id: 'favorite', label: activePage.value?.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star, disabled: !activePage.value }]),
   { id: 'share-page', label: activeShared.value ? 'Ver quién edita' : 'Compartir o publicar página', icon: Users, disabled: !activePage.value },
   { id: 'copy-local-link', label: 'Copiar enlace local', icon: Link2, disabled: !activePage.value },
+  ...(activePage.value && activePage.value.type !== 'whiteboard' ? [{ id: 'export-page', label: 'Exportar a PDF', icon: Download }] : []),
   ...(saveState.value === 'pending' || saveState.value === 'error'
     ? [{ id: 'retry-save', label: 'Reintentar guardado', icon: CircleAlert }] : []),
   { id: 'duplicate-page', label: activeShared.value ? 'Duplicar en mi espacio' : 'Duplicar', icon: Copy, disabled: !activePage.value },
@@ -421,6 +430,7 @@ const sidebarPageMenuItems = computed<readonly MenuItem[]>(() => {
     { id: 'rename', label: 'Cambiar nombre', icon: PenLine },
     { id: 'duplicate-page', label: 'Duplicar en mi espacio', icon: Copy },
     { id: 'copy-local-link', label: 'Copiar enlace', icon: Link2 },
+    ...(page.type === 'whiteboard' ? [] : [{ id: 'export-page', label: 'Exportar a PDF', icon: Download }]),
     ...leaveItems(page),
   ];
   return [
@@ -431,6 +441,7 @@ const sidebarPageMenuItems = computed<readonly MenuItem[]>(() => {
     { id: 'favorite', label: page.favorite ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: Star },
     { id: 'duplicate-page', label: 'Duplicar', icon: Copy },
     { id: 'copy-local-link', label: 'Copiar enlace', icon: Link2 },
+    ...(page.type === 'whiteboard' ? [] : [{ id: 'export-page', label: 'Exportar a PDF', icon: Download }]),
     { id: 'move-page', label: 'Mover a', icon: FolderInput, type: 'submenu', children: moveTargetItems(page) },
     { id: 'sidebar-menu-separator', type: 'separator' },
     { id: 'delete', label: page.type === 'folder' ? 'Eliminar carpeta' : 'Eliminar página', icon: Trash2, destructive: true, shortcut: 'Supr' },
@@ -438,7 +449,7 @@ const sidebarPageMenuItems = computed<readonly MenuItem[]>(() => {
 });
 const detailEntryMenuItems = computed<readonly MenuItem[]>(() => [
   ...(saveState.value === 'error' ? [{ id: 'retry-save', label: 'Reintentar guardado', icon: CircleAlert }] : []),
-  { id: 'export-entry', label: 'Exportar tarea a PDF', icon: Download, disabled: exportingTask.value },
+  { id: 'export-entry', label: 'Exportar tarea a PDF', icon: Download },
   { id: 'duplicate-entry', label: 'Duplicar tarea', icon: FileText },
   { id: 'detail-entry-menu-separator', type: 'separator' },
   { id: 'delete-entry', label: 'Eliminar tarea', icon: Trash2, destructive: true },
@@ -847,13 +858,14 @@ function saveEntry(close?: () => void): void {
   notify('Elemento añadido', title);
 }
 function submitNewPage(close?: () => void, pdf?: ImportedPdf): void {
-  if (pdf) createType.value = 'doc';
+  if (pdf && !pdf.page) createType.value = 'doc';
   const titles: Record<NewPageKind, string> = { folder: 'Nueva carpeta', doc: 'Sin título', whiteboard: 'Nueva pizarra', code: 'Python', board: 'Nuevo tablero', database: 'Nueva tabla', calendar: 'Calendario', tasks: 'Lista de tareas' };
   const title = createTitle.value.trim().slice(0, 500) || pdf?.title || titles[createType.value];
   const timestamp = Date.now();
   const page = withoutCalendarType({
-    id: makeId(), title, type: createType.value, parentId: createParentId.value, content: pdf?.content ?? (createType.value === 'code' ? 'print("Hola desde KNote")' : ''),
-    favorite: false, createdAt: timestamp, updatedAt: timestamp, entries: [],
+    ...pdf?.page,
+    id: makeId(), title, type: pdf?.page?.type ?? createType.value, parentId: createParentId.value, content: pdf?.content ?? (createType.value === 'code' ? 'print("Hola desde KNote")' : ''),
+    favorite: false, createdAt: timestamp, updatedAt: timestamp, entries: pdf?.page?.entries ?? [],
   }) as WorkspacePage;
   pages.value.unshift(page);
   createModalOpen.value = false;
@@ -861,7 +873,8 @@ function submitNewPage(close?: () => void, pdf?: ImportedPdf): void {
   setActive(page.id);
   persist();
   focusCreatedPage(page, Boolean(createTitle.value.trim() || pdf));
-  if (pdf) notify('PDF importado', pdf.scannedPages ? `Se conservaron como imagen ${pdf.scannedPages} páginas sin texto seleccionable.` : title);
+  if (pdf?.page) notify('Página recuperada', title + ' vuelve a estar como en KNote.');
+  else if (pdf) notify('PDF importado', pdf.scannedPages ? `Se conservaron como imagen ${pdf.scannedPages} páginas sin texto seleccionable.` : title);
   else notify('Página creada', title + ' ya está en tu espacio.');
 }
 /**
@@ -984,6 +997,7 @@ function handlePageAction(page: WorkspacePage, id: string): void {
   if (id === 'favorite') toggleFavorite(page);
   if (id === 'duplicate-page') duplicatePage(page);
   if (id === 'copy-local-link') void copyPageLink(page);
+  if (id === 'export-page') exportPdf(page);
   if (id === 'delete') deletePage(page);
   if (id === 'leave') void leavePage(page);
   if (id.startsWith('move:')) moveToFolder(page, id === 'move:root' ? null : id.slice(5));
@@ -1055,18 +1069,8 @@ function toggleSidebar(): void {
   if (sidebarMode.value === 'fixed') setSidebarHidden(!sidebarHidden.value);
   else setSidebarMode('fixed');
 }
-async function onDetailEntryMenu(selection: MenuSelection): Promise<void> {
-  if (selection.id === 'export-entry' && detailPage.value && detailEntry.value && !exportingTask.value) {
-    const page = detailPage.value;
-    const entry = detailEntry.value;
-    exportingTask.value = true;
-    try {
-      const { downloadPagePdf } = await import('@/lib/pdf-export');
-      await downloadPagePdf(page, entry);
-    } catch (cause) {
-      notify('No se pudo exportar la tarea', cause instanceof Error ? cause.message : 'Vuelve a intentarlo.', 'warning');
-    } finally { exportingTask.value = false; }
-  }
+function onDetailEntryMenu(selection: MenuSelection): void {
+  if (selection.id === 'export-entry' && detailPage.value && detailEntry.value) exportPdf(detailPage.value, detailEntry.value);
   if (selection.id === 'retry-save') persist();
   if (selection.id === 'duplicate-entry') duplicateDetailEntry();
   if (selection.id === 'delete-entry') deleteEntryModalOpen.value = true;
@@ -1595,8 +1599,9 @@ onBeforeUnmount(() => {
       </template>
     </Modal>
 
+    <PdfExportDialog v-if="pdfExport" v-model="pdfDialogOpen" :page="pdfExport.page" :entry="pdfExport.entry"
+      :child-titles="pdfExport.page.type === 'folder' ? orderedPages.filter((item) => item.parentId === pdfExport?.page.id).map((item) => item.title) : []" />
     <PageShareDialog
-      :child-titles="activePage?.type === 'folder' ? pages.filter((item) => item.parentId === activePage?.id).map((item) => item.title) : []"
       v-model="shareDialogOpen"
       :page="activePage"
       :signed-in="Boolean(karmancosProfile)"
@@ -1605,6 +1610,7 @@ onBeforeUnmount(() => {
       :guest="activeShared"
       @sign-in="signInWithKarmancos"
       @notify="notify"
+      @export-pdf="activePage && exportPdf(activePage)"
     >
       <template v-if="activePage && karmancosProfile && cloudWorkspace.active.value" #people>
         <PageAccess :page="activePage" :members="activeMembers" :me="live.me.value" :present="presentIds" :guest="activeShared" :can-invite="pageSaveState === 'saved'"

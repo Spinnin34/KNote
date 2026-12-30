@@ -1,13 +1,33 @@
-import { getDocument, GlobalWorkerOptions, OPS, Util } from 'pdfjs-dist';
+import { getDocument, GlobalWorkerOptions, OPS, PasswordResponses, Util } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import type { PDFPageProxy, TextContent } from 'pdfjs-dist/types/src/display/api';
+import type { PDFDocumentProxy, PDFPageProxy, TextContent } from 'pdfjs-dist/types/src/display/api';
 import { RICH_PREFIX, safeFontSize } from '@/components/block-editor/content';
+import type { WorkspacePage } from '@/domain/workspace/types';
 import { deleteBlockImage, retainBlockImage, saveBlockImage } from './block-images';
-import { bounds, bulletRuns, editablePdf, overlaps, pdfGraphics, type PdfBox, type PdfFigure, type PdfPageContent, type PdfRun } from './pdf-layout';
+import { bounds, bulletRuns, editablePdf, overlaps, pdfGraphics, taskRuns, type PdfBox, type PdfFigure, type PdfPageContent, type PdfRun } from './pdf-layout';
+import { readSource, SOURCE_NAME, type PageSource } from './pdf/source';
 
 GlobalWorkerOptions.workerSrc = workerUrl;
 
-export interface ImportedPdf { title: string; content: string; scannedPages: number }
+export interface ImportedPdf { title: string; content: string; scannedPages: number; /** The page itself, when the PDF was made by KNote and carries it. */ page?: WorkspacePage }
+
+export interface ImportOptions {
+  preserveLayout: boolean;
+  liftTitle: boolean;
+  /** Asks for the password of a protected file. `wrong` when the last one did not open it. */
+  password?: (wrong: boolean) => Promise<string>;
+}
+
+async function pageInside(pdf: PDFDocumentProxy): Promise<PageSource | null> {
+  try {
+    for (const [id, file] of await pdf.getAttachments() ?? []) {
+      if (file.filename !== SOURCE_NAME) continue;
+      const content = await pdf.getAttachmentContent(id);
+      if (content) return readSource(content);
+    }
+  } catch { /* What can be seen in the file is still worth converting. */ }
+  return null;
+}
 
 interface PdfFont { name?: string; bold?: boolean; black?: boolean; italic?: boolean; isMonospace?: boolean }
 interface PdfLink extends PdfBox { url: string }
@@ -259,7 +279,7 @@ async function convertPage(
       return labels.reduce((sum, run) => sum + run.text.length, 0) <= 240 &&
         labels.every((run) => run.left >= box.left - 3 && run.right <= box.right + 3 && run.baseline >= box.top - 3 && run.baseline <= box.bottom + 3);
     };
-    const { rules, drawings, dots } = pdfGraphics(operators, original.transform, size);
+    const { rules, drawings, dots, panels, checks } = pdfGraphics(operators, original.transform, size);
     // Diagrams keep their labels inside the picture instead of scattering them over the page.
     const diagrams = hasScanWithText ? [] : drawings.filter(isLabelled).map((box) => {
       const whole = bounds([box, ...textInside({ left: box.left - 8, top: box.top - 8, right: box.right + 8, bottom: box.bottom + 8 }).filter((run) => run.text.length <= 30)]);
@@ -285,10 +305,10 @@ async function convertPage(
       const crop = await cropImage(source, box, scale);
       figures.push({ ...crop.box, asset: await storeImage(crop.blob) });
     }
-    runs = [...withColors(remaining, canvas, scale), ...bulletRuns(dots.filter((dot) => !boxes.some((box) => overlaps(dot, box))), remaining)];
+    runs = [...withColors(remaining, canvas, scale), ...bulletRuns(dots.filter((dot) => !boxes.some((box) => overlaps(dot, box))), remaining), ...taskRuns(checks.filter((check) => !boxes.some((box) => overlaps(check, box))), remaining)];
     const reference = preserveLayout || hasScanWithText ? await storeImage(await jpeg(canvas)) : '';
     return {
-      content: { ...size, runs, figures, rules: rules.filter((rule) => !diagrams.some((box) => rule.horizontal
+      content: { ...size, runs, figures, panels, rules: rules.filter((rule) => !diagrams.some((box) => rule.horizontal
         ? rule.axis > box.top && rule.axis < box.bottom && rule.from < box.right && rule.to > box.left
         : rule.axis > box.left && rule.axis < box.right && rule.from < box.bottom && rule.to > box.top)) },
       reference,
@@ -300,7 +320,7 @@ async function convertPage(
 }
 
 export async function importPdf(
-  file: File, signal: AbortSignal, { preserveLayout, liftTitle }: { preserveLayout: boolean; liftTitle: boolean }, progress: (current: number, total: number) => void,
+  file: File, signal: AbortSignal, { preserveLayout, liftTitle, password }: ImportOptions, progress: (current: number, total: number) => void,
   accept: (document: ImportedPdf) => void,
 ): Promise<void> {
   signal.throwIfAborted();
@@ -311,6 +331,9 @@ export async function importPdf(
     data, cMapUrl: resources + 'cmaps/', cMapPacked: true, standardFontDataUrl: resources + 'standard_fonts/',
     wasmUrl: resources + 'wasm/', iccUrl: resources + 'iccs/', useSystemFonts: true, fontExtraProperties: true,
   });
+  if (password) task.onPassword = (open: (value: string) => void, reason: number) => {
+    void password(reason === PasswordResponses.INCORRECT_PASSWORD).then(open, () => {});
+  };
   let destruction: Promise<void> | undefined;
   const destroy = () => destruction ??= task.destroy();
   const abort = () => { void destroy().catch(() => {}); };
@@ -325,6 +348,17 @@ export async function importPdf(
   }
   try {
     const pdf = await task.promise;
+    const source = await pageInside(pdf);
+    if (source) {
+      let text = JSON.stringify(source.page);
+      // The pictures are new here, so that they never replace those of another page.
+      for (const { id, blob } of source.assets) if (text.includes(id)) text = text.replaceAll(id, await storeImage(blob));
+      const page = JSON.parse(text) as WorkspacePage;
+      signal.throwIfAborted();
+      accept({ title: page.title, content: page.content, scannedPages: 0, page });
+      committed = true;
+      return;
+    }
     const pages: PdfPageContent[] = [];
     let references = '';
     for (let n = 1; n <= pdf.numPages; n++) {
