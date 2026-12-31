@@ -4,6 +4,7 @@ import { SlidersHorizontal } from '@lucide/vue';
 import Button from '@/components/ui/Button.vue';
 import Modal from '@/components/ui/Modal.vue';
 import { componentShape, normalizeComponent, type ComponentData } from '@/domain/components/catalog';
+import { followLink } from '@/lib/open-link';
 import ComponentForm from './ComponentForm.vue';
 import ComponentView from './ComponentView.vue';
 import type { ExamPlace, ExamSummary } from './tools';
@@ -27,7 +28,7 @@ defineExpose({ edit });
 </script>
 
 <template>
-  <div class="knote-component-body knote-cv" @keydown.stop @keyup.stop @input.stop @beforeinput.stop @paste.stop @copy.stop @cut.stop @click.stop @drop.stop @toggle.stop>
+  <div class="knote-component-body knote-cv" @keydown.stop @keyup.stop @input.stop @beforeinput.stop @paste.stop @copy.stop @cut.stop @click.stop="followLink" @drop.stop @toggle.stop>
     <button v-if="!readonly" type="button" class="knote-component-edit" :aria-label="`Editar ${shape.name.toLowerCase()}`" :title="`Editar ${shape.name.toLowerCase()}`" @click="edit"><SlidersHorizontal :size="14" aria-hidden="true" /><span>Editar</span></button>
     <ComponentView :id="id" :data="data" :readonly="readonly" :token="token" :place="place" :summary="summary" @change="(next, group) => emit('change', next, group)" @grade="emit('grade')" @retry="emit('retry', $event)" />
     <Modal v-if="!readonly" :id="`${id}-editor`" v-model="open" :title="shape.name" :description="shape.description" size="lg" close-label="Cerrar sin guardar">

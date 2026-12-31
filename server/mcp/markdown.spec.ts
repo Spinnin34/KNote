@@ -83,6 +83,13 @@ Lo que significa
 ![Foto|50](https://example.com/foto.png "Un pie")`;
 
 describe('Markdown for agents', () => {
+  it('gives links a colour of their own and takes them back the same', () => {
+    const source = 'Un [azul](https://a.com/x_(y)){#338ced}, [rojo](#page-1) y [a \\] b](mailto:a@b.es)';
+    const content = markdownToContent(source);
+    expect(content).toContain('<a href="https://a.com/x_(y)" data-knote-text-color="#338ced" style="color:#338ced">azul</a>, <a href="#page-1">rojo</a>');
+    expect(contentMarkdown(content)).toBe(source);
+    expect(contentMarkdown(markdownToContent('[x](https://a.com)\\{#338ced}'))).toBe('[x](https://a.com)\\{#338ced}');
+  });
   it('writes exactly what the editor would store', () => {
     const content = markdownToContent(everything);
     // The editor draws the icon of a callout itself.

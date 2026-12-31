@@ -6,7 +6,8 @@ import Checkbox from '@/components/ui/Checkbox.vue';
 import Input from '@/components/ui/Input.vue';
 import Popup from '@/components/ui/Popup.vue';
 import TonePicker from '@/components/workspace/database/TonePicker.vue';
-import { safeLink } from '@/domain/components/catalog';
+import { LINK_COLORS, linkColor, setLinkColor } from '@/components/block-editor/links';
+import { readAddress, shortAddress } from '@/domain/links';
 import { readableOn, TABLE_LOOKS, type CellAlign, type TableLook } from '@/domain/components/table-style';
 import { PASTEL_TONES, STRONG_TONES } from '@/domain/database/properties';
 import type { Tone } from '@/domain/workspace/types';
@@ -186,10 +187,10 @@ function pasteCell(event: ClipboardEvent): void {
   event.preventDefault();
   const value = event.clipboardData?.getData('text/plain');
   // An address becomes a link: over the words that are selected, or as it is.
-  const link = value && /^https?:\/\/\S+$/.test(value.trim()) ? value.trim() : null;
+  const link = value && /^(?:https?:\/\/|www\.)\S+$/i.test(value.trim()) ? readAddress(value) : null;
   if (link) {
     const label = window.getSelection()?.toString();
-    const anchor = Object.assign(document.createElement('a'), { textContent: label || link.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') });
+    const anchor = Object.assign(document.createElement('a'), { textContent: label || shortAddress(link) });
     anchor.setAttribute('href', link);
     document.execCommand('insertHTML', false, anchor.outerHTML);
   } else if (value) document.execCommand('insertText', false, value);
@@ -199,6 +200,7 @@ function pasteCell(event: ClipboardEvent): void {
 const linkOpen = ref(false);
 const linkUrl = ref('');
 const linkText = ref('');
+const linkTint = ref<string | null>(null);
 const linkWrong = ref(false);
 const linkExists = ref(false);
 let kept: Range | null = null;
@@ -222,6 +224,7 @@ watch(linkOpen, (open) => {
   linkWrong.value = false;
   linkExists.value = Boolean(target?.anchor);
   linkUrl.value = target?.anchor?.getAttribute('href') ?? '';
+  linkTint.value = target?.anchor ? linkColor(target.anchor) : null;
   linkText.value = (target?.anchor?.textContent ?? target?.range.toString() ?? '').trim();
 });
 function applyLink(remove = false): void {
@@ -230,13 +233,13 @@ function applyLink(remove = false): void {
   const { cell, range, anchor } = target;
   if (remove) anchor?.replaceWith(...anchor.childNodes);
   else {
-    const typed = linkUrl.value.trim();
-    const url = safeLink(typed) ?? (/^[^\s:/]+\.[^\s]+$/.test(typed) ? safeLink('https:' + '//' + typed) : null);
+    const url = readAddress(linkUrl.value);
     if (!url) { linkWrong.value = true; return; }
     const link = anchor ?? document.createElement('a');
     if (!anchor) { range.deleteContents(); range.insertNode(link); }
     link.setAttribute('href', url);
-    const label = linkText.value.trim() || url.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+    setLinkColor(link, linkTint.value);
+    const label = linkText.value.trim() || shortAddress(url);
     if (link.textContent !== label) link.textContent = label;
   }
   kept = null;
@@ -352,8 +355,11 @@ function handleCellKey(event: KeyboardEvent, row: number, column: number): void 
       <Popup :id="`${id}-link`" v-model="linkOpen" label="Enlace en la tabla" align="end" initial-focus class="knote-table-link">
         <template #trigger><span title="Enlace · Ctrl + K"><Link2 :size="15" aria-hidden="true" /></span></template>
         <form novalidate @submit.prevent="applyLink()">
-          <Input :id="`${id}-link-url`" v-model="linkUrl" label="Dirección" placeholder="knote.karmancos.space" :status="linkWrong ? 'unvalidated' : undefined" :status-message="linkWrong ? 'Escribe una dirección web, un correo con mailto: o #página' : undefined" @update:model-value="linkWrong = false" />
+          <Input :id="`${id}-link-url`" v-model="linkUrl" label="Dirección" placeholder="knote.karmancos.space" :status="linkWrong ? 'unvalidated' : undefined" :status-message="linkWrong ? 'Escribe una dirección web, un correo o #página' : undefined" @update:model-value="linkWrong = false" />
           <Input :id="`${id}-link-text`" v-model="linkText" label="Texto que se ve" placeholder="Igual que la dirección" />
+          <div class="knote-format-swatches" role="group" aria-label="Color del enlace">
+            <button v-for="option in LINK_COLORS" :key="option.id" type="button" class="knote-format-swatch" :style="{ color: option.color ?? 'var(--balsa-role-accent)' }" :aria-pressed="linkTint === option.color" :aria-label="'Enlace ' + option.label.toLowerCase()" :title="option.label" @click="linkTint = option.color">A</button>
+          </div>
           <div><Button v-if="linkExists" variant="soft" color="neutral" size="sm" @click="applyLink(true)">Quitar enlace</Button><Button type="submit" variant="solid" size="sm">{{ linkExists ? 'Guardar' : 'Poner enlace' }}</Button></div>
         </form>
       </Popup>

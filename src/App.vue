@@ -17,7 +17,7 @@ import Collapsible from '@/components/ui/Collapsible.vue';
 import ContextMenu from '@/components/ui/ContextMenu.vue';
 import PropertyCell from '@/components/workspace/database/PropertyCell.vue';
 import { PROPERTY_ICONS } from '@/components/workspace/database/context';
-import { entryStage, pagePriorities, pageProperties } from '@/domain/database/properties';
+import { entryStage, fold, pagePriorities, pageProperties } from '@/domain/database/properties';
 import Checkbox from '@/components/ui/Checkbox.vue';
 import CommandMenu from '@/components/ui/CommandMenu.vue';
 import DropdownMenu from '@/components/ui/DropdownMenu.vue';
@@ -86,6 +86,7 @@ import { useDatabaseWorkspace } from '@/composables/useDatabaseWorkspace';
 import { useKarmancosAuth } from '@/composables/useKarmancosAuth';
 import { pushAddress, useBackToClose } from '@/composables/useBackToClose';
 import { pageToResume, saveLastPage } from '@/lib/last-page';
+import { connectPages } from '@/lib/open-link';
 import { makeId } from '@/domain/workspace/ids';
 import { STARTERS, buildStarter, readStarterDone, saveStarterDone, type StarterId } from '@/domain/workspace/starters';
 import type { CloudSnapshot } from '@/lib/cloud-cache';
@@ -109,13 +110,16 @@ const workspaceSnapshot = computed<WorkspaceSnapshot>(() => ({
 }));
 const currentTime = ref(Date.now());
 function pageIdFromHash(): string {
-  let requestedId = '';
+  let requestedId: string;
   try { requestedId = decodeURIComponent(window.location.hash.slice(1)); }
   catch { requestedId = window.location.hash.slice(1); }
+  return knownPage(requestedId) ?? 'home';
+}
+function knownPage(requestedId: string): string | null {
   if (pages.value.some((page) => page.id === requestedId)) return requestedId;
   // A link copied by its owner opens the shared page for a guest, and the other way round.
   const shared = sharedPageRef(requestedId);
-  return pages.value.find((page) => page.id === shared?.page || sharedPageRef(page.id)?.page === requestedId)?.id ?? 'home';
+  return pages.value.find((page) => page.id === shared?.page || sharedPageRef(page.id)?.page === requestedId)?.id ?? null;
 }
 const selectedId = ref(pageIdFromHash());
 /** The page KNote was left on, until it is open again or another one is chosen. */
@@ -1327,6 +1331,18 @@ watch(databaseViewStates, (value) => {
   queueDatabaseViewSave();
 }, { deep: true });
 watch(() => pages.value.map((page) => `${page.id}:${page.banner || ''}`).join('|'), () => { void hydratePageBanners(); });
+const disconnectPages = connectPages({
+  open: (id) => {
+    const page = id === 'home' ? id : knownPage(id);
+    if (page) setActive(page);
+    else notify('Esa página ya no está', 'Puede que se haya borrado o que nadie la comparta contigo.', 'warning', undefined, 'link');
+  },
+  title: (id) => id === 'home' ? 'Mi espacio' : knownPage(id) && (pages.value.find((page) => page.id === knownPage(id))?.title.trim() || 'Sin título'),
+  find: (words) => {
+    const wanted = fold(words);
+    return pages.value.filter((page) => fold(page.title).includes(wanted)).slice(0, 5).map(({ id, title }) => ({ id, title }));
+  },
+});
 onMounted(() => {
   if (isPublicRoute) return;
   window.addEventListener('keydown', onGlobalKeydown);
@@ -1387,6 +1403,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pagehide', flushPendingChanges);
   document.removeEventListener('visibilitychange', flushWhenHidden);
   removeDesktopCloseListener?.();
+  disconnectPages();
   flushPendingChanges();
   if (clockTimer !== undefined) window.clearInterval(clockTimer);
   if (sidebarCloseTimer !== undefined) window.clearTimeout(sidebarCloseTimer);

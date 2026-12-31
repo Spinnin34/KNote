@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { followLink } from '@/lib/open-link';
 import { componentHost } from './mount';
 
 /** A published document: its writing as it is and its components alive, but nothing can be changed. */
@@ -11,4 +12,4 @@ watch(() => props.html, () => { host.unmount(); void nextTick(() => host.mount()
 onBeforeUnmount(() => host.unmount());
 </script>
 
-<template><div ref="root" class="knote-public-content" v-html="html" /></template>
+<template><div ref="root" class="knote-public-content" @click="followLink" v-html="html" /></template>

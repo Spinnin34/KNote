@@ -85,6 +85,8 @@ function handleDocumentPointerDown(event: PointerEvent): void {
 function handleGlobalKeydown(event: KeyboardEvent): void {
   if (
     props.mode !== "dialog"
+    // Whoever is writing may have given these keys another use, such as a link.
+    || event.defaultPrevented
     || event.key.toLocaleLowerCase() !== props.hotkey.toLocaleLowerCase()
     || !(event.metaKey || event.ctrlKey)
   ) return;

@@ -1,5 +1,6 @@
 import type { LucideIcon } from '@lucide/vue';
 import { readableOn } from '@/domain/components/table-style';
+import { pageOf, shortAddress } from '@/domain/links';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 
 export const iconOf = (id: unknown): LucideIcon | undefined => pageIconOptions.find((option) => option.id === id)?.icon;
@@ -15,5 +16,6 @@ export function videoFrame(url: string): string | null {
   const vimeo = /vimeo\.com\/(?:video\/)?(\d{6,12})/.exec(url)?.[1];
   return vimeo ? `https://player.vimeo.com/video/${vimeo}?autoplay=1` : null;
 }
-export const siteOf = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url.startsWith('#') ? 'Página de KNote' : url; } };
-export const linkTarget = (url: string): Record<string, string> => url.startsWith('#') ? { href: url } : { href: url, target: '_blank', rel: 'noopener noreferrer' };
+export const siteOf = (url: string): string => { try { return pageOf(url) ? 'Página de KNote' : new URL(url).hostname.replace(/^www\./, '') || shortAddress(url); } catch { return /^(?:mailto|tel):/i.test(url) ? shortAddress(url) : url && 'Página de KNote'; } };
+/** Nothing to click while there is no address. */
+export const linkTarget = (url: string | undefined): Record<string, string> => !url ? {} : url.startsWith('#') ? { href: url } : { href: url, target: '_blank', rel: 'noopener noreferrer' };

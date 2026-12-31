@@ -1,6 +1,7 @@
 import type { Content, ContentText } from 'pdfmake/interfaces';
 import { ChevronDown, ImageOff } from '@lucide/vue';
 import { CALL_OUT_ICONS, codeBlockText, columnOffset, initialHtml, LANGUAGES, safeFontSize, tableCellHtml, tableColumnWidths, tableDataFromBlock, textAlignment, textHtml } from '@/components/block-editor/content';
+import { HOME, readAddress } from '@/domain/links';
 import { readComponent } from '@/domain/components/block';
 import { cellColor } from '@/domain/components/table-style';
 import { FAINT, INK, LINE, MUTED, WASH, inkOf, isColor, wash } from './colors';
@@ -50,13 +51,16 @@ export function inline(writer: Writer, node: Node, inherited: Inline = {}): Cont
     case 'MARK': style.background = wash(isColor(node.dataset.knoteColor) ? node.dataset.knoteColor : '#ffd84d', .25); break;
     case 'CODE': style.font = 'Mono'; style.background = '#efeff2'; if (typeof style.fontSize === 'number') style.fontSize *= .92; break;
     case 'SPAN': if (isColor(node.dataset.knoteTextColor)) style.color = inkOf(node.dataset.knoteTextColor); break;
-    case 'A':
-      if (/^(?:https?:|mailto:|tel:)/i.test(node.getAttribute('href') ?? '')) {
-        style.link = (node as HTMLAnchorElement).href;
-        style.color = inkOf(writer.accent);
-        style.decoration = 'underline';
-        style.decorationColor = wash(writer.accent, .45);
-      }
+    case 'A': {
+      const address = readAddress(node.getAttribute('href') ?? '');
+      if (!address) break;
+      const own = node.dataset.knoteTextColor ?? node.closest<HTMLElement>('span[data-knote-text-color]')?.dataset.knoteTextColor;
+      const color = isColor(own) ? own : writer.accent;
+      style.link = address.startsWith('#') ? `${HOME}/${address}` : address;
+      style.color = inkOf(color);
+      style.decoration = 'underline';
+      style.decorationColor = wash(color, .45);
+    }
   }
   Object.assign(style, textStyle(node));
   return Array.from(node.childNodes).flatMap((child) => inline(writer, child, style));

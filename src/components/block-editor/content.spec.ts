@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { replaceTaskDescription, taskDescription } from './task-description';
 import { refreshDocumentOutline } from './outline';
-import { initialHtml, normalizeTableData, RICH_PREFIX, sanitizeNodes, tableDataFromBlock } from './content';
+import { initialHtml, lineHtml, normalizeTableData, RICH_PREFIX, sanitizeNodes, tableDataFromBlock, textHtml } from './content';
 
 function parse(html: string): DocumentFragment {
   const template = document.createElement('template');
@@ -9,7 +9,31 @@ function parse(html: string): DocumentFragment {
   return template.content;
 }
 
+describe('Markdown inside components', () => {
+  it('reads links whole, with their colour, and finds the bare ones', () => {
+    expect(lineHtml('[Neo](https://es.wikipedia.org/wiki/Neo_(film)) fin')).toBe('<a href="https://es.wikipedia.org/wiki/Neo_(film)">Neo</a> fin');
+    expect(lineHtml('[**a**](example.com){#338CED}')).toBe('<a href="https://example.com" data-knote-text-color="#338ced" style="color:#338ced"><strong>a</strong></a>');
+    expect(lineHtml('(ver https://a.com/x_y_z?q=a==b).')).toBe('(ver <a href="https://a.com/x_y_z?q=a==b">https://a.com/x_y_z?q=a==b</a>).');
+    expect(lineHtml('**https://a.com**')).toBe('<strong><a href="https://a.com">https://a.com</a></strong>');
+    expect(lineHtml('[x](javascript:alert(1))')).toBe('x');
+    expect(lineHtml('[<img src=x onerror=a>](https://a.com)')).toBe('<a href="https://a.com">&lt;img src=x onerror=a&gt;</a>');
+  });
+  it('leaves code as it is written and never opens other tags', () => {
+    expect(lineHtml('`a*b*c [x](https://a.com)` y *d*')).toBe('<code>a*b*c [x](https://a.com)</code> y <em>d</em>');
+    expect(lineHtml('<span style="color:#ff0000" onclick="x">hola</span><script>x</script>')).toBe('<span data-knote-text-color="#ff0000" style="color:#ff0000">hola</span>&lt;script&gt;x&lt;/script&gt;');
+  });
+  it('hangs the lists that are further in from the item above', () => {
+    expect(textHtml('- a\n  - b\n  - c\n- d')).toBe('<ul><li>a<ul><li>b</li><li>c</li></ul></li><li>d</li></ul>');
+    expect(textHtml('3. a\n4. b\n\nfin')).toBe('<ol start="3"><li>a</li><li>b</li></ol><p>fin</p>');
+  });
+});
+
 describe('document content', () => {
+  it('keeps the colour of a link and drops the one that is not a colour', () => {
+    const link = '<p><a href="https://a.com" data-knote-text-color="#338ced" style="color:#338ced">x</a></p>';
+    expect(initialHtml(RICH_PREFIX + link)).toBe(link);
+    expect(initialHtml(RICH_PREFIX + '<p><a href="https://a.com" data-knote-text-color="url(x)" style="color:blue">x</a></p>')).toBe('<p><a href="https://a.com">x</a></p>');
+  });
   it('keeps safe block backgrounds across saves and drops invalid styles', () => {
     const html = initialHtml(RICH_PREFIX + '<blockquote data-knote-color="#123ABC"><p>Cita</p></blockquote>'
       + '<details open data-knote-color="#abcdef"><summary>Texto</summary></details>'

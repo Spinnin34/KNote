@@ -17,7 +17,11 @@
 .knote-cv .knote-c-text > * + * { margin-top: .5rem; }
 .knote-cv .knote-c-text :is(ul, ol) { padding-left: 1.25rem; list-style: disc; }
 .knote-cv .knote-c-text ol { list-style: decimal; }
-.knote-cv .knote-c-text a, .knote-cv li a:not([class]), .knote-cv p a { text-decoration: underline; text-underline-offset: .18em; }
+/* Links inside a text are red, as in the rest of KNote, unless they carry a colour of their own. */
+.knote-cv :is(.knote-c-text, .knote-c-line) a, .knote-cv .knote-c-link { color: var(--balsa-role-accent); text-decoration: underline; text-underline-offset: .18em; }
+.knote-cv :is(.knote-c-text, .knote-c-line) a * { color: inherit; }
+:is(.knote-cv, .knote-block-editor, .knote-public-content) span[data-knote-text-color] a:not([data-knote-text-color]) { color: inherit; }
+:is(.knote-cv, .knote-block-editor, .knote-public-content) a span[data-knote-text-color] { text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: inherit; }
 .knote-cv .knote-c-title { display: block; margin-bottom: .75rem; font-size: 1.12rem; font-weight: 620; letter-spacing: -.02em; }
 .knote-cv .knote-chart { margin: 0; border: 0; background: var(--balsa-role-surface); box-shadow: var(--edge); }
 .knote-cv .knote-c-empty { padding: 1rem; border-radius: .75rem; background: var(--wash); color: var(--balsa-role-secondary); font-size: .9rem; }
@@ -139,7 +143,6 @@
 .knote-cv .knote-c-video > button > img { width: 100%; height: 100%; object-fit: cover; }
 .knote-cv .knote-c-video > button > i { position: absolute; inset: 0; display: grid; width: 4rem; height: 4rem; place-items: center; margin: auto; border-radius: 50%; background: rgb(0 0 0 / .66); color: #ffffff; transition: scale .16s; }
 .knote-cv .knote-c-video > button:hover > i { scale: 1.08; }
-.knote-cv .knote-c-video > a { text-decoration: underline; }
 .knote-cv .knote-c-video figcaption { margin-top: .5rem; color: var(--balsa-role-secondary); font-size: .86rem; text-align: center; }
 
 .knote-cv .knote-c-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(7rem, 1fr)); gap: .6rem; }
@@ -287,7 +290,7 @@
 .knote-cv .knote-c-pricing ul { display: grid; gap: .4rem; font-size: .94rem; } .knote-cv .knote-c-pricing li { display: flex; align-items: baseline; gap: .5rem; margin: 0; list-style: none; } .knote-cv .knote-c-pricing li > svg { flex: none; translate: 0 .12rem; color: var(--ink); }
 .knote-cv .knote-c-pricing .knote-c-button { width: auto; justify-content: center; margin-top: auto; } .knote-cv .knote-c-pricing [data-featured] .knote-c-button { background: #0a0a0b; color: #f5f5f6; }
 .knote-cv .knote-c-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(46%, 11rem), 1fr)); gap: .5rem; } .knote-cv .knote-c-gallery > button { position: relative; overflow: hidden; min-width: 0; aspect-ratio: 4 / 3; padding: 0; border: 0; border-radius: .95rem; background: var(--wash); cursor: zoom-in; }
-.knote-cv .knote-c-gallery img { width: 100%; max-width: none; height: 100%; margin: 0; border-radius: 0; object-fit: cover; transition: scale .35s var(--knote-ease-out, ease-out); } .knote-cv .knote-c-gallery > button:hover img { scale: 1.035; }
+.knote-cv .knote-c-gallery img { position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; margin: 0; border-radius: 0; object-fit: cover; transition: scale .35s var(--knote-ease-out, ease-out); } .knote-cv .knote-c-gallery > button:hover img { scale: 1.035; }
 .knote-cv .knote-c-gallery small { position: absolute; right: 0; bottom: 0; left: 0; padding: 1.6rem .8rem .55rem; background: linear-gradient(transparent, rgb(10 10 11 / .8)); color: #f5f5f6; text-align: left; }
 .knote-cv .knote-c-gallery[data-style="mosaic"] { grid-auto-flow: dense; } .knote-cv .knote-c-gallery[data-style="mosaic"] > :nth-child(5n + 1) { grid-column: span 2; grid-row: span 2; }
 .knote-cv .knote-c-gallery[data-style="mosaic"]:has(> :nth-child(3):last-child) > :nth-child(n + 2) { aspect-ratio: auto; min-height: 6rem; grid-column: span 2; } .knote-cv .knote-c-gallery[data-style="strip"] { display: flex; overflow-x: auto; scroll-snap-type: x proximity; } .knote-cv .knote-c-gallery[data-style="strip"] > button { width: min(72%, 19rem); flex: none; scroll-snap-align: start; }
@@ -328,7 +331,7 @@
 
 /* Terms, references and keys. */
 .knote-cv .knote-c-glossary { display: grid; gap: .8rem; } .knote-cv .knote-c-glossary label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); } .knote-cv :is(.knote-c-glossary dl, .knote-c-shortcuts) > div { display: grid; grid-template-columns: minmax(6rem, .45fr) minmax(0, 1fr); align-items: baseline; gap: .2rem 1.1rem; padding: .7rem 0; border-top: 1px solid var(--knote-hairline); } .knote-cv :is(.knote-c-glossary dl, .knote-c-shortcuts) > div:first-child { border-top: 0; } .knote-cv .knote-c-glossary dt { color: var(--balsa-role-foreground); font-weight: 620; }
-.knote-cv .knote-c-sources { display: grid; gap: .6rem; counter-reset: source; } .knote-cv .knote-c-sources > li { position: relative; margin: 0; padding-left: 2rem; counter-increment: source; list-style: none; } .knote-cv .knote-c-sources > li::before { position: absolute; left: 0; color: var(--knote-red); content: counter(source); font-weight: 620; font-variant-numeric: tabular-nums; } .knote-cv .knote-c-sources a { color: var(--balsa-role-foreground); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: .2em; } .knote-cv .knote-c-sources a:hover { text-decoration-color: currentColor; } .knote-cv .knote-c-sources a > svg { display: inline; margin-left: .25rem; vertical-align: -.08em; } .knote-cv .knote-c-sources small { margin-left: .5rem; } .knote-cv .knote-c-sources .knote-c-text { font-size: .92rem; }
+.knote-cv .knote-c-sources { display: grid; gap: .6rem; counter-reset: source; } .knote-cv .knote-c-sources > li { position: relative; margin: 0; padding-left: 2rem; counter-increment: source; list-style: none; } .knote-cv .knote-c-sources > li::before { position: absolute; left: 0; color: var(--knote-red); content: counter(source); font-weight: 620; font-variant-numeric: tabular-nums; } .knote-cv .knote-c-sources a { color: var(--balsa-role-accent); text-decoration: underline; text-decoration-color: color-mix(in oklab, currentColor 45%, transparent); text-underline-offset: .2em; } .knote-cv .knote-c-sources a:hover { text-decoration-color: currentColor; } .knote-cv .knote-c-sources a > svg { display: inline; margin-left: .25rem; vertical-align: -.08em; } .knote-cv .knote-c-sources small { margin-left: .5rem; } .knote-cv .knote-c-sources .knote-c-text { font-size: .92rem; }
 .knote-cv dl.knote-c-shortcuts > div { grid-template-columns: minmax(0, 1fr) auto; } .knote-cv .knote-c-shortcuts dt { margin: 0; } .knote-cv .knote-c-shortcuts dd { display: flex; gap: .3rem; } .knote-cv .knote-c-shortcuts kbd { min-width: 1.1rem; padding: .15rem .5rem; border-radius: .45rem; background: color-mix(in oklab, var(--balsa-role-foreground) 9%, transparent); box-shadow: inset 0 -2px 0 color-mix(in oklab, var(--balsa-role-foreground) 12%, transparent); color: var(--balsa-role-foreground); font: inherit; font-size: .84rem; font-weight: 600; text-align: center; }
 @container (max-width: 34rem) {
   .knote-cv .knote-c-flow, .knote-cv .knote-c-flow > li { flex-direction: column; } .knote-cv .knote-c-flow > li > i { width: auto; height: 1.9rem; } .knote-cv .knote-c-flow > li > i > svg { display: none; } .knote-cv .knote-c-flow > li > i > svg:last-child { display: block; }
@@ -401,7 +404,7 @@
 :is(.knote-table-block .knote-editable-table, .knote-public-content table)[data-look="cards"] tbody td { background: color-mix(in oklab, var(--table, var(--balsa-role-foreground)) 8%, transparent); }
 :is(.knote-table-block .knote-editable-table, .knote-public-content table)[data-look="cards"] :is(th, td):first-child { border-radius: .7rem 0 0 .7rem; } :is(.knote-table-block .knote-editable-table, .knote-public-content table)[data-look="cards"] :is(th, td):last-child { border-radius: 0 .7rem .7rem 0; }
 :is(.knote-table-block .knote-editable-table, .knote-public-content table)[data-look] :is(thead th, tbody tr td)[data-painted] { background: color-mix(in oklab, var(--cell) 27%, var(--balsa-role-background)); color: var(--balsa-role-foreground); }
-.knote-editable-table a { color: color-mix(in oklab, var(--table, #6db3ff) 60%, var(--balsa-role-foreground)); text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
+.knote-editable-table a { color: var(--balsa-role-accent); text-decoration: underline; text-underline-offset: .18em; cursor: pointer; }
 
 [data-balsa="popup-panel"].knote-table-design { z-index: 230; display: grid; width: min(22rem, calc(100vw - 1.5rem)); max-width: none; box-sizing: border-box; gap: .9rem; padding: .95rem; }
 .knote-table-design button { font: inherit; cursor: pointer; } .knote-table-design :is([role="radio"], button):focus-visible { outline: 2px solid var(--balsa-role-focus-ring); outline-offset: 1px; }

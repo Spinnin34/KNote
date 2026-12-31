@@ -1,6 +1,7 @@
 import { Marked, type Token, type Tokens } from 'marked';
 import { componentHtml, componentMarkdown, readComponent } from '../../src/domain/components/block.js';
 import { COMPONENT_IDS, componentProblems, componentShape, componentText, mapTexts, normalizeComponent, type ComponentData } from '../../src/domain/components/catalog.js';
+import { LINK, LINK_COLOR, linkAddress, linkTag, markdownAddress, styleTag } from '../../src/domain/links.js';
 import { normalizeTableStyle, readTableOptions, tableStyleMarkdown, type TableStyle } from '../../src/domain/components/table-style.js';
 
 /** Documents are stored as the editor's own HTML. Agents read and write Markdown; this translates both ways without a browser. */
@@ -50,9 +51,6 @@ const pair = (name: string, mark: string) => ({
 });
 const markdown = new Marked({ gfm: true, breaks: true, extensions: [pair('highlight', '=='), pair('underline', '++')] as never });
 
-function safeHref(value: string): string | null {
-  return /^(?:https?:\/\/|mailto:|#)\S+$/i.test(value) ? value : null;
-}
 function safeImage(value: string): string | null {
   return /^(?:knote-asset:[\da-f-]{20,64}|https?:\/\/\S+)$/i.test(value) ? value : null;
 }
@@ -69,26 +67,39 @@ function figure({ href, text: alt, title }: Tokens.Image): string {
     + `${imageTag(source, sized?.[1] ?? alt)}<figcaption data-placeholder="Añade un pie de foto…">${text(title ?? '')}</figcaption></figure>`;
 }
 
-/** The few HTML tags that say something Markdown cannot. */
+/** Links that could not be understood, while somebody asks for them. */
+let unread: string[] | null = null;
+export function unreadLinks<T>(write: () => T): { value: T; dropped: string[] } {
+  const before = unread;
+  const dropped: string[] = [];
+  unread = dropped;
+  try { return { value: write(), dropped }; } finally { unread = before; }
+}
+function addressOf(target: string): string | null {
+  const address = linkAddress(target.trim().replace(/\s/g, '%20'));
+  if (!address) unread?.push(target);
+  return address;
+}
+
+/** HTML that agents write for what Markdown does not have: colours, sizes, underlines and links. */
 function openingTag(raw: string): { tag: string; html: string } | null {
-  const match = /^<(u|mark|span|br|sub|sup|kbd)\b([^>]*)>$/i.exec(raw);
+  const match = /^<(u|mark|span|br|a)\b([^>]*)>$/i.exec(raw);
   if (!match) return null;
   const tag = match[1].toLowerCase();
-  if (tag === 'br') return { tag, html: '<br>' };
-  if (tag === 'u') return { tag, html: '<u>' };
   const attributes = decodeEntities(match[2]);
-  const tint = color(/color\s*[:=]\s*["']?(#[\da-f]{6})/i.exec(attributes)?.[1]);
-  if (tag === 'mark') return { tag, html: tint ? `<mark data-knote-color="${tint}" style="--knote-highlight-color:${tint}">` : '<mark>' };
-  if (tag !== 'span') return null;
-  const size = Number(/(?:font-)?size\s*[:=]\s*["']?(\d+(?:\.\d+)?)/i.exec(attributes)?.[1]);
-  const styles = [size >= 1 && size <= 180 && `font-size:${Math.round(size * 10) / 10}pt`, tint && `color:${tint}`].filter(Boolean);
-  return styles.length ? { tag, html: `<span${tint ? ` data-knote-text-color="${tint}"` : ''} style="${styles.join(';')}">` } : null;
+  if (tag === 'a') {
+    const address = addressOf(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attributes)?.slice(1).find(Boolean) ?? '');
+    return address ? { tag, html: linkTag(address, /(?:^|[\s;"'])color\s*[:=]\s*["']?(#[\da-f]{6})/i.exec(attributes)?.[1]) } : null;
+  }
+  const html = styleTag(tag, attributes);
+  return html ? { tag, html } : null;
 }
 
 function inline(tokens: Token[] | undefined): string {
   let output = '';
   const open: string[] = [];
-  for (const token of tokens ?? []) {
+  const list = [...tokens ?? []];
+  for (const [index, token] of list.entries()) {
     if (token.type === 'html') {
       const closing = /^<\/(\w+)>$/.exec(token.raw)?.[1]?.toLowerCase();
       const start = openingTag(token.raw);
@@ -96,6 +107,15 @@ function inline(tokens: Token[] | undefined): string {
         output += start.html;
         if (start.tag !== 'br') open.push(start.tag);
       } else if (closing && open.at(-1) === closing) { output += `</${closing}>`; open.pop(); } else output += text(token.raw);
+      continue;
+    }
+    if (token.type === 'link') {
+      // The colour of a link goes right after it: [text](address){#338ced}
+      const next = list[index + 1];
+      const tint = next?.type === 'text' ? LINK_COLOR.exec(next.raw) : null;
+      if (tint) list[index + 1] = { type: 'text', raw: next.raw.slice(tint[0].length), text: next.raw.slice(tint[0].length) } as Token;
+      const address = addressOf(token.href);
+      output += address ? `${linkTag(address, tint?.[1])}${inline(token.tokens)}</a>` : inline(token.tokens);
       continue;
     }
     output += inlineToken(token);
@@ -112,10 +132,7 @@ function inlineToken(token: Token): string {
     case 'codespan': return `<code>${escapeHtml(token.text)}</code>`;
     case 'br': return '<br>';
     case 'escape': return escapeHtml(token.text);
-    case 'link': {
-      const href = safeHref(token.href);
-      return href ? `<a href="${escapeHtml(href)}">${inline(token.tokens)}</a>` : inline(token.tokens);
-    }
+    case 'link': return inline([token]);
     case 'image': {
       const source = safeImage(token.href);
       return source ? imageTag(source, token.text) : text(token.text);
@@ -241,7 +258,15 @@ function component(type: string, argument: string, source: string): string {
   const data: Record<string, unknown> = { ...(argument && shape.fields.some((field) => field.key === 'title') ? { title: argument } : {}), ...fields, type };
   const problems = componentProblems(data);
   if (problems.length) throw new MarkdownError(`El componente :::${type} no está bien. ${problems.slice(0, 6).join('. ')}.`);
-  return componentHtml(normalizeComponent(data)!);
+  const component = normalizeComponent(data)!;
+  if (unread) for (const target of writtenLinks(component)) addressOf(target);
+  return componentHtml(component);
+}
+/** Where the links written in the texts of a component lead to, as they were typed. */
+function writtenLinks(data: ComponentData): string[] {
+  const found: string[] = [];
+  mapTexts(data, (value) => { for (const match of value.replace(/`[^`]*`/g, '').matchAll(LINK)) found.push(match[2]); return value; });
+  return found;
 }
 
 function renderDirective(name: string, argument: string, body: string[]): string {
@@ -399,9 +424,15 @@ function wrap(mark: string, content: string): string {
   const [, before, inner, after] = /^(\s*)([\s\S]*?)(\s*)$/.exec(content)!;
   return inner ? before + mark + inner + mark + after : content;
 }
+/** Square brackets without their pair would end the text of a link too soon. */
+const linkText = (value: string) => /^(?:[^[\]\\]|\\[\s\S]|\[(?:[^[\]\\]|\\[\s\S])*\])*$/.test(value) ? value : value.replace(/\\[\s\S]|[[\]]/g, (found) => found.length > 1 ? found : '\\' + found);
 function inlineMarkdown(nodes: Node[]): string {
-  return nodes.map((node) => {
-    if (isText(node)) return escapeText(node.text.replace(/\n/g, ' '));
+  return nodes.map((node, index) => {
+    if (isText(node)) {
+      const value = escapeText(node.text.replace(/\n/g, ' '));
+      const before = nodes[index - 1];
+      return before?.tag === 'a' && LINK_COLOR.test(value) ? '\\' + value : value;
+    }
     const content = () => inlineMarkdown(node.children);
     switch (node.tag) {
       case 'br': return '\n';
@@ -418,7 +449,11 @@ function inlineMarkdown(nodes: Node[]): string {
         const fence = source.includes('`') ? '``' : '`';
         return source ? `${fence}${source.startsWith('`') ? ' ' : ''}${source}${source.endsWith('`') ? ' ' : ''}${fence}` : '';
       }
-      case 'a': return `[${content()}](${node.attributes.href ?? ''})`;
+      case 'a': {
+        const label = content();
+        const tint = color(node.attributes['data-knote-text-color']);
+        return node.attributes.href && label.trim() ? `[${linkText(label)}](${markdownAddress(node.attributes.href)})${tint ? `{${tint}}` : ''}` : label;
+      }
       case 'img': return `![${node.attributes.alt ?? ''}](${node.attributes.src ?? ''})`;
       case 'span': {
         if (has(node, 'knote-callout-icon')) return '';
@@ -616,6 +651,12 @@ export function replaceInHtml(html: string, find: string, replacement: string, a
     settle();
   };
   flow(parseHtml(html), false);
+  if (!count) {
+    // An address is not seen in the page, but it is what someone who wants to correct a link looks for.
+    const address = linkAddress(replacement);
+    const next = address && html.replaceAll(`<a href="${escapeHtml(find)}"`, () => (count && !all ? `<a href="${escapeHtml(find)}"` : (count += 1, `<a href="${escapeHtml(address)}"`)));
+    if (next && count) return { html: next, count };
+  }
   let result = html;
   for (const edit of edits.sort((left, right) => right.start - left.start)) result = result.slice(0, edit.start) + edit.html + result.slice(edit.end);
   return { html: result, count };
@@ -633,4 +674,29 @@ export function contentText(content: string): string {
     return read(node.children) + (blockTags.has(node.tag) || ['li', 'dt', 'dd', 'summary', 'figcaption'].includes(node.tag) ? '\n' : '');
   }).join('');
   return read(parseHtml(html)).replace(/\n{2,}/g, '\n').trim();
+}
+
+/** Every address a document leads to, also from its tables and its components. */
+export function contentLinks(content: string): string[] {
+  if (!content.startsWith(RICH_PREFIX)) return contentLinks(RICH_PREFIX + markdownToHtml(content));
+  const found: string[] = [];
+  const addresses = (value: unknown): void => {
+    if (Array.isArray(value)) value.forEach(addresses);
+    else if (value && typeof value === 'object') Object.entries(value).forEach(([key, item]) => { if (key === 'url' && typeof item === 'string') found.push(item); else addresses(item); });
+  };
+  const walk = (nodes: Node[]): void => {
+    for (const node of elements(nodes)) {
+      if (has(node, 'knote-toc')) continue;
+      if (node.tag === 'a' && node.attributes.href) found.push(node.attributes.href);
+      if (isComponent(node)) {
+        const data = componentOf(node);
+        if (data) { addresses(data); found.push(...writtenLinks(data).flatMap((target) => linkAddress(target) ?? [])); }
+      } else if (has(node, 'knote-table-block')) {
+        const data = readTable(node);
+        for (const html of [...data?.headerHtml ?? [], ...(data?.rowHtml ?? []).flat()]) if (html) walk(parseHtml(html));
+      } else walk(node.children);
+    }
+  };
+  walk(parseHtml(content.slice(RICH_PREFIX.length)));
+  return found;
 }

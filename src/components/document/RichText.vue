@@ -9,5 +9,5 @@ const html = computed(() => props.block ? textHtml(props.text ?? '') : lineHtml(
 
 <template>
   <div v-if="text && block" class="knote-c-text" v-html="html" />
-  <span v-else-if="text" v-html="html" />
+  <span v-else-if="text" class="knote-c-line" v-html="html" />
 </template>

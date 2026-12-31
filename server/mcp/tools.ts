@@ -17,6 +17,7 @@ import { entryStage, pagePriorities } from '../../src/domain/database/properties
 import { activeViewOf, ruleValues, VIEW_TYPES, withValues } from '../../src/domain/database/views.js';
 import { addShapes, changeShapes, checkNotes, elementsNamed, FONTS, HEADS, type Head, describeScene, readScene, removeShapes, sceneText } from './board.js';
 import { FIGURE_NAMES } from './figures.js';
+import { linkedPages, linkNotes, nameLinks, pageLinks, relinkPages, reviewLinks } from './links.js';
 import { photograph, roomOfAll } from './picture.js';
 import { comparePages } from './changes.js';
 import { changeComponents, describeComponents, gradeExam } from './components.js';
@@ -45,6 +46,7 @@ export const INSTRUCTIONS = `KNote is the user's personal workspace: folders, do
 - Start with get_workspace, list_pages or search to find page ids. Never guess an id. Pages others share with the user have ids starting with "shared-".
 - read_page numbers the blocks of a document (lines, in a code page). edit_content changes only the blocks you name and keeps the rest intact: prefer it to rewriting the page.
 - Documents and task descriptions use Markdown plus: ==highlight==, ++underline++, :::callout idea #ffec99 … :::, :::toggle Title … :::, :::columns 2 / :::column … :::, :::definition Term … :::, $$ … $$, :::toc, :::page-break, ![alt|50](url "caption") for an image at 50 % width.
+- Links are red by default: [text](https://example.com), or [text](#page-id) to open another page of KNote. A colour of its own goes right after: [text](https://example.com){#338ced}. Link the pages you create with each other through their "key": [text](#key). If the answer has “notes” about links, fix them.
 - Documents also have components: steps, timelines, cards, comparisons, tabs, big figures, small charts, timetables, buttons, flashcards, fields to fill in, exams with questions, and your own designs. Each is a ::: block with JSON inside, such as :::stats [ … ] :::. Tables take a style, colours and links. Read the components topic first, and use the component that says it best instead of plain paragraphs.
 - Exams: write one with :::exam and :::question blocks and the user answers it in the document. When they ask to correct it, read_components shows the answers and grade_exam corrects it. Read the exams topic first. Never tell the solutions before they hand it in.
 - Boards, tables and task lists hold entries with status (Por hacer, En curso, Hecho, or the ones of the page), priority (Baja, Media, Alta, Urgente, or the ones of the page), due date (YYYY-MM-DD), tags, custom fields, a Markdown description and subtasks. "Today" is a separate short list.
@@ -115,6 +117,7 @@ const shape = z.strictObject({
 
 const stickyNotes = z.boolean().default(false).describe('true only if the user asked for sticky notes: without it a board takes 3');
 
+function watched<T>(dropped: string[], write: () => T): T { const review = reviewLinks(write); dropped.push(...review.dropped); return review.value; }
 function newId(): string { return 'page-' + randomUUID(); }
 const priorityName = (page: WorkspacePage, entry: PageEntry) => pagePriorities(page).find((item) => item.id === entry.priority)?.name ?? '';
 const plainTitle = (page: Pick<WorkspacePage, 'title'>) => page.title.trim() || 'Sin título';
@@ -285,6 +288,13 @@ export function createServer(session: Session): McpServer {
         return { isError: true, content: [{ type: 'text', text: isSafeError(error) ? error.message : 'No se pudo completar la operación en KNote.' }] };
       }
     }) as never);
+  }
+
+  /** What somebody has to know about the links just written. Keys that only create pages cannot look at the others. */
+  async function reviewed(dropped: readonly string[], linked: readonly string[], made: readonly string[] = []): Promise<string[]> {
+    const wanted = session.access === 'create' ? [] : linked.filter((page) => page !== 'home' && !made.includes(page));
+    const known = wanted.length ? new Set((await allPages(session)).map((page) => page.id)) : new Set<string>();
+    return linkNotes(dropped, wanted.filter((page) => !known.has(page)));
   }
 
   /** Reorders pages with the rules of the app and saves only those that changed. */
@@ -520,7 +530,7 @@ export function createServer(session: Session): McpServer {
   tool('create', 'create_pages', 'Crear páginas', 'Create one or many pages of any type at once, already filled in. Build whole structures by giving a folder a "key" and using it as "parentKey" of the pages inside.', {
     pages: z.array(z.strictObject({
       type: z.enum(['doc', 'folder', 'code', 'whiteboard', 'board', 'database', 'calendar', 'tasks']).default('doc').describe('board = kanban, database = table, calendar = a table that opens as a calendar, with its entries placed by due, tasks = checklist, code = Python script'),
-      title, key: z.string().max(64).optional().describe('Name for referring to this page in parentKey'), parentId: id.nullable().optional().describe('Existing folder'), parentKey: z.string().max(64).optional().describe('Folder created earlier in this call'),
+      title, key: z.string().max(64).optional().describe('Name for referring to this page in this call: as parentKey, or in a link, [text](#key) or "url": "#key"'), parentId: id.nullable().optional().describe('Existing folder'), parentKey: z.string().max(64).optional().describe('Folder created earlier in this call'),
       content: markdown.optional().describe('Document: Markdown. Code: Python source'), icon: icon.optional(), iconColor: hex.optional(), favorite: z.boolean().optional(), banner: picture.optional().describe('Cover: https address or knote-asset:<id>'),
       fields: z.array(fieldShape).max(50).optional().describe('Custom properties of a board or table'), entries: z.array(newEntry).max(1_000).optional().describe('Tasks, cards or rows'),
       kit: kitShape.optional().describe('board or database put together from pieces, with the properties, formulas, views and charts they call for. You can add fields and views in the same call, or leave the kit out and build it all yourself'),
@@ -528,7 +538,9 @@ export function createServer(session: Session): McpServer {
       view: z.enum(['board', 'table']).optional().describe('Which of the two default views opens'), shapes: z.array(shape).max(500).optional().describe('What to draw on a whiteboard'), stickyNotes,
     })).min(1).max(50),
   }, async ({ pages: wanted }) => {
-    const inputs = wanted.map(({ type, ...input }) => ({ ...input, type: type === 'calendar' ? 'database' as const : type, calendar: type === 'calendar' }));
+    const ids = wanted.map(() => newId());
+    const named = new Map(wanted.flatMap((input, index) => input.key === undefined ? [] : [[input.key, ids[index]] as const]));
+    const inputs = wanted.map(({ type, ...input }) => ({ ...input, ...(type === 'code' ? {} : nameLinks({ ...(input.content === undefined ? {} : { content: input.content }), ...(input.entries ? { entries: input.entries } : {}) }, named)), type: type === 'calendar' ? 'database' as const : type, calendar: type === 'calendar' }));
     if (session.access === 'create' && inputs.some((input) => input.parentId || input.parentKey)) throw new ToolError('Esta clave solo permite crear páginas en la raíz. Vuelve a autorizar el cliente en KNote para usar carpetas.');
     for (const input of inputs) {
       if (input.shapes) checkNotes(readScene(''), input.shapes, input.stickyNotes);
@@ -538,7 +550,7 @@ export function createServer(session: Session): McpServer {
     const pictures = await resolvePictures(session, undefined, inputs.flatMap((input) => [input.banner, ...(input.type === 'whiteboard' ? (input.shapes ?? []).map((item) => item.image) : [])]));
     const keys = new Map<string, WorkspacePage>();
     const now = Date.now();
-    const created = inputs.map((input, index): WorkspacePage => {
+    const { value: created, dropped } = reviewLinks(() => inputs.map((input, index): WorkspacePage => {
       if (input.parentId) requireFolder(existing, input.parentId);
       const parent = input.parentKey === undefined ? undefined : keys.get(input.parentKey);
       if (input.parentKey !== undefined && !parent) throw new ToolError(`No hay ninguna carpeta anterior con key «${input.parentKey}».`);
@@ -547,7 +559,7 @@ export function createServer(session: Session): McpServer {
       if ((input.entries || input.fields) && !ENTRY_PAGES.has(input.type)) throw new ToolError(`Una página ${input.type} no lleva tareas ni propiedades.`);
       if (input.shapes && input.type !== 'whiteboard') throw new ToolError('Solo las pizarras llevan «shapes».');
       const page: WorkspacePage = {
-        id: newId(), title: input.title, type: input.type, parentId: parent?.id ?? input.parentId ?? null, favorite: input.favorite ?? false, createdAt: now + index, updatedAt: now, entries: [],
+        id: ids[index], title: input.title, type: input.type, parentId: parent?.id ?? input.parentId ?? null, favorite: input.favorite ?? false, createdAt: now + index, updatedAt: now, entries: [],
         content: input.content === undefined ? '' : input.type === 'code' ? input.content : markdownToContent(input.content),
         ...(input.icon ? { icon: input.icon } : {}), ...(input.iconColor ? { iconColor: input.iconColor } : {}),
         ...(input.banner ? { banner: ASSET + pictures.get(input.banner)!.assetId } : {}),
@@ -569,11 +581,12 @@ export function createServer(session: Session): McpServer {
       if (input.shapes?.length) { const scene = readScene(''); addShapes(scene, input.shapes, 'down', pictures); page.content = JSON.stringify({ ...scene, appState: {}, files: scene.files ?? {} }); }
       if (input.key !== undefined) { if (keys.has(input.key)) throw new ToolError(`La key «${input.key}» está repetida.`); keys.set(input.key, page); }
       return page;
-    });
+    }));
     await insertPages(session, created);
     const views = inputs.flatMap((input, index) => (input.view && ['board', 'database'].includes(input.type) ? [[created[index].id, input.view] as const] : []));
     if (views.length) await changeState(session, (state) => { for (const [pageId, view] of views) state.databaseViewStates[pageId] = { ...defaultView(view), ...state.databaseViewStates[pageId], view }; });
-    return { created: created.map((page, index) => {
+    const notes = await reviewed(dropped, [...new Set(created.flatMap(pageLinks))], ids);
+    return { ...(notes.length ? { notes } : {}), created: created.map((page, index) => {
       const notes = page.views ? reviewViews(page, page.views) : [];
       return {
         id: page.id, title: page.title, type: page.type, parentId: page.parentId, ...(inputs[index].key ? { key: inputs[index].key } : {}), ...(page.entries.length ? { entries: page.entries.length } : {}),
@@ -630,16 +643,17 @@ export function createServer(session: Session): McpServer {
     const { result, revision: current, versionId } = await changePage(session, pageId, 'edit_content', (page) => {
       if (entryId) {
         const { entry } = findEntry(page, entryId);
-        const next = editDocument(entry.content ?? '', steps);
+        const { value: next, dropped } = reviewLinks(() => editDocument(entry.content ?? '', steps));
         entry.content = next.content;
-        return { replaced: next.replaced, length: contentBlocks(next.content).length };
+        return { replaced: next.replaced, length: contentBlocks(next.content).length, dropped, linked: linkedPages([next.content]) };
       }
       if (page.type !== 'doc' && page.type !== 'code') throw new ToolError(`«${plainTitle(page)}» es de tipo ${page.type}. Usa las herramientas de tareas o de pizarra, o pasa entryId para editar la descripción de una tarea.`);
-      const next = page.type === 'code' ? editCode(page.content, steps) : editDocument(page.content, steps);
+      const { value: next, dropped } = reviewLinks(() => page.type === 'code' ? editCode(page.content, steps) : editDocument(page.content, steps));
       page.content = next.content;
-      return { replaced: next.replaced, length: page.type === 'code' ? next.content.split('\n').length : contentBlocks(next.content).length };
+      return { replaced: next.replaced, length: page.type === 'code' ? next.content.split('\n').length : contentBlocks(next.content).length, dropped, linked: pageLinks(page) };
     }, expected);
-    return { id: pageId, revision: current, [entryId ? 'blocks' : 'length']: result.length, ...(result.replaced ? { replaced: result.replaced } : {}), ...(versionId ? { undoWith: versionId } : { unchanged: true }) };
+    const notes = await reviewed(result.dropped, result.linked);
+    return { id: pageId, revision: current, [entryId ? 'blocks' : 'length']: result.length, ...(result.replaced ? { replaced: result.replaced } : {}), ...(versionId ? { undoWith: versionId } : { unchanged: true }), ...(notes.length ? { notes } : {}) };
   }, { destructive: true });
 
   /** Components live in documents and in the descriptions of tasks. */
@@ -671,9 +685,10 @@ export function createServer(session: Session): McpServer {
       const place = holder(page, entryId);
       const next = changeComponents(place.content ?? '', changes);
       place.content = next.content;
-      return next.changed;
+      return { changed: next.changed, linked: linkedPages([next.content]) };
     }, expected);
-    return { id: pageId, revision: current, changed: result, ...(versionId ? { undoWith: versionId } : { unchanged: true }) };
+    const notes = await reviewed([], result.linked);
+    return { id: pageId, revision: current, changed: result.changed, ...(versionId ? { undoWith: versionId } : { unchanged: true }), ...(notes.length ? { notes } : {}) };
   });
 
   tool('edit', 'grade_exam', 'Corregir un examen', 'Correct the exam of a document. Closed questions are corrected by themselves; long answers come back in «toRead» for you to read and mark. The mark, the comments and the explanations appear in the document.', {
@@ -701,7 +716,7 @@ export function createServer(session: Session): McpServer {
     const ids = new Map(originals.map((page) => [page.id, newId()]));
     const now = Date.now();
     const copies = originals.map((page, index): WorkspacePage => {
-      const copy = { ...clone(page), id: ids.get(page.id)!, createdAt: index ? page.createdAt : now, updatedAt: now, favorite: false };
+      const copy = { ...relinkPages(page, ids), id: ids.get(page.id)!, createdAt: index ? page.createdAt : now, updatedAt: now, favorite: false };
       if (index) copy.parentId = ids.get(page.parentId!)!;
       else { copy.title = name ?? `${plainTitle(page)} (copia)`; copy.parentId = source.mine ? page.parentId ?? null : null; delete copy.sortOrder; }
       return copy;
@@ -755,9 +770,9 @@ export function createServer(session: Session): McpServer {
     const { result, versionId } = await changePage(session, pageId, 'add_entries', (page) => {
       requireEntries(page);
       const before = choiceNames(page);
-      const { added, updated } = matchBy ? mergeEntries(page, entries, resolveProperty(page, matchBy), parentEntryId, position) : { added: addEntries(page, entries, parentEntryId, position), updated: [] };
+      const { value: { added, updated }, dropped } = reviewLinks(() => matchBy ? mergeEntries(page, entries, resolveProperty(page, matchBy), parentEntryId, position) : { added: addEntries(page, entries, parentEntryId, position), updated: [] });
       const brief = (list: PageEntry[]) => list.map(({ id: entryId, title: name }) => ({ id: entryId, title: name }));
-      const notes = reviewChoices(page, before);
+      const notes = [...reviewChoices(page, before), ...linkNotes(dropped, [])];
       return { added: brief(added), ...(matchBy ? { updated: brief(updated) } : {}), ...(notes.length ? { notes } : {}) };
     });
     return { ...result, ...(matchBy && versionId ? { undoWith: versionId } : {}) };
@@ -774,13 +789,14 @@ export function createServer(session: Session): McpServer {
       requireEntries(page);
       const before = choiceNames(page);
       let answer: Record<string, unknown>;
-      if (updates) answer = { updated: updates.map(({ id: entryId, ...input }) => describeEntry(page, updateEntry(page, entryId, input))).map(({ subtasks: _subtasks, ...entry }) => entry) };
+      const dropped: string[] = [];
+      if (updates) answer = { updated: updates.map(({ id: entryId, ...input }) => describeEntry(page, watched(dropped, () => updateEntry(page, entryId, input)))).map(({ subtasks: _subtasks, ...entry }) => entry) };
       else {
         const found = query(page, { filters: where!.filters, match: where!.match, sorts: [], measures: [], text: '', subtasks: where!.subtasks }).entries;
-        for (const entry of found) updateEntry(page, entry.id, set!);
+        for (const entry of found) watched(dropped, () => updateEntry(page, entry.id, set!));
         answer = { total: found.length, updated: found.slice(0, 100).map((entry) => ({ id: entry.id, title: entry.title })) };
       }
-      const notes = [...reviewChoices(page, before), ...(where && !answer.total ? ['Ninguna fila cumple esos filtros: no ha cambiado nada.'] : [])];
+      const notes = [...reviewChoices(page, before), ...(where && !answer.total ? ['Ninguna fila cumple esos filtros: no ha cambiado nada.'] : []), ...linkNotes([...new Set(dropped)], [])];
       return { ...answer, ...(notes.length ? { notes } : {}) };
     });
     return { ...result, ...(versionId ? { undoWith: versionId } : {}) };

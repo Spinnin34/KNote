@@ -2,7 +2,7 @@
 import { caretRect, keyboardOverlap } from '@/lib/visible-area';
 import { computed, createApp, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
-  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, Check, ChevronDown, Code2, Columns3, Copy, GripVertical, Highlighter, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic,
+  AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Bold, Check, ChevronDown, Code2, Columns3, Copy, FileText, GripVertical, Highlighter, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic,
   Heading1, Heading2, Heading3, Keyboard, Link2, List, ListOrdered, ListTodo, Minus, Plus, Quote, Repeat2, Sigma, Strikethrough, Table as TableIcon,
   BookOpen, ListTree, SeparatorHorizontal, Trash2, Type, Underline, Unlink, X,
   LayoutGrid,
@@ -29,6 +29,10 @@ import {
   liftOut, lineAt, lineEnd, lineStart, linesIn, mergeLines, removeBlock, repairStructure, trimTrailingBreaks, type CaretPoint,
 } from '@/components/block-editor/editing';
 import { clipboardBlocks, insertBlocks, plainTextBlocks } from '@/components/block-editor/paste';
+import { createLink, LINK_COLORS, linkAt, linkColor, linkNodes, setLinkColor, TEXT_COLORS, typedLink, unlink } from '@/components/block-editor/links';
+import LinkCard from '@/components/block-editor/LinkCard.vue';
+import { linkAddress, readAddress, shortAddress } from '@/domain/links';
+import { findPages, openAddress, pageTitle } from '@/lib/open-link';
 import { captureDocumentSelection, createDocumentHistory, restoreDocumentSelection } from '@/components/block-editor/history';
 import { patchDocument, writtenOffset, writtenRange } from '@/components/block-editor/live-patch';
 import LiveCarets from '@/components/live/LiveCarets.vue';
@@ -41,7 +45,12 @@ const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 const editor = ref<HTMLElement | null>(null);
 const toolbar = ref<HTMLElement | null>(null);
 const shell = ref<HTMLElement | null>(null);
-const linkDraft = ref('https://');
+const linkDraft = ref('');
+const linkTint = ref<string | null>(null);
+/** The caret is alone, so there is nothing to give a format to: only a link to write. */
+const linkAlone = ref(false);
+/** Words that are not an address look for a page of one's own. */
+const linkPages = computed(() => linkEditorOpen.value && linkDraft.value.trim() && !readAddress(linkDraft.value) ? findPages(linkDraft.value) : []);
 const linkEditorOpen = ref(false);
 const linkInvalid = ref(false);
 const selectionOpen = ref(false);
@@ -63,18 +72,6 @@ const keyboardInset = ref(0);
 /** Where what can be seen ends, from the top: an iPhone is not always right about the height of its own window. */
 const visibleEnd = ref(0);
 const selectedBlockLabel = ref('Texto');
-const TEXT_COLORS: readonly { id: string; label: string; color: string | null }[] = [
-  { id: 'default', label: 'Predeterminado', color: null },
-  { id: 'gray', label: 'Gris', color: '#9b9b9b' },
-  { id: 'brown', label: 'Marrón', color: '#ba856f' },
-  { id: 'orange', label: 'Naranja', color: '#c77d48' },
-  { id: 'yellow', label: 'Amarillo', color: '#ca9849' },
-  { id: 'green', label: 'Verde', color: '#529e72' },
-  { id: 'blue', label: 'Azul', color: '#5e87c9' },
-  { id: 'purple', label: 'Morado', color: '#9d68d3' },
-  { id: 'pink', label: 'Rosa', color: '#d15796' },
-  { id: 'red', label: 'Rojo', color: '#df5452' },
-];
 const formatDrawer = computed<'blocks' | 'color' | 'link' | null>(() =>
   formatBlocksOpen.value ? 'blocks' : colorMenuOpen.value ? 'color' : linkEditorOpen.value ? 'link' : null);
 /** While the mouse is dragging over the text the floating controls stay away: the selection would jump into them. */
@@ -199,6 +196,7 @@ const slashBlockGroups: readonly CommandGroup[] = [{
     { id: 'block:table', label: 'Tabla', description: 'Filas y columnas editables.', keywords: ['filas', 'columnas', 'tabla'], icon: TableIcon },
     { id: 'block:code', label: 'Código', description: 'Fragmento de código con resaltado.', shortcut: '```', keywords: ['programación', 'pre'], icon: Code2 },
     { id: 'block:image', label: 'Imagen', description: 'Sube o pega una imagen.', keywords: ['foto', 'archivo', 'media'], icon: ImageIcon },
+    { id: 'link', label: 'Enlace', description: 'A una web, a un correo o a otra página.', keywords: ['link', 'url', 'dirección', 'página', 'web'], icon: Link2 },
     { id: 'block:equation', label: 'Ecuación en bloque', description: 'Una fórmula en su propia línea.', keywords: ['math', 'fórmula'], icon: Sigma },
   ],
 }, {
@@ -381,6 +379,7 @@ function scheduleSelectionUpdate(): void {
     if (codeLanguageMenuOpen.value && codeLanguageTrigger.value) codeLanguagePosition.value = commandPosition(codeLanguageTrigger.value);
     if (hoveredBlock.value?.isConnected) blockActionsPosition.value = blockActionsAt(hoveredBlock.value);
     updateLinePlaceholder();
+    if (linkCard.value) { if (linkCard.value.link.isConnected) placeLinkCard(linkCard.value.link); else hideLinkCard(); }
     if (activeImage.value?.isConnected) imageResizePosition.value = imageResizeHandlesAt(activeImage.value);
   });
 }
@@ -556,7 +555,9 @@ function placeFormatPanel(range: Range | null): boolean {
   }
   if (!range) return false;
   const rects = Array.from(range.getClientRects()).filter((rect) => rect.width || rect.height);
-  const union = range.getBoundingClientRect();
+  // A caret on an empty line has no size: the line itself says where it is.
+  const line = rects.length || !range.collapsed ? null : (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement);
+  const union = (line ?? range).getBoundingClientRect();
   const first = rects[0] ?? union;
   const topLimit = view.top + 52;
   if (union.bottom < topLimit || union.top > view.top + view.height) return false;
@@ -1003,6 +1004,7 @@ function handleBlockMenuSelection(item: CommandItem): void {
     galleryOpen.value = true;
     return;
   }
+  if (menu && item.id === 'link') { insertLinkAt(menu.anchor, menu.source === 'slash'); return; }
   if (!menu || !item.id.startsWith('block:')) return;
   insertMenu.value = null;
   insertQuery.value = '';
@@ -1193,12 +1195,16 @@ function handleEditorPointerOver(event: PointerEvent): void {
   const root = rootElement();
   if (!root) return;
 
+  const link = event.pointerType === 'mouse' ? target.closest<HTMLAnchorElement>('a[href]') : null;
+  if (link && root.contains(link) && !link.closest('.knote-toc, .knote-component')) showLinkCard(link);
+  else if (event.pointerType === 'mouse') hideLinkCard(250);
   const block = blockAtPointer(target, event.clientY);
   if (block) showBlockActions(block);
 }
 const calloutToolsPosition = ref({ left: '0px', top: '0px' });
 function handleEditorPointerLeave(event: PointerEvent): void {
   if (event.pointerType === 'touch') return;
+  hideLinkCard(250);
   const relatedTarget = event.relatedTarget;
   if (blockContextMenuOpen.value || insertMenu.value || imagePickerOpen.value || codeLanguageMenuOpen.value || calloutToolsPinned.value || imageToolsPinned.value) return;
   if (relatedTarget instanceof Node && shell.value?.contains(relatedTarget)) return;
@@ -1646,62 +1652,142 @@ function applyInline(command: 'bold' | 'italic' | 'underline' | 'strikeThrough' 
   emitDocument();
   scheduleSelectionUpdate();
 }
-function safeLinkUrl(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (trimmed.startsWith('#page-') || trimmed.startsWith('mailto:')) return trimmed;
-  const candidate = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
-  try { const url = new URL(candidate); return ['http:', 'https:'].includes(url.protocol) ? url.href : null; }
-  catch { return null; }
+function selectLink(link: HTMLElement): void {
+  savedRange = document.createRange();
+  savedRange.selectNodeContents(link);
+  savedSelectedBlocks = [];
+  restoreSelection();
 }
 function applyLink(): void {
-  const url = safeLinkUrl(linkDraft.value);
-  const removing = !linkDraft.value.trim();
-  if (!url && !removing) { linkInvalid.value = true; return; }
+  // With words, Enter takes the first page found.
+  const address = readAddress(linkDraft.value) ?? (linkPages.value[0] ? '#' + linkPages.value[0].id : null);
+  if (!linkDraft.value.trim()) { removeLink(); return; }
+  if (!address) { linkInvalid.value = true; return; }
+  const root = rootElement();
   const range = restoreSelection();
-  if (!range) return;
-  const selectedAnchor = range.startContainer instanceof Element
-    ? range.startContainer.closest('a')
-    : range.startContainer.parentElement?.closest('a');
-  if (!url) {
-    closeFormatDrawers();
-    if (selectedAnchor && rootElement()?.contains(selectedAnchor)) keepingSelection(() => {
-      selectedAnchor.replaceWith(...Array.from(selectedAnchor.childNodes));
-      emitDocument();
-    });
-    return;
-  }
-  if (selectedAnchor && range.endContainer && selectedAnchor.contains(range.endContainer)) {
-    selectedAnchor.setAttribute('href', url);
-    rememberSelection();
-  } else if (!range.collapsed) wrapSelected('a', { href: url });
-  else {
-    const link = document.createElement('a');
-    link.href = url;
-    link.textContent = url;
-    insertFragmentAtSelection(link);
+  if (!root || !range) return;
+  history.remember(captureDocumentSelection(root));
+  if (range.collapsed) {
+    const line = lineAt(root, range.startContainer);
+    if (line && isEmptyLine(line)) line.querySelectorAll(':scope > br').forEach((blank) => blank.remove());
+    const link = createLink(address, pageTitle(address) ?? shortAddress(address), linkTint.value);
+    if (!insertFragmentAtSelection(link)) return;
+    continueAfter(link);
+  } else {
+    const links = linkNodes(root, selectedTextNodes(range), address, linkTint.value);
+    if (!links.length) { closeFormatDrawers(true); return; }
+    const next = document.createRange();
+    next.setStart(links[0], 0);
+    next.setEnd(links.at(-1)!, links.at(-1)!.childNodes.length);
+    savedRange = next;
+    restoreSelection();
   }
   closeFormatDrawers();
   emitDocument();
 }
 function removeLink(): void {
-  linkDraft.value = '';
-  applyLink();
+  const root = rootElement();
+  const range = restoreSelection();
+  closeFormatDrawers();
+  if (!root || !range || range.collapsed) return;
+  history.remember(captureDocumentSelection(root));
+  keepingSelection(() => {
+    unlink(root, selectedTextNodes(range));
+    emitDocument();
+  });
+}
+/** Leaves the caret outside a link, so that what is written next is not part of it. */
+function continueAfter(link: HTMLElement): void {
+  const next = link.nextSibling;
+  const after = next instanceof Text && next.data ? next : document.createTextNode('\u200b');
+  if (after !== next) link.after(after);
+  window.getSelection()?.collapse(after, after === next ? 0 : 1);
+  rememberSelection();
 }
 function startLinkEdit(): void {
   if (linkEditorOpen.value) { closeFormatDrawers(true); return; }
   rememberSelection();
-  const selection = window.getSelection();
-  const anchor = selection?.anchorNode instanceof Element
-    ? selection.anchorNode.closest('a')
-    : selection?.anchorNode?.parentElement?.closest('a');
-  linkDraft.value = anchor?.getAttribute('href') || '';
+  const root = rootElement();
+  if (!root || !savedRange || textElement(savedRange.startContainer)?.closest('pre, .knote-equation')) return;
+  const [start, end] = [linkAt(root, savedRange.startContainer), linkAt(root, savedRange.endContainer)];
+  // Inside a link it is the whole link that changes.
+  if (start && (savedRange.collapsed || start === end)) selectLink(start);
+  const range = savedRange;
+  const link = start ?? end ?? Array.from(root.querySelectorAll('a')).find((item) => !range.collapsed && range.intersectsNode(item) && linkAt(root, item)) ?? null;
+  linkDraft.value = link?.getAttribute('href') || '';
+  linkTint.value = link && linkColor(link);
   linkInvalid.value = false;
+  selectedLink.value = Boolean(link);
+  linkAlone.value = range.collapsed;
+  hideLinkCard();
   openFormatDrawer('link');
   void nextTick(() => document.getElementById(`block-link-${props.pageId}`)?.focus({ preventScroll: true }));
 }
+function textElement(node: Node): Element | null { return node instanceof Element ? node : node.parentElement; }
+function insertLinkAt(anchor: HTMLElement, slash: boolean): void {
+  insertMenu.value = null;
+  insertQuery.value = '';
+  let line = anchor;
+  if (slash) line.replaceChildren(document.createElement('br'));
+  else if (!line.matches('p, h1, h2, h3, h4') || !isEmptyLine(line)) { line = blankElement('p'); anchor.after(line); }
+  placeCaretAtEnd(line);
+  startLinkEdit();
+}
+/** The colour of an existing link changes at once; that of a new one waits for its address. */
+function tintLink(color: string | null): void {
+  linkTint.value = color;
+  const root = rootElement();
+  const range = savedRange;
+  if (!root || !range || !selectedLink.value) return;
+  const links = Array.from(root.querySelectorAll('a')).filter((link) => range.intersectsNode(link) && linkAt(root, link));
+  history.remember(captureDocumentSelection(root));
+  for (const link of links) {
+    // Words that had a colour inside take the new one with the rest.
+    link.querySelectorAll<HTMLElement>('span[data-knote-text-color]').forEach((span) => {
+      delete span.dataset.knoteTextColor;
+      span.style.color = '';
+      if (!span.style.length) span.replaceWith(...Array.from(span.childNodes));
+    });
+    setLinkColor(link, color);
+  }
+  emitDocument(false, 'link-color');
+}
 function cancelLinkEdit(): void {
   closeFormatDrawers(true);
+}
+const linkCard = ref<{ link: HTMLAnchorElement; address: string; editable: boolean; position: Record<string, string> } | null>(null);
+let linkCardTimer: number | undefined;
+function hideLinkCard(delay = 0): void {
+  window.clearTimeout(linkCardTimer);
+  if (delay) linkCardTimer = window.setTimeout(() => { linkCard.value = null; }, delay);
+  else linkCard.value = null;
+}
+function placeLinkCard(link: HTMLAnchorElement): void {
+  const address = linkAddress(link.getAttribute('href') || '');
+  const root = rootElement();
+  if (!address || !root?.contains(link) || formatDrawer.value) return;
+  const rect = link.getClientRects()[0] ?? link.getBoundingClientRect();
+  const view = viewportBox();
+  const below = link.getBoundingClientRect().bottom + 6;
+  linkCard.value = {
+    link, address, editable: Boolean(linkAt(root, link)),
+    position: {
+      left: `${Math.max(view.left + 8, Math.min(rect.left, view.left + view.width - 328))}px`,
+      top: `${below + 44 > view.top + view.height ? rect.top - 46 : below}px`,
+    },
+  };
+}
+function showLinkCard(link: HTMLAnchorElement): void {
+  window.clearTimeout(linkCardTimer);
+  if (linkCard.value?.link !== link) linkCardTimer = window.setTimeout(() => { if (link.isConnected && !selecting.value) placeLinkCard(link); }, 350);
+}
+function editFromCard(edit: () => void): void {
+  const link = linkCard.value?.link;
+  hideLinkCard();
+  if (!link?.isConnected) return;
+  rootElement()?.focus({ preventScroll: true });
+  selectLink(link);
+  edit();
 }
 // The drawer keeps showing its last content while it folds away, so closing animates too.
 const shownDrawer = ref<'blocks' | 'color' | 'link' | null>(null);
@@ -1724,6 +1810,7 @@ function closeFormatDrawers(restoreFocus = false): void {
   formatBlocksOpen.value = false;
   colorMenuOpen.value = false;
   linkEditorOpen.value = false;
+  linkAlone.value = false;
   formatQuery.value = '';
   if (wasOpen && restoreFocus) restoreSelection();
   scheduleSelectionUpdate();
@@ -1767,6 +1854,14 @@ function applyColor(kind: 'text' | 'background', color: string | null): void {
       wrapper = node.parentElement?.closest<HTMLElement>(selector);
     }
   }
+  // A link that is selected whole changes with its line; a few of its words are coloured as any others.
+  const links = kind === 'text' ? new Set(nodes.map((node) => linkAt(root, node)).filter((link): link is HTMLAnchorElement => {
+    if (!link) return false;
+    const walker = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) { const node = walker.currentNode as Text; if (node.data && !nodes.includes(node)) return false; }
+    return true;
+  })) : new Set<HTMLAnchorElement>();
+  for (const link of links) setLinkColor(link, safeBlockColor(color));
   const next = document.createRange();
   next.setStart(nodes[0], 0);
   next.setEnd(nodes[nodes.length - 1], nodes[nodes.length - 1].length);
@@ -1799,11 +1894,21 @@ function applyColor(kind: 'text' | 'background', color: string | null): void {
     restoreSelection();
     emitDocument();
     scheduleSelectionUpdate();
-  } else if (safeColor) {
-    wrapSelected(kind === 'text' ? 'span' : 'mark', kind === 'text'
-      ? { 'data-knote-text-color': safeColor, style: `color:${safeColor}` }
-      : { 'data-knote-color': safeColor, style: `--knote-highlight-color:${safeColor}` });
+  } else if (safeColor && kind === 'background') {
+    wrapSelected('mark', { 'data-knote-color': safeColor, style: `--knote-highlight-color:${safeColor}` });
   } else {
+    for (const node of safeColor ? nodes : []) {
+      const link = linkAt(root, node);
+      if (link && links.has(link)) continue;
+      // Words with a size of their own keep it.
+      const sized = node.parentElement?.tagName === 'SPAN' && node.parentElement.childNodes.length === 1 ? node.parentElement : null;
+      const wrapper = sized ?? document.createElement('span');
+      if (!sized) { node.replaceWith(wrapper); wrapper.append(node); }
+      wrapper.dataset.knoteTextColor = safeColor!;
+      wrapper.style.color = safeColor!;
+    }
+    next.setStart(nodes[0], 0);
+    next.setEnd(nodes[nodes.length - 1], nodes[nodes.length - 1].length);
     restoreSelection();
     emitDocument();
     scheduleSelectionUpdate();
@@ -2332,7 +2437,7 @@ const INLINE_MARKDOWN: readonly { marker: string; tag: string; pattern: RegExp }
 ];
 /** Turns **bold**, *italic*, `code` and ~~strike~~ into formatting when the closing marker is typed. */
 function applyInlineMarkdown(data: string | null | undefined): boolean {
-  if (!data || !'*_`~'.includes(data)) return false;
+  if (!data || !'*_`~) '.includes(data)) return false;
   const root = rootElement();
   const selection = window.getSelection();
   if (!root || !selection?.rangeCount || !selection.isCollapsed) return false;
@@ -2340,6 +2445,17 @@ function applyInlineMarkdown(data: string | null | undefined): boolean {
   if (!(node instanceof Text) || !root.contains(node) || node.parentElement?.closest('pre, code, .knote-equation, summary')) return false;
   const offset = selection.anchorOffset;
   const before = node.data.slice(0, offset);
+  if (data === ')' || data === ' ') {
+    const typed = linkAt(root, node) ? null : typedLink(before);
+    if (!typed) return false;
+    history.remember(captureDocumentSelection(root));
+    const after = node.splitText(typed.end);
+    const link = createLink(typed.address, typed.text);
+    node.splitText(typed.start).replaceWith(link);
+    if (after.data) { selection.collapse(after, offset - typed.end); rememberSelection(); } else continueAfter(link);
+    emitDocument();
+    return true;
+  }
   for (const { marker, tag, pattern } of INLINE_MARKDOWN) {
     const match = pattern.exec(before);
     if (!match) continue;
@@ -2380,6 +2496,7 @@ function keepCaretComfortable(): void {
 }
 function handleEditorInput(event?: InputEvent): void {
   void nextTick(keepCaretComfortable);
+  hideLinkCard();
   const root = rootElement();
   if (!root || composing || event?.isComposing || renderingVersion) return;
   normalizeEditorDom(root);
@@ -2926,9 +3043,12 @@ function handleEditorKeydown(event: KeyboardEvent): void {
       return;
     }
     if (key === 'k' && !event.altKey) {
-      event.preventDefault();
       rememberSelection();
-      if (savedRange && !savedRange.collapsed) startLinkEdit();
+      // With the caret alone it is the search of the whole space, as in the rest of KNote.
+      const root = rootElement();
+      if (!root || !savedRange || (savedRange.collapsed && !linkAt(root, savedRange.startContainer))) return;
+      event.preventDefault();
+      startLinkEdit();
       return;
     }
     if (key === 'd' && !event.altKey) {
@@ -3063,14 +3183,16 @@ function handlePaste(event: ClipboardEvent): void {
     return;
   }
   const insideLink = (range.startContainer instanceof Element ? range.startContainer : range.startContainer.parentElement)?.closest('a');
-  const url = !insideLink && /^(?:https?:\/\/|www\.)[^\s]+$/i.test(plainText) ? safeLinkUrl(plainText) : null;
+  const url = !insideLink && /^(?:https?:\/\/|www\.)[^\s]+$/i.test(plainText) ? readAddress(plainText) : null;
   const sameLine = lineAt(root, range.startContainer) === lineAt(root, range.endContainer);
   if (url && !range.collapsed && sameLine && range.toString().trim()) {
-    wrapSelected('a', { href: url });
+    history.remember(captureDocumentSelection(root));
+    linkNodes(root, selectedTextNodes(trimmedSelection(root, range)), url, null);
+    emitDocument();
     return;
   }
   let blocks: Node[] = [];
-  if (url) blocks = [Object.assign(document.createElement('a'), { href: url, textContent: plainText })];
+  if (url) blocks = [createLink(url, pageTitle(url) ?? plainText)];
   else {
     const html = clipboard.getData('text/html');
     if (html) blocks = clipboardBlocks(html);
@@ -3132,9 +3254,14 @@ function handleEditorClick(event: MouseEvent): void {
   }
   const link = target.closest('a');
   if (link instanceof HTMLAnchorElement) {
-    const href = safeLinkUrl(link.getAttribute('href') || '');
     event.preventDefault();
-    if (href && (event.metaKey || event.ctrlKey || event.detail === 0)) window.open(href, '_blank', 'noopener,noreferrer');
+    const address = linkAddress(link.getAttribute('href') || '');
+    // With a finger the first tap shows where it leads; with Alt the caret goes inside to write.
+    if (touchInterface.value && event.detail) placeLinkCard(link);
+    else if (address && !event.altKey && (event.detail === 0 || window.getSelection()?.isCollapsed !== false)) {
+      hideLinkCard();
+      openAddress(address, event.ctrlKey || event.metaKey);
+    }
   }
 }
 function handleDisclosureToggle(event: Event): void {
@@ -3151,11 +3278,12 @@ function handleOutsidePointerDown(event: PointerEvent): void {
   } else if (event.pointerType === 'mouse' && deviceCanHover()) touchInterface.value = false;
   const target = event.target;
   if (!(target instanceof Element)) return;
+  if (!target.closest('.knote-link-card')) hideLinkCard();
   selectionPress = event.pointerType === 'mouse' && event.button === 0 && rootElement()?.contains(target)
     ? { x: event.clientX, y: event.clientY } : null;
   if (!target.closest('.knote-block-insert-menu, .knote-block-actions, .knote-mobile-bar')) closeInsertMenu();
-  if (!target.closest('.knote-format-panel, .knote-mobile-bar') && formatDrawer.value) closeFormatDrawers();
-  if (target.closest('[data-balsa="menu-list"], [data-balsa="popup-panel"], .knote-format-panel, .knote-mobile-bar, .knote-editor-control')) return;
+  if (!target.closest('.knote-format-panel, .knote-mobile-bar, [data-balsa-color-picker-popover]') && formatDrawer.value) closeFormatDrawers();
+  if (target.closest('[data-balsa="menu-list"], [data-balsa="popup-panel"], .knote-format-panel, [data-balsa-color-picker-popover], .knote-mobile-bar, .knote-editor-control')) return;
   selectionOpen.value = false;
   if (imagePickerOpen.value) cancelImageInsertion();
   if (shell.value?.contains(target)) {
@@ -3291,6 +3419,7 @@ onBeforeUnmount(() => {
   blockPointerDrag = null;
   imageResizeState = null;
   formatBlocksOpen.value = colorMenuOpen.value = linkEditorOpen.value = false;
+  hideLinkCard();
   paintHeldSelection();
   unmountTableBlocks();
   finishBlockDrag();
@@ -3469,11 +3598,12 @@ onBeforeUnmount(() => {
       :data-placement="toolbarPlacement"
       :data-expanded="formatDrawer ? 'true' : 'false'"
       :data-drawer="formatDrawer || undefined"
+      :data-alone="linkAlone || undefined"
       :style="toolbarPosition"
       @pointerdown.stop
       @keydown.esc.stop.prevent="formatDrawer ? closeFormatDrawers(true) : (selectionOpen = false)"
     >
-      <div v-if="!touchInterface" class="knote-format-row" role="toolbar" aria-label="Formato del texto seleccionado">
+      <div v-if="!touchInterface && !linkAlone" class="knote-format-row" role="toolbar" aria-label="Formato del texto seleccionado">
         <button type="button" class="knote-format-button knote-format-button--wide" :aria-expanded="formatBlocksOpen" aria-haspopup="listbox" title="Convertir en otro tipo de bloque, tamaño y alineación" @pointerdown.prevent @click="toggleFormatMenu">
           <span>{{ selectedBlockLabel }}</span><Icon :icon="ChevronDown" size="xs" class="knote-format-chevron" />
         </button>
@@ -3516,14 +3646,27 @@ onBeforeUnmount(() => {
             </div>
           </div>
           <form v-else-if="shownDrawer === 'link'" key="link" class="knote-format-link knote-format-drawer-content" novalidate @submit.prevent="applyLink">
-            <input :id="`block-link-${pageId}`" v-model="linkDraft" type="url" inputmode="url" aria-label="Dirección del enlace" placeholder="Pega o escribe un enlace…" :aria-invalid="linkInvalid" @input="linkInvalid = false" @keydown.esc.stop.prevent="cancelLinkEdit" />
+            <input :id="`block-link-${pageId}`" v-model="linkDraft" type="text" inputmode="url" autocomplete="off" spellcheck="false" aria-label="Dirección del enlace" placeholder="Pega una dirección o busca una página…" :aria-invalid="linkInvalid" @input="linkInvalid = false" @keydown.esc.stop.prevent="cancelLinkEdit" />
             <button type="submit" class="knote-format-button knote-format-button--accent" aria-label="Aplicar enlace" title="Aplicar"><Icon :icon="Check" size="sm" /></button>
             <button v-if="selectedLink" type="button" class="knote-format-button" aria-label="Quitar enlace" title="Quitar enlace" @pointerdown.prevent @click="removeLink"><Icon :icon="Unlink" size="sm" /></button>
-            <span v-if="linkInvalid" class="knote-link-error" role="alert">Escribe una dirección válida.</span>
+            <span v-if="linkInvalid" class="knote-link-error" role="alert">Escribe una dirección web, un correo o elige una página.</span>
+            <ul v-if="linkPages.length" class="knote-link-pages" aria-label="Páginas">
+              <li v-for="page in linkPages" :key="page.id"><Button variant="soft" color="neutral" size="sm" @click="linkDraft = '#' + page.id; applyLink()"><Icon :icon="FileText" size="xs" /><span>{{ page.title }}</span></Button></li>
+            </ul>
+            <div class="knote-format-swatches knote-link-colors" role="group" aria-label="Color del enlace">
+              <button v-for="option in LINK_COLORS" :key="option.id" type="button" class="knote-format-swatch" :style="{ color: option.color ?? 'var(--balsa-role-accent)' }" :aria-pressed="linkTint === option.color" :aria-label="'Enlace ' + option.label.toLowerCase()" :title="option.label" @pointerdown.prevent @click="tintLink(option.color)">A</button>
+            </div>
+            <ColorPicker :id="`link-color-${pageId}`" label="Otro color" accessible-label="Elegir otro color para el enlace" label-position="inside" size="sm" variant="glass" rounded="md" :model-value="linkTint ?? '#df5452'" @update:model-value="tintLink(safeBlockColor($event))" />
           </form>
         </div>
       </div>
     </div>
+
+    <LinkCard
+      v-if="linkCard" :address="linkCard.address" :editable="linkCard.editable" :style="linkCard.position"
+      @pointerenter="showLinkCard(linkCard.link)" @pointerleave="hideLinkCard(250)"
+      @edit="editFromCard(startLinkEdit)" @remove="editFromCard(removeLink)" @close="hideLinkCard()"
+    />
 
     <Transition name="knote-bar">
     <div

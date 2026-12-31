@@ -100,7 +100,7 @@ async function copy(color: string): Promise<void> {
   <figure v-else-if="type === 'video'" class="knote-c-video">
     <iframe v-if="playing && frame" :src="frame" :title="field('title') || 'Vídeo'" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" />
     <button v-else-if="frame" type="button" :aria-label="'Reproducir ' + (field('title') || 'el vídeo')" @click="playing = true"><img v-if="cover" :src="cover" alt="" loading="lazy" referrerpolicy="no-referrer"><i><Icon :icon="Play" size="lg" /></i></button>
-    <a v-else v-bind="linkTarget(field('url'))">Abrir el vídeo en {{ siteOf(field('url')) }}</a>
+    <a v-else class="knote-c-link" v-bind="linkTarget(field('url'))">Abrir el vídeo en {{ siteOf(field('url')) }}</a>
     <figcaption v-if="data.title">{{ data.title }}</figcaption>
   </figure>
 
@@ -152,7 +152,7 @@ async function copy(color: string): Promise<void> {
     </div>
 
     <div v-else-if="type === 'buttons'" class="knote-c-buttons" :data-align="data.align">
-      <a v-for="(item, index) in items" :key="index" class="knote-c-button" :data-style="item.style ?? 'soft'" :style="tint(item.color)" v-bind="linkTarget(item.url ?? '#')"><Icon v-if="iconOf(item.icon)" :icon="iconOf(item.icon)!" size="sm" />{{ item.title }}</a>
+      <a v-for="(item, index) in items" :key="index" class="knote-c-button" :data-style="item.style ?? 'soft'" :style="tint(item.color)" v-bind="linkTarget(item.url)"><Icon v-if="iconOf(item.icon)" :icon="iconOf(item.icon)!" size="sm" />{{ item.title }}</a>
     </div>
 
     <div v-else-if="type === 'badges'" class="knote-c-pills">

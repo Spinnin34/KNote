@@ -714,6 +714,33 @@ describe('MCP tools', () => {
     expect((await call('grade_exam', { id: plain })).text).toContain('ningún examen');
   });
 
+  it('links pages made together, keeps the colour of links and says which ones lead nowhere', async () => {
+    const { call } = await connect();
+    const made = (await call('create_pages', { pages: [
+      { title: 'Uno', key: 'uno', content: 'Ir a [dos](#dos){#338ced} y a [nada](/docs/a.md)\n\n:::buttons\n[{"title":"Dos","url":"#dos"}]\n:::' },
+      { title: 'Dos', key: 'dos', content: 'Volver a [uno](#uno), [web](example.com) y [otra](#page-perdida)' },
+    ] })).data;
+    const [one, two] = made.created.map((page: { id: string }) => page.id);
+    expect((await stored(one)).content).toContain(`<a href="#${two}" data-knote-text-color="#338ced" style="color:#338ced">dos</a>`);
+    expect((await stored(one)).content).toContain(`&quot;url&quot;:&quot;#${two}&quot;`);
+    expect((await stored(two)).content).toContain(`<a href="#${one}">uno</a>, <a href="https://example.com">web</a>`);
+    expect(made.notes).toEqual([expect.stringContaining('«/docs/a.md»'), expect.stringContaining('«page-perdida»')]);
+
+    const read = await call('read_page', { id: one });
+    expect(read.text).toContain(`[dos](#${two}){#338ced}`);
+    const fixed = await call('edit_content', { id: two, steps: [{ op: 'replace_text', find: '#page-perdida', replacement: '#' + one }] });
+    expect(fixed.data).toMatchObject({ replaced: 1 });
+    expect(fixed.data.notes).toBeUndefined();
+    expect((await call('edit_content', { id: two, steps: [{ op: 'append', markdown: '[mal](nada)' }] })).data.notes).toEqual([expect.stringContaining('«nada»')]);
+
+    const folder = (await call('create_pages', { pages: [{ type: 'folder', title: 'Carpeta', key: 'c' }, { title: 'A', key: 'a', parentKey: 'c', content: '[b](#b)' }, { title: 'B', key: 'b', parentKey: 'c' }] })).data.created;
+    await call('duplicate_page', { id: folder[0].id });
+    const pages = (await db().collection('pages').find({}).toArray()).map((item) => item.page as WorkspacePage);
+    const copy = pages.find((page) => page.title === 'Carpeta (copia)')!;
+    const [a, b] = ['A', 'B'].map((title) => pages.find((page) => page.parentId === copy.id && page.title === title)!);
+    expect(a.content).toContain(`href="#${b.id}"`);
+  });
+
   it('teaches with examples that work', async () => {
     const { client, call, names } = await connect();
     expect((await call('read_guide')).text).toContain('- whiteboards:');

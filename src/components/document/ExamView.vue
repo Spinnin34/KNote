@@ -55,7 +55,7 @@ function hand(): void {
       <RichText v-if="state !== 'open'" block class="knote-c-exam-note" :text="exam.feedback" />
       <p v-if="state === 'pending'" class="knote-c-exam-note">Quedan respuestas por leer. Compáralas con la respuesta modelo, o dile a tu IA «corrige el examen».</p>
       <footer>
-        <span>{{ state === 'open' ? `${count - missing} de ${count} contestadas` : `${number(exam.score ?? 0)} de ${number(exam.total ?? 0)} puntos` }}<template v-if="state === 'open' && summary"> · {{ number(summary.points) }} puntos</template></span>
+        <span>{{ state === 'open' ? `${count - missing} de ${count} contestadas` : `${number(exam.score ?? 0)} de ${number(exam.total ?? 0)} ${exam.total === 1 ? 'punto' : 'puntos'}` }}<template v-if="state === 'open' && summary"> · {{ number(summary.points) }} {{ summary.points === 1 ? 'punto' : 'puntos' }}</template></span>
         <span v-if="exam.minutes && state === 'open'" class="knote-c-clock" :data-over="left === 0 || undefined"><Icon :icon="Clock" size="xs" />{{ leftText || `${exam.minutes} min` }}</span>
         <template v-if="!readonly">
           <Button v-if="exam.minutes && !exam.started && state === 'open'" size="sm" variant="soft" color="neutral" :prefix-icon="Play" @click="emit('change', { ...exam, started: new Date().toISOString() })">Empezar</Button>

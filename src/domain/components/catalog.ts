@@ -1,3 +1,4 @@
+import { LINK, readAddress } from '../links.js';
 import { compileFormula, evaluateFormula } from '../database/formula.js';
 import { PAGE_ICON_IDS } from '../workspace/page-icon-ids.js';
 
@@ -325,9 +326,6 @@ const PIECE_DEPTH = 6;
 // ---- Checking
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-export function safeLink(value: string): string | null {
-  return /^(?:https?:\/\/|mailto:|tel:|#)[^\s"'<>]+$/i.test(value) ? value : null;
-}
 type Report = (problem: string) => void;
 
 function readField(field: FieldShape, raw: unknown, path: string, report: Report): unknown {
@@ -353,7 +351,7 @@ function readField(field: FieldShape, raw: unknown, path: string, report: Report
     case 'color': return typeof raw === 'string' && /^#[\da-f]{6}$/i.test(raw) ? raw.toLowerCase() : wrong('debe ser un color #rrggbb');
     case 'icon': return PAGE_ICON_IDS.includes(String(raw)) ? raw : wrong(`no existe el icono «${String(raw).slice(0, 40)}»`);
     case 'date': return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) && !Number.isNaN(Date.parse(raw)) ? raw : wrong('debe ser una fecha AAAA-MM-DD');
-    case 'link': return typeof raw === 'string' && raw.length <= 2_000 && safeLink(raw.trim()) ? raw.trim() : wrong('debe ser una dirección https, mailto: o #<id de página>');
+    case 'link': return (typeof raw === 'string' && readAddress(raw)) || wrong('debe ser una dirección web, un correo o #<id de página>');
     case 'image': return typeof raw === 'string' && raw.length <= 2_000 && /^(?:https:\/\/[^\s"'<>]+|knote-asset:[\da-f-]{20,64})$/i.test(raw) ? raw : wrong('debe ser una dirección https o knote-asset:<id>');
     case 'lines': {
       if (!Array.isArray(raw)) return wrong('debe ser una lista de textos');
@@ -504,5 +502,5 @@ export function componentText(data: ComponentData): string {
 
 /** Text without the marks of Markdown. */
 export function plainLine(value: string): string {
-  return value.replace(/\[([^\]]+)\]\([^)\s]+\)/g, '$1').replace(/(\*\*|~~|==|\+\+|`)(.+?)\1/g, '$2').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2');
+  return value.replace(LINK, '$1').replace(/<\/?(?:span|mark|u|br)\b[^<>]*>/gi, '').replace(/(\*\*|~~|==|\+\+|`)(.+?)\1/g, '$2').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1$2');
 }

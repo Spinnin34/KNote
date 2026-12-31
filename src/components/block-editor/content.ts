@@ -3,6 +3,7 @@ import { Lightbulb, Info, Pin, AlertTriangle, CheckCircle, FileText, LockKeyhole
 import { Lightbulb as LightbulbNode, Info as InfoNode, Pin as PinNode, AlertTriangle as AlertTriangleNode, CheckCircle as CheckCircleNode, FileText as FileTextNode, LockKeyhole as LockKeyholeNode, Target as TargetNode, Paperclip as PaperclipNode, Bell as BellNode, BookOpen as BookOpenNode, Compass as CompassNode, Settings as SettingsNode, FlaskConical as FlaskConicalNode, Heart as HeartNode, Tag as TagNode, MessageCircle as MessageCircleNode, Rocket as RocketNode, Link2 as Link2Node, Archive as ArchiveNode, type IconNode } from 'lucide';
 
 import { componentHtml, readComponent } from '@/domain/components/block';
+import { LINK, linkAddress, linkTag, readAddress, styleTag } from '@/domain/links';
 import { normalizeTableStyle, type TableStyle } from '@/domain/components/table-style';
 
 export const RICH_PREFIX = 'knote-rich-v1:';
@@ -44,17 +45,81 @@ export function escapeHtml(value: string): string {
   return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
 }
 
+const BARE = /(?<![\w/@])(?:https?:\/\/|www\.)[^\s<>"\ue000\ue001]+/gi;
+/** Addresses end before the signs of the sentence they are in. */
+function splitAddress(source: string): [string, string] {
+  let address = source;
+  for (;;) {
+    const next = address.replace(/(?:[.,;:!?'*]|~~|==|\+\+)+$/, '');
+    const closed = next.endsWith(')') && next.split(')').length > next.split('(').length ? next.slice(0, -1) : next;
+    if (closed === address) return [address, source.slice(address.length)];
+    address = closed;
+  }
+}
+
 /** One line of Markdown, always escaped first. */
 export function lineHtml(source: string): string {
-  let text = escapeHtml(source);
-  text = text.replace(/`([^`]+)`/g, '<code>$1</code>');
-  text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-  text = text.replace(/\*(.+?)\*/g, '<em>$1</em>');
+  // Code, links and tags are put away while the rest is read, so that their signs are not taken for bold or italics.
+  const kept: { html: string; raw: string }[] = [];
+  const keep = (html: string, raw = '') => `\ue000${kept.push({ html, raw }) - 1}\ue001`;
+  const raw = (value: string) => value.replace(/\ue000(\d+)\ue001/g, (_, at: string) => kept[Number(at)].raw);
+  const open: string[] = [];
+  let text = source.replace(/[\ue000\ue001]/g, '');
+  text = text.replace(/(?<!`)(`{1,2})(?!`)([\s\S]*?[^`])\1(?!`)|\\([\\`*_~+=[\](){}#<>|!.-])/g, (whole: string, _: string, code: string | undefined, sign: string | undefined) =>
+    keep(sign ? escapeHtml(sign) : '<code>' + escapeHtml(code!) + '</code>', sign ?? whole));
+  text = text.replace(new RegExp(`${LINK.source}|${BARE.source}`, 'gi'), (whole: string, label?: string, target?: string, color?: string) => {
+    if (label === undefined) {
+      const [shown, rest] = splitAddress(whole);
+      const address = readAddress(shown);
+      return address ? keep(linkTag(address) + escapeHtml(shown) + '</a>', shown) + rest : whole;
+    }
+    const address = linkAddress(raw(target!));
+    return address ? keep(linkTag(address, color)) + label + keep('</a>') : label;
+  });
+  text = text.replace(/<(\/?)(span|mark|u|br)\b([^<>]*)>/gi, (whole: string, closing: string, name: string, attributes: string) => {
+    const tag = name.toLowerCase();
+    if (closing) return open.at(-1) === tag ? keep(`</${open.pop()}>`) : keep(escapeHtml(whole));
+    const html = styleTag(tag, attributes);
+    if (html && tag !== 'br') open.push(tag);
+    return keep(html ?? escapeHtml(whole));
+  });
+  text = escapeHtml(text);
+  text = text.replace(/\*\*\*(?=\S)(.+?)(?<=\S)\*\*\*/g, '<strong><em>$1</em></strong>');
+  text = text.replace(/\*\*(?=\S)(.+?)(?<=\S)\*\*/g, '<strong>$1</strong>');
+  text = text.replace(/\*(?=\S)(.+?)(?<=\S)\*/g, '<em>$1</em>');
+  text = text.replace(/(?<![\p{L}\p{N}_])_([^\s_](?:[^_]*[^\s_])?)_(?![\p{L}\p{N}_])/gu, '<em>$1</em>');
   text = text.replace(/~~(.+?)~~/g, '<del>$1</del>');
   text = text.replace(/\+\+(.+?)\+\+/g, '<u>$1</u>');
   text = text.replace(/==(.+?)==/g, '<mark>$1</mark>');
-  text = text.replace(/\[([^\]]+)\]\(((?:https?:\/\/|mailto:|#page-)[^\s)]+)\)/g, '<a href="$2">$1</a>');
-  return text;
+  return text.replace(/\ue000(\d+)\ue001/g, (_, at: string) => kept[Number(at)].html) + open.reverse().map((tag) => `</${tag}>`).join('');
+}
+
+const ITEM = /^(\s*)(?:- \[([ xX])\]|[-*+•]|(\d+)\.)\s+(.*)$/;
+interface ListLine { indent: number; done?: boolean; number?: number; text: string }
+function readItem(line: string): ListLine | null {
+  const match = ITEM.exec(line);
+  if (!match) return null;
+  const [, space, box, number, text] = match;
+  return { indent: space.replace(/\t/g, '    ').length, text, ...(box === undefined ? {} : { done: box !== ' ' }), ...(number === undefined ? {} : { number: Number(number) }) };
+}
+/** What has more space in front hangs from the item above it. */
+function listHtml(lines: readonly ListLine[]): string {
+  const output: string[] = [];
+  let index = 0;
+  while (index < lines.length) {
+    const first = lines[index];
+    const alike = (line: ListLine) => (line.number === undefined) === (first.number === undefined) && (line.done === undefined) === (first.done === undefined);
+    const items: string[] = [];
+    while (index < lines.length && alike(lines[index])) {
+      const item = lines[index++];
+      const inside: ListLine[] = [];
+      while (index < lines.length && lines[index].indent > item.indent) inside.push(lines[index++]);
+      items.push((item.done === undefined ? '<li>' : `<li data-task="${item.done}"><input type="checkbox" aria-label="Tarea completada" contenteditable="false"${item.done ? ' checked' : ''}>`)
+        + lineHtml(item.text) + (inside.length ? listHtml(inside) : '') + '</li>');
+    }
+    output.push(first.number === undefined ? `<ul>${items.join('')}</ul>` : `<ol${Number.isSafeInteger(first.number) && first.number !== 1 ? ` start="${first.number}"` : ''}>${items.join('')}</ol>`);
+  }
+  return output.join('');
 }
 
 /** Paragraphs, lists, quotes and code written in Markdown. */
@@ -107,6 +172,8 @@ export function textHtml(source: string): string {
       output.push('<div class="knote-equation">' + escapeHtml(equation.join('\n')) + '</div>');
       continue;
     }
+    const formula = /^\$\$(.+)\$\$\s*$/.exec(line);
+    if (formula) { output.push('<div class="knote-equation">' + escapeHtml(formula[1].trim()) + '</div>'); index += 1; continue; }
     const heading = /^(#{1,4})\s+(.*)$/.exec(line);
     if (heading) { output.push(`<h${heading[1].length}>${lineHtml(heading[2])}</h${heading[1].length}>`); index += 1; continue; }
     if (/^>\s?/.test(line)) {
@@ -115,25 +182,15 @@ export function textHtml(source: string): string {
       output.push('<blockquote>' + textHtml(quote.join('\n')) + '</blockquote>');
       continue;
     }
-    if (/^(?:- \[[ xX]\]\s+|[-*+•]\s+|\d+\.\s+)/.test(line)) {
-      const ordered = /^\d+\.\s+/.test(line);
-      const checklist = /^- \[[ xX]\]\s+/.test(line);
-      const items: string[] = [];
-      while (index < lines.length && /^(?:- \[[ xX]\]\s+|[-*+•]\s+|\d+\.\s+)/.test(lines[index])
-        && /^\d+\.\s+/.test(lines[index]) === ordered && /^- \[[ xX]\]\s+/.test(lines[index]) === checklist) {
-        const task = /^- \[([ xX])\]\s+(.*)$/.exec(lines[index]);
-        const content = task ? task[2] : lines[index].replace(/^(?:[-*+•]\s+|\d+\.\s+)/, '');
-        items.push(task
-          ? `<li data-task="${task[1].toLowerCase() === 'x'}"><input type="checkbox" aria-label="Tarea completada" contenteditable="false"${task[1].toLowerCase() === 'x' ? ' checked' : ''}>${lineHtml(content)}</li>`
-          : `<li>${lineHtml(content)}</li>`);
-        index += 1;
-      }
-      const start = Number.parseInt(line, 10);
-      output.push(ordered ? `<ol${Number.isSafeInteger(start) && start !== 1 ? ` start="${start}"` : ''}>${items.join('')}</ol>` : `<ul>${items.join('')}</ul>`);
+    if (ITEM.test(line)) {
+      const items: ListLine[] = [];
+      for (let item = readItem(line); item; item = index < lines.length ? readItem(lines[index]) : null) { items.push(item); index += 1; }
+      output.push(listHtml(items));
       continue;
     }
-    const paragraph: string[] = [];
-    while (index < lines.length && lines[index].trim() && !/^(?:#{1,4}\s|```|:::columns\s+[2-5]$|:::toggle|\$\$|>\s?|(?:- \[[ xX]\]\s+|[-*+•]\s+|\d+\.\s+))/.test(lines[index])) paragraph.push(lines[index++]);
+    // The first line always counts: one that only looks like another block must not stop the reading.
+    const paragraph: string[] = [lines[index++]];
+    while (index < lines.length && lines[index].trim() && !/^(?:#{1,4}\s|```|:::columns\s+[2-5]$|:::toggle|\$\$|>\s?)/.test(lines[index]) && !ITEM.test(lines[index])) paragraph.push(lines[index++]);
     output.push('<p>' + lineHtml(paragraph.join('\n')).replaceAll('\n', '<br>') + '</p>');
   }
   return output.join('') || '<p><br></p>';
@@ -141,14 +198,6 @@ export function textHtml(source: string): string {
 
 const allowedTags = new Set(['P', 'DIV', 'DL', 'DT', 'DD', 'H1', 'H2', 'H3', 'H4', 'UL', 'OL', 'LI', 'BLOCKQUOTE', 'PRE', 'CODE', 'STRONG', 'B', 'EM', 'I', 'U', 'S', 'STRIKE', 'DEL', 'MARK', 'A', 'BR', 'HR', 'DETAILS', 'SUMMARY', 'INPUT', 'SPAN', 'FIGURE', 'FIGCAPTION', 'IMG']);
 const omittedTags = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT']);
-function safeHref(value: string): string | null {
-  if (!value.trim()) return null;
-  try {
-    const url = new URL(value, window.location.origin);
-    if (url.protocol === 'http:' || url.protocol === 'https:' || url.protocol === 'mailto:') return value;
-  } catch { /* The value is not a navigable URL. */ }
-  return null;
-}
 export function safeBlockColor(value: string | null | undefined): string | null {
   return value && /^#[\da-f]{6}$/i.test(value) ? value.toLowerCase() : null;
 }
@@ -400,8 +449,8 @@ function sanitizeElement(node: HTMLElement, children: string): string {
     return `<span class="knote-callout-icon" data-knote-icon="${icon}" contenteditable="false">${calloutGlyph(icon)}</span>`;
   }
   if (tag === 'A') {
-    const href = safeHref(node.getAttribute('href') || '');
-    return href ? `<a href="${escapeHtml(href)}">${children}</a>` : children;
+    const address = linkAddress(node.getAttribute('href') || '');
+    return address ? `${linkTag(address, node.dataset.knoteTextColor)}${children}</a>` : children;
   }
   if (tag === 'DIV' && node.classList.contains('knote-preview-columns')) {
     const rawCount = node.style.getPropertyValue('--knote-columns') || node.getAttribute('data-columns') || '2';

@@ -73,8 +73,24 @@ Only in KNote:
 | ==text== | highlight; <mark color="#ffec99">text</mark> picks the colour |
 | ++text++ | underline |
 | <span style="font-size:18pt;color:#e03131">text</span> | size and colour of the text |
+| [text](https://example.com){#338ced} | a link with a colour of its own. Without it, red |
 
 An image at half the width, with a caption: \`![description|50](https://… "caption")\`.
+
+### Links
+
+- They go to a web, \`mailto:\`, \`tel:\` or a page of KNote, \`[text](#page-id)\`, which opens in the same place. \`example.com\` and an e-mail are completed by themselves. Relative addresses such as \`/docs/a.md\` lead nowhere here: write them whole.
+- They are red. Leave them so unless the colour means something or the user asks; then put it right after the link, as above, also in tables and in the texts of components. Inside a coloured \`<span>\` they take its colour.
+- To link pages that you create in the same call, give each one a \`key\` and use \`#key\`, also in the \`url\` of a component. The order does not matter.
+- To correct only the address of a link, use replace_text with the old address in \`find\` and the new one in \`replacement\`.
+- The answer brings \`notes\` when a link could not be understood or its page does not exist. Fix it before finishing.
+
+\`\`\`json create_pages
+{ "pages": [
+  { "title": "Proyecto", "key": "inicio", "content": "Empieza por el [plan](#plan) o mira la [web](https://example.com){#338ced}." },
+  { "title": "Plan", "key": "plan", "content": "Volver al [proyecto](#inicio)." }
+] }
+\`\`\`
 
 Blocks open with ::: and always close with a line that is only \`:::\`, except the last two:
 
@@ -132,7 +148,7 @@ After the name of the table goes a JSON object, in the same line. Every option c
 | firstColumn, totals, compact | true: first column as headings, last row as totals, tighter rows |
 | widths, width | relative width of each column, \`[2,1,1]\`; percentage of the page |
 
-Align columns with \`:---:\` and \`---:\` (numbers to the right). Cells take **bold**, \`code\`, highlights and [links](https://example.com), also to pages: \`[text](#page-id)\`.
+Align columns with \`:---:\` and \`---:\` (numbers to the right). Cells take **bold**, \`code\`, highlights and [links](https://example.com), also to pages, \`[text](#page-id)\`, and with a colour of their own, \`[text](https://example.com){#338ced}\`.
 
 \`\`\`json edit_content
 { "id": "DOC_ID", "steps": [{ "op": "append", "markdown": ":::table Planes {\\"style\\":\\"zebra\\",\\"color\\":\\"#338ced\\",\\"totals\\":true,\\"cells\\":{\\"2,2\\":\\"#b2f2bb\\"}}\\n| Plan | Precio |\\n| --- | ---: |\\n| [Básico](https://example.com) | 5 € |\\n| Pro | 12 € |\\n| Total | 17 € |\\n:::" }] }
@@ -200,7 +216,7 @@ A component is a block of a document that is drawn from data. The user edits it 
 
 - What follows the name is its \`title\`. A component that is only a list can carry just the list: \`:::stats\`, \`[ … ]\`, \`:::\`.
 - The JSON must be strict: double quotes, no comments, \`\\n\` for line breaks. Any mistake is refused with what is wrong and where.
-- Texts take Markdown (bold, links, lists), titles are one line. \`url\` takes https, mailto: or #page-id. \`icon\` takes the names listed in the organising topic. \`image\` takes https or knote-asset:<id>.
+- Texts take Markdown (bold, lists, and links with their colour, \`[text](https://example.com){#338ced}\`), titles are one line. \`url\` takes https, mailto:, tel: or #page-id. \`icon\` takes the names listed in the organising topic. \`image\` takes https or knote-asset:<id>.
 - They work inside toggles, columns and the descriptions of tasks, and come out in PDF and in published pages.
 
 ## Which one
@@ -972,6 +988,8 @@ duplicate_page, then replace_text steps on the copy for its placeholders.`,
 | No existe la página / No tienes acceso | Wrong id, deleted, or no longer shared. Look for it with search or get_history |
 | No aparece «…» dentro de un mismo bloque | \`find\` must be the exact visible text, without marks and within one block. Copy it from read_page, or use replace |
 | El componente … no está bien | The message says which field, where and what it takes. Nothing was written: correct it and send it again |
+| Estos enlaces se quedaron en texto | Their address is relative or incomplete: write it whole, or use \`#page-id\` |
+| Hay enlaces a páginas que no existen | Look for the id with list_pages, or use \`#key\` if the page is created in the same call |
 | Falta cerrar el bloque ::: | A line that is only \`:::\` is missing |
 | No tiene la propiedad «…» | Create it first with update_database, or use the name in the message |
 | No tiene la opción / la columna / la vista «…» | The message lists the ones that exist. Use one of those names, or create it with update_database |

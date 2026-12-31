@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils';
 import { expect, it, vi } from 'vitest';
 import BlockEditor from './BlockEditor.vue';
+import { connectPages } from '@/lib/open-link';
 
 it('converts a selected list item into a table and preserves both list segments on save', async () => {
   const wrapper = mount(BlockEditor, {
@@ -163,5 +164,90 @@ it.each([['Encabezado 2', 'h2'], ['Lista con viñetas', 'li'], ['Centrar texto',
   } finally {
     vi.restoreAllMocks();
     wrapper.unmount();
+  }
+});
+
+async function editLink(html: string, select: (root: HTMLElement) => void) {
+  const { wrapper, editor } = mountEditor(html);
+  vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 180, 50, 20));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 180, 50, 20));
+  editor.element.focus();
+  select(editor.element);
+  document.dispatchEvent(new Event('selectionchange'));
+  await editor.trigger('keydown', { key: 'k', ctrlKey: true });
+  await vi.waitFor(() => expect(wrapper.find('.knote-format-link input').exists()).toBe(true));
+  const saved = () => String(wrapper.emitted('update:modelValue')?.at(-1)?.[0] ?? '');
+  const done = () => { vi.restoreAllMocks(); wrapper.unmount(); };
+  return { wrapper, editor, saved, done, input: wrapper.get<HTMLInputElement>('.knote-format-link input') };
+}
+it('makes one link of words with several formats, in the colour that was chosen', async () => {
+  const { wrapper, saved, done, input } = await editLink('<p>Ver <strong>la gran</strong> <em>guía</em> hoy</p>', (root) => {
+    const [strong, em] = [root.querySelector('strong')!.firstChild!, root.querySelector('em')!.firstChild!];
+    window.getSelection()?.setBaseAndExtent(strong, 3, em, 4);
+  });
+  try {
+    await wrapper.get('[aria-label="Enlace azul"]').trigger('click');
+    await input.setValue('example.com');
+    await wrapper.get('.knote-format-link').trigger('submit');
+    expect(saved()).toContain('<strong>la </strong><a href="https://example.com" data-knote-text-color="#5e87c9" style="color:#5e87c9"><strong>gran</strong> <em>guía</em></a> hoy');
+    expect(window.getSelection()?.toString()).toBe('gran guía');
+  } finally { done(); }
+});
+it('changes a whole link from a caret inside it, and gives it back its red', async () => {
+  const { wrapper, saved, done, input } = await editLink('<p>Ver <a href="https://a.com" data-knote-text-color="#5e87c9" style="color:#5e87c9">la guía</a></p>', (root) => {
+    window.getSelection()?.collapse(root.querySelector('a')!.firstChild, 2);
+  });
+  try {
+    expect(input.element.value).toBe('https://a.com');
+    await wrapper.get('[aria-label="Enlace rojo de knote"]').trigger('click');
+    expect(saved()).toContain('Ver <a href="https://a.com">la guía</a>');
+  } finally { done(); }
+});
+it('writes a new link from the menu of blocks, and refuses what is not an address', async () => {
+  const { wrapper, editor } = mountEditor('<p>Antes</p><p>x</p>');
+  vi.spyOn(Range.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 180, 50, 20));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(200, 180, 50, 20));
+  try {
+    const text = editor.get('p:nth-child(2)').element.firstChild as Text;
+    text.data = '/';
+    window.getSelection()?.collapse(text, 1);
+    editor.element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data: '/' }));
+    await vi.waitFor(() => expect(wrapper.findAll('[role="option"]').length).toBeGreaterThan(0));
+    await wrapper.findAll('[role="option"]').find((item) => item.text().startsWith('Enlace'))!.trigger('click');
+    await vi.waitFor(() => expect(wrapper.find('.knote-format-link input').exists()).toBe(true));
+    const input = wrapper.get<HTMLInputElement>('.knote-format-link input');
+    await input.setValue('no es nada');
+    await wrapper.get('.knote-format-link').trigger('submit');
+    expect(wrapper.find('.knote-link-error').exists()).toBe(true);
+    await input.setValue('https://www.example.com/guia');
+    await wrapper.get('.knote-format-link').trigger('submit');
+    expect(String(wrapper.emitted('update:modelValue')?.at(-1)?.[0])).toContain('<p>Antes</p><p><a href="https://www.example.com/guia">example.com/guia</a>');
+  } finally { vi.restoreAllMocks(); wrapper.unmount(); }
+});
+it('opens pages here and webs in their own tab with a click', async () => {
+  const { wrapper, editor } = mountEditor('<p><a href="#page-1">dentro</a> <a href="https://a.com">fuera</a></p>');
+  const opened = vi.fn();
+  const tab = vi.spyOn(window, 'open').mockReturnValue(null);
+  const disconnect = connectPages({ open: opened, title: () => null, find: () => [] });
+  try {
+    window.getSelection()?.removeAllRanges();
+    const [inside, outside] = editor.findAll('a');
+    await inside.trigger('click', { detail: 1 });
+    expect(opened).toHaveBeenCalledWith('page-1');
+    expect(tab).not.toHaveBeenCalled();
+    await outside.trigger('click', { detail: 1 });
+    expect(tab).toHaveBeenCalledWith('https://a.com', '_blank', 'noopener,noreferrer');
+  } finally { disconnect(); vi.restoreAllMocks(); wrapper.unmount(); }
+});
+it('turns a typed Markdown link or address into a link', async () => {
+  for (const [typed, data, html] of [['Ver [guía](example.com)', ')', 'Ver <a href="https://example.com">guía</a>'], ['Ver https://a.com. ', ' ', 'Ver https://a.com.'], ['Ver https://a.com/b ', ' ', 'Ver <a href="https://a.com/b">https://a.com/b</a>']]) {
+    const { wrapper, editor } = mountEditor('<p>x</p>');
+    try {
+      const text = editor.get('p').element.firstChild as Text;
+      text.data = typed;
+      window.getSelection()?.collapse(text, typed.length);
+      editor.element.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText', data }));
+      expect(String(wrapper.emitted('update:modelValue')?.at(-1)?.[0])).toContain(html);
+    } finally { wrapper.unmount(); }
   }
 });

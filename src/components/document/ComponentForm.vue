@@ -10,6 +10,7 @@ import Textarea from '@/components/ui/Textarea.vue';
 import PageIconPicker from '@/components/PageIconPicker.vue';
 import TonePicker from '@/components/workspace/database/TonePicker.vue';
 import { formOfPiece, newItem, PALETTE, pieceName, type FieldShape } from '@/domain/components/catalog';
+import { readAddress } from '@/domain/links';
 import { pageIconOptions } from '@/domain/workspace/page-icons';
 import type { Tone } from '@/domain/workspace/types';
 import { storeEntryImage } from '@/lib/entry-images';
@@ -32,6 +33,8 @@ function set(key: string, value: unknown): void {
   emit('change', next);
 }
 const written = (key: string) => String(props.value[key] ?? '');
+/** An address that leads nowhere is not kept: better to say it while it is written. */
+const lost = (key: string) => Boolean(written(key).trim()) && !readAddress(written(key));
 const toneOf = (key: string) => (written(key) || PALETTE[0]) as Tone;
 const numberOf = (value: string | number) => { const next = Number(String(value).replace(',', '.')); return String(value).trim() && Number.isFinite(next) ? next : undefined; };
 const linesOf = (value: string) => value.trim() ? value.split('\n') : undefined;
@@ -78,7 +81,7 @@ const pieceTitle = (item: Item) => [pieceName(item.piece), item.text].filter(Boo
 <template>
   <div class="knote-form">
     <div v-for="field in shown" :key="field.key" :data-small="small(field) || undefined" :data-field="field.key">
-      <Input v-if="field.type === 'line' || field.type === 'link' || field.type === 'date'" :id="`${id}-${field.key}`" :label="field.label" :type="field.type === 'date' ? 'date' : 'text'" :placeholder="field.type === 'link' ? WEB : undefined" variant="surface" autocomplete="off" :model-value="written(field.key)" @update:model-value="set(field.key, String($event))" />
+      <Input v-if="field.type === 'line' || field.type === 'link' || field.type === 'date'" :id="`${id}-${field.key}`" :label="field.label" :type="field.type === 'date' ? 'date' : 'text'" :placeholder="field.type === 'link' ? WEB : undefined" variant="surface" autocomplete="off" :status="field.type === 'link' && lost(field.key) ? 'unvalidated' : 'default'" status-message="Escribe una dirección web, un correo o #página. Así no se guardará." :model-value="written(field.key)" @update:model-value="set(field.key, String($event))" />
       <Input v-else-if="field.type === 'number'" :id="`${id}-${field.key}`" :label="field.label" type="number" step="any" :min="field.min" :max="field.max" :placeholder="field.fallback === undefined ? undefined : String(field.fallback)" variant="surface" :model-value="written(field.key)" @update:model-value="set(field.key, numberOf($event))" />
       <Textarea v-else-if="field.type === 'text'" :id="`${id}-${field.key}`" :label="field.label" variant="surface" :rows="2" auto-expand :max-height="320" resizable="none" :hint="value.kind === 'blanks' && field.key === 'text' ? 'Escribe cada hueco entre corchetes dobles: La capital es [[París]].' : undefined" :model-value="written(field.key)" @update:model-value="set(field.key, $event)" />
       <Textarea v-else-if="field.type === 'lines'" :id="`${id}-${field.key}`" :label="field.label" variant="surface" :rows="3" auto-expand resizable="none" :model-value="((value[field.key] as string[] | undefined) ?? []).join('\n')" @update:model-value="set(field.key, linesOf($event))" />
