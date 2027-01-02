@@ -26,6 +26,8 @@ interface WorkspacePersistenceOptions {
 }
 
 const cloudRetryDelays = [2_000, 5_000, 15_000, 30_000, 60_000];
+/** Undoing a deletion brings a page back, so its images outlive it for a while. */
+const IMAGE_GRACE_MS = 5 * 60_000;
 
 export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
   const { pages, todayTasks, databaseViewStates, snapshot, notify } = options;
@@ -42,6 +44,13 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
   let desktopSaveQueue: Promise<void> = Promise.resolve();
   let saveRevision = 0;
   let disposed = false;
+  /** Since when each stored image has not been used by any page. */
+  const unusedSince = new Map<string, number>();
+
+  function schedulePrune(delay = 250): void {
+    window.clearTimeout(assetPruneTimer);
+    assetPruneTimer = window.setTimeout(() => { void pruneUnusedBlockImages(); }, delay);
+  }
 
   async function pruneUnusedBlockImages(): Promise<void> {
     try {
@@ -69,7 +78,14 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
       }
       // Pages may have changed while the cloud cache was being read.
       collectPages(pages.value);
-      await Promise.all(stored.filter((id) => !referenced.has(id) && !isBlockImageRetained(id)).map(deleteBlockImage));
+      const now = Date.now();
+      const unused = new Set(stored.filter((id) => !referenced.has(id) && !isBlockImageRetained(id)));
+      for (const id of [...unusedSince.keys()]) if (!unused.has(id)) unusedSince.delete(id);
+      for (const id of unused) if (!unusedSince.has(id)) unusedSince.set(id, now);
+      const expired = [...unused].filter((id) => now - unusedSince.get(id)! >= IMAGE_GRACE_MS);
+      await Promise.all(expired.map(deleteBlockImage));
+      expired.forEach((id) => unusedSince.delete(id));
+      if (unusedSince.size && !disposed) schedulePrune(Math.max(0, Math.min(...unusedSince.values()) + IMAGE_GRACE_MS - Date.now()));
     } catch { /* Keep existing images if the browser cannot inspect IndexedDB. */ }
   }
 
@@ -116,8 +132,7 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
       void desktopSaveQueue.then(() => {
         if (revision !== saveRevision) return;
         saveState.value = 'saved';
-        if (assetPruneTimer !== undefined) window.clearTimeout(assetPruneTimer);
-        assetPruneTimer = window.setTimeout(() => { void pruneUnusedBlockImages(); }, 250);
+        schedulePrune();
       }).catch(() => {
         if (revision !== saveRevision) return;
         saveState.value = 'error';
@@ -145,8 +160,7 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
         if (result === 'synced') {
           cloudRetryIndex = 0;
           if (disposed) return;
-          if (assetPruneTimer !== undefined) window.clearTimeout(assetPruneTimer);
-          assetPruneTimer = window.setTimeout(() => { void pruneUnusedBlockImages(); }, 250);
+          schedulePrune();
         }
       }).catch(() => {
         if (revision !== saveRevision) return;
@@ -160,8 +174,7 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
       localStorage.setItem(PAGE_STORAGE_KEY, JSON.stringify(pages.value));
       localStorage.setItem(TASK_STORAGE_KEY, JSON.stringify(todayTasks.value));
       saveState.value = 'saved';
-      if (assetPruneTimer !== undefined) window.clearTimeout(assetPruneTimer);
-      assetPruneTimer = window.setTimeout(() => { void pruneUnusedBlockImages(); }, 250);
+      schedulePrune();
     } catch {
       saveState.value = 'error';
       if (previousState !== 'error') notify('No se pudo guardar', 'El almacenamiento local está lleno o no disponible. Libera espacio y vuelve a intentarlo.', 'destructive');

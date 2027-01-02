@@ -2,8 +2,11 @@ import { computed, ref } from 'vue';
 import { afterEach, expect, it, vi } from 'vitest';
 import { defaultPreferences } from '@/domain/workspace/constants';
 import type { WorkspacePage } from '@/domain/workspace/types';
+import * as blockImages from '@/lib/block-images';
 import type { CloudSaveResult } from './useCloudWorkspace';
 import { useWorkspacePersistence } from './useWorkspacePersistence';
+
+vi.mock('@/lib/cloud-cache', () => ({ listCloudLocalStates: async () => [] }));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -74,5 +77,30 @@ it('bounds automatic retries during a persistent outage', async () => {
     await vi.advanceTimersByTimeAsync(300_000);
     expect(persistCloud).toHaveBeenCalledTimes(6);
     expect(persistence.saveState.value).toBe('pending');
+  } finally { persistence.dispose(); }
+});
+
+it('keeps the images of a deleted page long enough to undo it, and frees them later', async () => {
+  vi.useFakeTimers();
+  const { pages, persistCloud, persistence } = createPersistence();
+  vi.spyOn(blockImages, 'listBlockImageIds').mockResolvedValue(['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa']);
+  const remove = vi.spyOn(blockImages, 'deleteBlockImage').mockResolvedValue();
+  persistCloud.mockResolvedValue('synced');
+  const page = { ...pages.value[0], banner: 'knote-asset:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' };
+  try {
+    pages.value = [];
+    persistence.persist();
+    await vi.advanceTimersByTimeAsync(60_000);
+    pages.value = [page];
+    persistence.persist();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(remove).not.toHaveBeenCalled();
+
+    pages.value = [];
+    persistence.persist();
+    await vi.advanceTimersByTimeAsync(4 * 60_000);
+    expect(remove).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    expect(remove).toHaveBeenCalledOnce();
   } finally { persistence.dispose(); }
 });
