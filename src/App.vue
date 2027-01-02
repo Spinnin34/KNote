@@ -520,6 +520,8 @@ function notify(title: string, description: string, color: ToastItem['color'] = 
     ...(action ? { actionLabel: action.label } : {}),
   }];
 }
+/** Something about what was pasted that is worth more than a glance. */
+function pasteNotice(title: string, description: string): void { notify(title, description, 'warning', { label: 'Entendido', run: () => undefined }); }
 function runToastAction(item: ToastItem): void {
   const action = toastActions.get(item.id);
   toastActions.delete(item.id);
@@ -1746,7 +1748,7 @@ onBeforeUnmount(() => {
             <Badge variant="outline" color="secondary" size="sm">CARPETA</Badge>
             <Textarea :id="'title-' + activePage.id" v-model="activePage.title" label="Nombre de la carpeta" placeholder="Nueva carpeta" :rows="1" auto-expand resizable="none" @keydown.enter="finishTitle" size="md" variant="surface" class="knote-title-field" @update:model-value="touchPage(activePage)" />
           </header>
-          <BlockEditor :key="activePage.id + '-folder-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Añade una nota sobre esta carpeta…" class="knote-folder-description" @update:model-value="touchPage(activePage)" />
+          <BlockEditor @notice="pasteNotice" :key="activePage.id + '-folder-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Añade una nota sobre esta carpeta…" class="knote-folder-description" @update:model-value="touchPage(activePage)" />
           <FolderContents :pages="pageChildren(activePage.id)" :all-pages="pages" :icon="pageIcon" :icon-color="pageIconColor" :type-label="(page) => pageTypeLabel(page.type)"
             :time="formatRelative" :banner="pageBannerStyle" :editable="!activeShared" @open="setActive" @create="openCreatePage('doc', activePage.id)" />
         </template>
@@ -1783,10 +1785,10 @@ onBeforeUnmount(() => {
           </header>
 
           <template v-if="activePage.type === 'doc'">
-            <BlockEditor ref="documentEditor" :key="activePage.id + '-document-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Empieza a escribir…" class="knote-document-editor" @update:model-value="touchPage(activePage)" />
+            <BlockEditor @notice="pasteNotice" ref="documentEditor" :key="activePage.id + '-document-content'" v-model="activePage.content" :page-id="activePage.id" placeholder="Empieza a escribir…" class="knote-document-editor" @update:model-value="touchPage(activePage)" />
           </template>
           <template v-else>
-            <BlockEditor :key="activePage.id + '-page-content'" v-model="activePage.content" :page-id="activePage.id" :placeholder="'Organiza aquí el trabajo y las ideas del proyecto…'" class="knote-page-summary-editor" @update:model-value="touchPage(activePage)" />
+            <BlockEditor @notice="pasteNotice" :key="activePage.id + '-page-content'" v-model="activePage.content" :page-id="activePage.id" :placeholder="'Organiza aquí el trabajo y las ideas del proyecto…'" class="knote-page-summary-editor" @update:model-value="touchPage(activePage)" />
 
             <template v-if="activePage.type === 'tasks'">
               <section class="knote-section knote-task-page">
@@ -1873,7 +1875,7 @@ onBeforeUnmount(() => {
 
             <section class="knote-inspector-section knote-entry-detail-content">
               <div class="knote-inspector-section-heading"><h2>Documento</h2><SaveCloud id="entry-save-state" :state="saveCloudState" :can-retry="!activeShared" :can-sign-in="!isDesktopRuntime()" @retry="persist()" @resolve="conflictDialogOpen = true" @sign-in="signInWithKarmancos" /></div>
-              <BlockEditor :key="'detail-' + detailEntry.id" :model-value="detailEntry.content || ''" :page-id="'detail-' + detailEntry.id" :live-entry="detailEntry.id" placeholder="Escribe o usa / para insertar un bloque…" class="knote-task-detail-editor" @update:model-value="updateDetailContent" />
+              <BlockEditor @notice="pasteNotice" :key="'detail-' + detailEntry.id" :model-value="detailEntry.content || ''" :page-id="'detail-' + detailEntry.id" :live-entry="detailEntry.id" placeholder="Escribe o usa / para insertar un bloque…" class="knote-task-detail-editor" @update:model-value="updateDetailContent" />
             </section>
           </div>
         </Card>

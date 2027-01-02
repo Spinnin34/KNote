@@ -40,7 +40,7 @@ import { mergeText } from '@/domain/live/text-merge';
 import { getBlockImage, retainBlockImage, saveBlockImage } from '@/lib/block-images';
 
 const props = defineProps<{ modelValue: string; pageId: string; placeholder?: string; liveEntry?: string }>();
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
+const emit = defineEmits<{ 'update:modelValue': [value: string]; notice: [title: string, description: string] }>();
 
 const editor = ref<HTMLElement | null>(null);
 const toolbar = ref<HTMLElement | null>(null);
@@ -3192,11 +3192,12 @@ function handlePaste(event: ClipboardEvent): void {
     return;
   }
   let blocks: Node[] = [];
+  let refused = false;
   if (url) blocks = [createLink(url, pageTitle(url) ?? plainText)];
   else {
     const html = clipboard.getData('text/html');
-    if (html) blocks = clipboardBlocks(html);
-    if (!blocks.length && plainTextValue) blocks = plainTextBlocks(plainTextValue);
+    if (html) blocks = clipboardBlocks(html, (notice) => { refused = notice.refused; emit('notice', notice.title, notice.description); });
+    if (!blocks.length && !refused && plainTextValue) blocks = plainTextBlocks(plainTextValue);
   }
   if (!blocks.length) return;
   if (!deleteCrossBlockSelection()) range.deleteContents();

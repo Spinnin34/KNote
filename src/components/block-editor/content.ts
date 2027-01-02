@@ -320,24 +320,49 @@ export function tableBlockHtml(data: EditorTableData): string {
   const placement = data.widthPercent ? ` style="--knote-table-width:${data.widthPercent}%;--knote-table-offset:${data.offsetPercent ?? 0}%"` : '';
   return `<div class="knote-table-block" contenteditable="false" data-knote-table="${escapeHtml(JSON.stringify(data))}"${placement}><br></div>`;
 }
-function tablePlaceholder(block: HTMLElement): string {
-  const data = block instanceof HTMLTableElement ? importedTableData(block) : tableDataFromBlock(block);
-  return tableBlockHtml(data);
+/** Rows and columns a table has, and the cells that are longer than a cell can be. */
+export function measureTable(table: HTMLTableElement): { rows: number; columns: number; longCells: number } {
+  const rows = Array.from(table.rows);
+  const header = tableHeader(table);
+  const tooLong = (cell: HTMLTableCellElement, limit: number) => (cell.textContent?.length ?? 0) > limit && readTableCell(cell).text.length > limit;
+  return {
+    rows: rows.length - (header ? 1 : 0),
+    columns: rows.reduce((width, row) => Math.max(width, row.cells.length), 0),
+    longCells: rows.reduce((count, row) => count + Array.from(row.cells).filter((cell) => tooLong(cell, row === header ? TABLE_LIMITS.header : TABLE_LIMITS.cell)).length, 0),
+  };
 }
-function importedTableData(table: HTMLTableElement): EditorTableData {
-  const headerRow = table.tHead?.rows[0] ?? (table.rows[0]?.cells[0]?.tagName === 'TH' ? table.rows[0] : null);
+function tableHeader(table: HTMLTableElement): HTMLTableRowElement | null {
+  return table.tHead?.rows[0] ?? (table.rows[0]?.cells[0]?.tagName === 'TH' ? table.rows[0] : null);
+}
+/** Where each part of a table starts. Those after the first one repeat the first column, to know which row is which. */
+function columnParts(width: number): number[][] {
+  const all = Array.from({ length: width }, (_, index) => index);
+  const parts = [all.slice(0, TABLE_LIMITS.columns)];
+  for (let start = TABLE_LIMITS.columns; start < width; start += TABLE_LIMITS.columns - 1) parts.push([0, ...all.slice(start, start + TABLE_LIMITS.columns - 1)]);
+  return parts;
+}
+/** A table that does not fit in one is shared out among several, with its header in all of them. */
+function importedTables(table: HTMLTableElement): EditorTableData[] {
+  const headerRow = tableHeader(table);
   const readRow = (row: HTMLTableRowElement) => Array.from(row.cells, readTableCell);
-  const rows = Array.from(table.rows).filter((row) => row !== headerRow).slice(0, TABLE_LIMITS.rows).map(readRow);
+  const rows = Array.from(table.rows).filter((row) => row !== headerRow).map(readRow);
   const headers = headerRow ? readRow(headerRow) : [];
-  const width = Math.min(TABLE_LIMITS.columns, Math.max(headers.length, ...rows.map((row) => row.length), 1));
-  return normalizeTableData({
-    caption: table.caption?.textContent,
-    headers: Array.from({ length: width }, (_, index) => headers[index]?.text ?? ''),
-    rows: rows.map((row) => row.map((cell) => cell.text)),
-    headerless: !headerRow,
-    headerHtml: headers.map((cell) => cell.html),
-    rowHtml: rows.map((row) => row.map((cell) => cell.html)),
-  });
+  const columns = columnParts(rows.reduce((width, row) => Math.max(width, row.length), Math.max(headers.length, 1)));
+  const starts = Array.from({ length: Math.max(1, Math.ceil(rows.length / TABLE_LIMITS.rows)) }, (_, index) => index * TABLE_LIMITS.rows);
+  const caption = table.caption?.textContent?.trim();
+  const total = starts.length * columns.length;
+  return starts.flatMap((start) => columns.map((part, index) => {
+    const number = start / TABLE_LIMITS.rows * columns.length + index + 1;
+    const body = rows.slice(start, start + TABLE_LIMITS.rows);
+    return normalizeTableData({
+      caption: caption && total > 1 ? `${caption.slice(0, 180)} (${number} de ${total})` : table.caption?.textContent,
+      headers: part.map((column) => headers[column]?.text ?? ''),
+      rows: body.map((row) => part.map((column) => row[column]?.text ?? '')),
+      headerless: !headerRow,
+      headerHtml: part.map((column) => headers[column]?.html),
+      rowHtml: body.map((row) => part.map((column) => row[column]?.html)),
+    });
+  }));
 }
 
 export function safeFontSize(value: string | null | undefined): number | undefined {
@@ -381,13 +406,13 @@ export function sanitizeNodes(nodes: NodeListOf<ChildNode> | ChildNode[]): strin
     if (!(node instanceof HTMLElement)) return '';
     const tag = node.nodeName.toUpperCase();
     if (omittedTags.has(tag)) return '';
-    if (node instanceof HTMLTableElement) return tablePlaceholder(node);
+    if (node instanceof HTMLTableElement) return importedTables(node).map(tableBlockHtml).join('');
     if (tag === 'DIV' && node.classList.contains('knote-component')) {
       const data = readComponent(node.dataset.knoteComponent, node.dataset.knoteData);
       return data ? componentHtml(data) : '';
     }
     if (!allowedTags.has(tag)) return sanitizeNodes(Array.from(node.childNodes));
-    if (tag === 'DIV' && node.classList.contains('knote-table-block')) return tablePlaceholder(node);
+    if (tag === 'DIV' && node.classList.contains('knote-table-block')) return tableBlockHtml(tableDataFromBlock(node));
     return sanitizeElement(node, sanitizeNodes(node.childNodes));
   }).join('');
 }

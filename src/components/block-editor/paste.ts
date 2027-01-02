@@ -1,5 +1,5 @@
 import { createTaskCheckbox } from '@/components/block-editor/block-factory';
-import { sanitizeNodes } from '@/components/block-editor/content';
+import { measureTable, sanitizeNodes, TABLE_LIMITS } from '@/components/block-editor/content';
 import { ensureLineContent, isCaretAtEnd, isEmptyLine, lineEnd, type CaretPoint } from '@/components/block-editor/editing';
 
 const blockSelector = 'p, h1, h2, h3, h4, ul, ol, dl, blockquote, pre, hr, details, figure, div, table';
@@ -13,9 +13,35 @@ function unwrap(element: Element): void {
   element.replaceWith(...Array.from(element.childNodes));
 }
 
+/** Cells a document can take in one go and still be comfortable to write in. */
+const PASTED_CELLS = 16_000;
+const number = new Intl.NumberFormat('es-ES');
+
+export interface PasteNotice { title: string; description: string; refused: boolean }
+
+/** What the person should know about the tables being pasted: that they were shared out, cut, or are too much for a document. */
+function tableNotice(body: HTMLElement): PasteNotice | null {
+  const tables = Array.from(body.querySelectorAll('table')).filter((table) => !table.parentElement?.closest('table')).map(measureTable);
+  const size = ({ rows, columns }: { rows: number; columns: number }) => `${number.format(rows)} filas y ${number.format(columns)} columnas`;
+  if (tables.reduce((total, { rows, columns }) => total + rows * columns, 0) > PASTED_CELLS) {
+    const biggest = tables.reduce((left, right) => right.rows * right.columns > left.rows * left.columns ? right : left);
+    return { refused: true, title: 'La tabla es demasiado grande para un documento', description: `Tiene ${size(biggest)}. No se ha pegado nada: guárdala como CSV e impórtala en una página de tipo Tabla.` };
+  }
+  const shared = tables.filter(({ rows, columns }) => rows > TABLE_LIMITS.rows || columns > TABLE_LIMITS.columns);
+  const longCells = tables.reduce((total, table) => total + table.longCells, 0);
+  const cut = longCells ? `${longCells === 1 ? 'Una celda tenía demasiado texto y se ha recortado' : `${number.format(longCells)} celdas tenían demasiado texto y se han recortado`} a ${number.format(TABLE_LIMITS.cell)} caracteres (${TABLE_LIMITS.header} en los encabezados).` : '';
+  if (shared.length) {
+    return { refused: false, title: 'Tabla repartida en varias', description: [`Tenía ${size(shared[0])}, y cada tabla de un documento admite ${TABLE_LIMITS.rows} y ${TABLE_LIMITS.columns}. Están todas las filas y columnas.`, cut].filter(Boolean).join(' ') };
+  }
+  return cut ? { refused: false, title: 'Texto recortado en la tabla', description: cut } : null;
+}
+
 /** Turns clipboard HTML into the same flat list of blocks the editor creates itself. */
-export function clipboardBlocks(html: string): Node[] {
+export function clipboardBlocks(html: string, tell: (notice: PasteNotice) => void = () => undefined): Node[] {
   const parsed = new DOMParser().parseFromString(html, 'text/html');
+  const notice = tableNotice(parsed.body);
+  if (notice) tell(notice);
+  if (notice?.refused) return [];
   // Browsers copy computed styles: pixel sizes and normal weights are not formatting the user chose.
   parsed.body.querySelectorAll<HTMLElement>('[style]').forEach((element) => {
     if (!/pt$/i.test(element.style.fontSize)) element.style.fontSize = '';
