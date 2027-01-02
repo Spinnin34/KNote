@@ -207,6 +207,28 @@ it('opens the space of the account without asking about the pages kept on the de
   } finally { app.unmount(); }
 });
 
+it.each([400, 413])('saves the other pages when the server refuses one with HTTP %s', async (status) => {
+  const { app, workspace, pages, snapshot, notify, cachedState } = openWorkspace([pageFixture('big'), pageFixture('small')]);
+  cloud.putPage.mockImplementation(async (page: WorkspacePage, revision: number) => {
+    if (page.id === 'big') throw new CloudRequestError('Es demasiado grande.', status);
+    return { revision: revision + 1 };
+  });
+  try {
+    await workspace.connect('account', snapshot, false);
+    pages.value.forEach((page) => { page.content = 'B'; });
+    await expect(workspace.flush()).resolves.toBe('pending');
+    await workspace.flush();
+    expect(workspace.status.value).toBe('pending');
+    expect(cachedState()?.pending).toBe(true);
+    expect(cachedState()?.baseSnapshot?.pages).toMatchObject([{ id: 'big', content: 'A' }, { id: 'small', content: 'B' }]);
+    expect(notify).toHaveBeenCalledOnce();
+
+    cloud.putPage.mockImplementation(async (_page: WorkspacePage, revision: number) => ({ revision: revision + 1 }));
+    pages.value[0].content = 'C';
+    await expect(workspace.flush()).resolves.toBe('synced');
+  } finally { app.unmount(); }
+});
+
 it('saves the text of every page when an image is missing, and uploads it if it turns up', async () => {
   const { app, workspace, pages, snapshot, notify } = openWorkspace([pageFixture('photo'), pageFixture('other')]);
   const image = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';

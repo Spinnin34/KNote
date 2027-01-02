@@ -129,6 +129,7 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
   let syncingPages: Map<string, WorkspacePage> | null = null;
   // Each problem is told once, not on every save.
   const reportedImages = new Set<string>();
+  const reportedPages = new Set<string>();
 
   function updateConflicts(items: CloudConflict[]): void {
     conflicts.value = items;
@@ -220,6 +221,7 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
         if (!base) throw new Error('No hay una revisión base para sincronizar.');
         const previousPages = syncingPages = pageMap(base);
         const nextPages = pageMap(snapshot);
+        let refused = false;
         for (const [pageId, page] of nextPages) {
           if (generation !== workspaceGeneration) return 'pending';
           const previous = previousPages.get(pageId);
@@ -229,12 +231,18 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
             if (generation !== workspaceGeneration) return 'pending';
             state.revisions[pageId] = result.revision;
             previousPages.set(pageId, JSON.parse(JSON.stringify(page)) as WorkspacePage);
+            reportedPages.delete(pageId);
             state.baseSnapshot = { ...state.baseSnapshot!, pages: [...previousPages.values()] };
             await writeCloudLocalState(state);
           } catch (error) {
             if (generation !== workspaceGeneration) return 'pending';
             if (error instanceof CloudConflictError) blockedPages.add(pageId);
-            else throw error;
+            else if (isRefused(error)) {
+              // It stays pending on this device, and the other pages go on.
+              refused = true;
+              if (!reportedPages.has(pageId)) notify('Una página no se pudo subir', `«${page.title || 'Sin título'}»: ${error.message} Las demás se guardan con normalidad.`, 'warning');
+              reportedPages.add(pageId);
+            } else throw error;
           }
         }
         for (const [pageId] of previousPages) {
@@ -292,9 +300,9 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
         // What others write in the meantime is already saved: it does not leave anything pending here.
         const settled = (value: CloudSnapshot) => JSON.stringify({ ...value, pages: (value.pages as WorkspacePage[]).filter((page) => !isLivePage(page.id)) });
         const pending = settled(currentSnapshot()) !== settled(snapshot);
-        status.value = pending ? 'syncing' : 'synced';
-        await saveStateLocally(pending);
-        return pending ? 'pending' : 'synced';
+        status.value = refused ? 'pending' : pending ? 'syncing' : 'synced';
+        await saveStateLocally(pending || refused);
+        return pending || refused ? 'pending' : 'synced';
       } catch (error) {
         if (generation !== workspaceGeneration) return 'pending';
         status.value = 'pending';
