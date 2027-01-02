@@ -7,6 +7,8 @@ import { acceptLiveSocket, liveSocket } from './live-socket.js';
 import { getDatabase } from './mongodb.js';
 
 const root = resolve('dist');
+/** Code of earlier builds: a tab that was open during a deployment still asks for it. */
+const retired = process.env.KNOTE_RETIRED_ASSETS ? resolve(process.env.KNOTE_RETIRED_ASSETS) : null;
 const origin = new URL(process.env.KARMANCOSID_REDIRECT_URI || 'http://localhost:3000').origin;
 const index = file(resolve(root, 'index.html'));
 if (!await index.exists()) throw Error('Run bun run build before starting KNote.');
@@ -30,8 +32,13 @@ async function respond(request: Request) {
   const connecting = path === '/conectar';
   const spa = path === '/' || /^\/carga\/?$/.test(path) || shared || connecting;
   if (!spa && !absolute.startsWith(root + sep)) return new Response(null, { status: 404 });
-  const asset = spa ? index : file(absolute);
-  if (!await asset.exists()) return new Response(null, { status: 404 });
+  let asset = spa ? index : file(absolute);
+  if (!await asset.exists()) {
+    const earlier = retired && decoded.startsWith('/assets/') ? resolve(retired, decoded.slice('/assets/'.length)) : null;
+    if (earlier?.startsWith(retired + sep)) asset = file(earlier);
+    // Without this the proxy may remember for a while that a file is missing.
+    if (!await asset.exists()) return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
+  }
   const headers = new Headers({
     'Content-Type': asset.type,
     'Cache-Control': shared ? 'private, no-store' : path.startsWith('/assets/') ? 'public, max-age=31536000, immutable'
@@ -80,5 +87,6 @@ const server = serve({
   error() { return new Response('Error interno.', { status: 500 }); },
 });
 console.log('KNote listening on port', server.port);
-void getDatabase().then(convertCalendars).then((count) => { if (count) console.log('Calendars turned into tables:', count); })
+// A build that is only being tried out does not touch the data.
+if (!process.env.KNOTE_TRIAL) void getDatabase().then(convertCalendars).then((count) => { if (count) console.log('Calendars turned into tables:', count); })
   .catch((error: unknown) => { console.error('[KNote] Calendars could not be converted', { errorType: error instanceof Error ? error.name : 'UnknownError' }); });
