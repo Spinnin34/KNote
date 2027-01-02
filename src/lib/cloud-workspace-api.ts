@@ -1,3 +1,4 @@
+import type { TrashItem } from '@/domain/workspace/trash';
 import type { WorkspacePage } from '@/domain/workspace/types';
 import type { CloudSnapshot } from '@/lib/cloud-cache';
 import { LIVE_CLIENT_HEADER } from '@/domain/live/protocol';
@@ -130,6 +131,18 @@ export function deleteCloudPage(pageId: string, revision: number): Promise<{ del
   return requestJson(`/api/workspace/pages/${encodeURIComponent(pageId)}`, {
     method: 'DELETE', body: JSON.stringify({ revision }),
   });
+}
+
+export async function fetchCloudTrash(): Promise<TrashItem[]> {
+  return (await requestJson<{ items: TrashItem[] }>('/api/workspace/trash')).items;
+}
+
+export async function fetchCloudTrashPage(pageId: string): Promise<WorkspacePage> {
+  return (await requestJson<{ page: WorkspacePage }>(`/api/workspace/trash/${encodeURIComponent(pageId)}`)).page;
+}
+
+export function purgeCloudTrash(ids: string[]): Promise<{ deleted: true }> {
+  return requestJson('/api/workspace/trash', { method: 'DELETE', body: JSON.stringify({ ids }) });
 }
 
 export function putCloudState(state: Pick<CloudSnapshot, 'todayTasks' | 'preferences' | 'databaseViewStates'>, revision: number): Promise<{ revision: number }> {

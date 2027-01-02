@@ -31,7 +31,7 @@ function matches(document: Doc, filter: Doc): boolean {
 
 /** The few MongoDB operations KNote uses, in memory, so that several accounts can be tried without a server. */
 export function createMemoryDatabase(unique: Record<string, string[]> = {
-  pages: ['owner', 'pageId'], collaborators: ['owner', 'pageId', 'member'], assets: ['owner', 'assetId'], user_state: ['owner'], shares: ['owner', 'pageId'],
+  pages: ['owner', 'pageId'], collaborators: ['owner', 'pageId', 'member'], assets: ['owner', 'assetId'], user_state: ['owner'], shares: ['owner', 'pageId'], trash: ['owner', 'pageId'],
 }): Db {
   const collections = new Map<string, Doc[]>();
   const collection = (name: string) => {

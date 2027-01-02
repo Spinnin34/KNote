@@ -50,6 +50,9 @@
 .knote-pages-list .knote-tree-actions { opacity: 1; pointer-events: auto; }
 .knote-pages-list .knote-tree-actions button { width: 2.5rem !important; height: 2.75rem !important; }
 .knote-pages-list .knote-tree-action svg { width: 1.15rem; height: 1.15rem; }
+.knote-pages-trash { display: flex; width: 100%; min-height: 2.95rem; align-items: center; gap: .75rem; margin-top: .5rem; padding: 0 .7rem; border: 0; border-radius: .8rem; background: none; color: var(--balsa-role-secondary); font-size: .95rem; font-weight: 480; }
+.knote-pages-trash svg { width: 1.15rem; height: 1.15rem; }
+.knote-pages-trash:active { background: var(--knote-hover-wash-strong); }
 .knote-pages-empty { padding: 2.2rem 1rem; color: var(--balsa-role-secondary); font-size: .88rem; text-align: center; }
 /* Typing: only the question and its answers. */
 html[data-keyboard] #knote-pages-sheet { top: auto; bottom: var(--knote-kb, 0px); height: calc(var(--knote-vh) - .5rem); }

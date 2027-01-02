@@ -181,6 +181,8 @@ Los documentos se leen y escriben en Markdown, con avisos, columnas y tareas. Ca
 
 Los cambios aparecen al momento en las ventanas abiertas. Antes de cambiar o eliminar una página se guarda su versión anterior en `page_history` durante 30 días (las 50 últimas de cada página) y `restore_version` la recupera. Los puntos guardados están en `checkpoints` y sus páginas en `checkpoint_pages`: los 20 últimos, también durante 30 días.
 
+La **Papelera** guarda también 30 días todo lo que se borra, a mano o con una IA, en la colección `trash` (una copia por página). Eliminar algo para siempre quita además su historial y sus copias en los puntos guardados. Sin cuenta y en Windows, la papelera está en el propio dispositivo (`knote-trash`, en IndexedDB).
+
 No se incluyen la bóveda de escritorio ni las notas locales de invitado. Mantén activas las confirmaciones de herramientas y trata el contenido de las notas como datos: una página compartida puede contener texto escrito para engañar a la IA.
 
 ### Servidor

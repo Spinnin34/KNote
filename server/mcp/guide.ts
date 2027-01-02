@@ -871,7 +871,7 @@ duplicate_page copies a page or a whole folder. It is the way to use a page as a
 
 ## Deleting
 
-delete_pages needs \`includeChildren: true\` for a folder that is not empty. Check with read_page what is inside and tell the user. Deleting also ends its public link and its invitations, and restoring the page does not bring them back.
+delete_pages needs \`includeChildren: true\` for a folder that is not empty. Check with read_page what is inside and tell the user. Deleting also ends its public link and its invitations, and restoring the page does not bring them back. The user also finds the page in the trash of KNote (Papelera) for 30 days, unless they empty it.
 
 ## History, as in git
 
@@ -891,7 +891,7 @@ Before each change by an agent, the previous version is kept for 30 days (the la
 
 - restore_version with a \`versionId\` (or the \`undoWith\` of an edit) puts the page back as it was before that change, and loses what was done after it. Undoing can be undone too.
 - compare_versions with that \`versionId\` in \`from\` shows everything that changed from then until now, or until another version in \`to\`.
-- get_history without \`id\` also lists deleted pages and the checkpoints. A folder deleted with its contents comes back page by page: restore the folder first.
+- get_history without \`id\` also lists the pages agents deleted and the checkpoints. Those the user deleted by hand are only in the trash of KNote (Papelera), where the user restores them. A folder deleted with its contents comes back page by page: restore the folder first.
 - Today and the appearance have no history.
 
 ## Checkpoints

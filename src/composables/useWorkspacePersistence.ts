@@ -9,6 +9,7 @@ import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
 import { isDesktopRuntime, isDesktopVaultReady, saveDesktopWorkspace } from '@/lib/desktop-vault';
 import { listCloudLocalStates } from '@/lib/cloud-cache';
 import { pageAssetIds } from '@/lib/page-assets';
+import { listTrashPages } from '@/lib/trash-store';
 import type { CloudSaveResult } from '@/composables/useCloudWorkspace';
 
 interface WorkspacePersistenceOptions {
@@ -76,6 +77,7 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
           collectPages(cloudState.baseSnapshot?.pages);
         }
       }
+      collectPages((await listTrashPages()).map(({ page }) => page));
       // Pages may have changed while the cloud cache was being read.
       collectPages(pages.value);
       const now = Date.now();

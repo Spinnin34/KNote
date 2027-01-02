@@ -43,6 +43,7 @@ import ShortcutsDialog from '@/components/workspace/ShortcutsDialog.vue';
 import PageEntryDialog from '@/components/workspace/PageEntryDialog.vue';
 import DeleteEntryDialog from '@/components/workspace/DeleteEntryDialog.vue';
 import DatabaseWorkspace from '@/components/workspace/DatabaseWorkspace.vue';
+import TrashDialog from '@/components/workspace/TrashDialog.vue';
 import CloudConflictDialog from '@/components/workspace/CloudConflictDialog.vue';
 import SaveCloud, { type SaveCloudState } from '@/components/workspace/SaveCloud.vue';
 import PageShareDialog from '@/components/workspace/PageShareDialog.vue';
@@ -70,6 +71,7 @@ import { announce } from '@/lib/accessibility';
 import { setStartupSplash } from '@/lib/startup-splash';
 import { getDesktopVaultError, isDesktopRuntime } from '@/lib/desktop-vault';
 import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
+import type { TrashGroup, TrashItem } from '@/domain/workspace/trash';
 import type { ImportedPdf } from '@/lib/pdf-import';
 import type { PreparedWorkspaceTransfer } from '@/lib/workspace-transfer';
 import type { DatabaseViewState, PageEntry, PageType, SidebarMode, TaskPriority, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
@@ -79,6 +81,7 @@ import { withoutCalendarType, type NewPageKind } from '@/domain/workspace/calend
 import { entryTags, normalizeDatabaseViewStates, normalizePages, normalizePreferences, normalizeTodayTasks, readPages, readPreferences, readTodayTasks, readDatabaseViewStates } from '@/domain/workspace/normalizers';
 import { useWorkspacePersistence } from '@/composables/useWorkspacePersistence';
 import { useCloudWorkspace } from '@/composables/useCloudWorkspace';
+import { useTrash } from '@/composables/useTrash';
 import { useAgentActivity, type Agent } from '@/composables/useAgentActivity';
 import { playScene, readScene, type Tour } from '@/lib/agent-motion';
 import { useLiveCollaboration } from '@/composables/useLiveCollaboration';
@@ -164,6 +167,7 @@ const accountModalOpen = ref(false);
 /** Turns on after visiting Karmancos ID: KNote keeps the profile it received when signing in. */
 const profileMayHaveChanged = ref(false);
 const dataTransferOpen = ref(false);
+const trashOpen = ref(false);
 const entryModalOpen = ref(false);
 const entryTitle = ref('');
 const entryTag = ref('');
@@ -194,7 +198,7 @@ const quickCapture = ref('');
 const commandOpen = ref(false);
 const documentEditor = ref<{ focusEnd: () => void } | null>(null);
 // The phone navigation is a modal layer of its own: it has to leave before another dialog can be used.
-watch([createModalOpen, preferencesOpen, commandOpen, accountModalOpen], (open) => { if (open.some(Boolean)) mobileSidebarOpen.value = false; });
+watch([createModalOpen, preferencesOpen, commandOpen, accountModalOpen, trashOpen], (open) => { if (open.some(Boolean)) mobileSidebarOpen.value = false; });
 const commandQuery = ref('');
 watch(commandOpen, (open) => { if (open) commandQuery.value = ''; });
 watch(pageContextMenuOpen, (open) => { if (!open) scheduleSidebarClose(true); });
@@ -202,7 +206,7 @@ const toasts = ref<readonly ToastItem[]>([]);
 const shareDialogOpen = ref(false);
 const conflictDialogOpen = ref(false);
 let clockTimer: number | undefined;
-useBackToClose([entryInspectorOpen, mobileSidebarOpen, accountModalOpen, preferencesOpen, shortcutsOpen, dataTransferOpen, createModalOpen, entryModalOpen, shareDialogOpen, pdfDialogOpen, commandOpen, deleteEntryModalOpen]);
+useBackToClose([entryInspectorOpen, mobileSidebarOpen, accountModalOpen, preferencesOpen, shortcutsOpen, dataTransferOpen, trashOpen, createModalOpen, entryModalOpen, shareDialogOpen, pdfDialogOpen, commandOpen, deleteEntryModalOpen]);
 let toastCounter = 0;
 let removeDesktopCloseListener: (() => void) | undefined;
 let desktopCloseInProgress = false;
@@ -499,6 +503,7 @@ const commandGroups = computed(() => [
   ] },
   { id: 'help', label: 'Ayuda y ajustes', items: [
     { id: 'open:shortcuts', label: 'Atajos de teclado', keywords: ['ayuda', 'teclas', 'accesibilidad'], icon: Keyboard },
+    { id: 'open:trash', label: 'Papelera', keywords: ['borrado', 'eliminado', 'recuperar', 'restaurar', 'deshacer'], icon: Trash2 },
     { id: 'open:settings', label: 'Ajustes y accesibilidad', keywords: ['contraste', 'tamaño', 'letra', 'animaciones', 'lectura'], icon: Settings },
   ] },
 ]);
@@ -654,6 +659,18 @@ const {
   enabled: persistenceEnabled, cloudActive: cloudWorkspace.active, persistCloud: (serialized) => { live.touchOwnPages(); return cloudWorkspace.flush(serialized); },
   onTouch: (page) => live.touched(page.id),
 });
+const trash = useTrash({
+  pages, cloudActive: cloudWorkspace.active, notify,
+  flush: () => { flushPendingChanges(); return cloudWorkspace.flush(); },
+  restore: (found) => restorePages(found), freed: () => { void pruneUnusedBlockImages(); },
+});
+watch(trashOpen, (open) => { if (open) void trash.load(); });
+async function restoreFromTrash(group: TrashGroup): Promise<void> {
+  if (await trash.bringBack(group) && !trash.groups.value.length) trashOpen.value = false;
+}
+function trashIcon(item: TrashItem): LucideIcon {
+  return pageIconOptions.find((option) => option.id === item.icon)?.icon ?? pageTypeIcon(item.type);
+}
 async function resolveCloudChoice(choice: 'cloud' | 'local' | 'both'): Promise<void> {
   if (cloudConflict.value && await cloudWorkspace.resolveConflict(cloudConflict.value.id, choice)) persist();
 }
@@ -923,7 +940,7 @@ function toggleFavorite(page: WorkspacePage): void {
   queueSave();
   notify(page.favorite ? 'Añadido a favoritos' : 'Quitado de favoritos', page.title || 'Sin título', 'success', undefined, 'favorite');
 }
-/** Every page type can be deleted. Nothing is lost for good until the undo toast disappears. */
+/** Every page type can be deleted. It can be undone right away, and brought back from the trash for a month. */
 function deletePage(page: WorkspacePage): void {
   if (isSharedPageId(page.id)) return;
   const removedIds = descendantPageIds(pages.value, page.id);
@@ -931,11 +948,12 @@ function deletePage(page: WorkspacePage): void {
   pages.value = pages.value.filter((item) => !removedIds.has(item.id));
   if (removedIds.has(selectedId.value)) setActive('home');
   if (detailPageId.value && removedIds.has(detailPageId.value)) entryInspectorOpen.value = false;
+  void trash.keep(removed);
   persist();
   const extra = removed.length - 1;
   notify(
     page.type === 'folder' ? 'Carpeta eliminada' : 'Página eliminada',
-    (page.title || 'Sin título') + (extra > 0 ? ` y ${extra === 1 ? 'la página que contenía' : extra + ' páginas que contenía'}` : ''),
+    (page.title || 'Sin título') + (extra > 0 ? ` y ${extra === 1 ? 'la página que contenía' : extra + ' páginas que contenía'}` : '') + ' · Está en la papelera',
     'info',
     { label: 'Deshacer', run: () => restorePages(removed) },
   );
@@ -946,7 +964,8 @@ function restorePages(removed: readonly WorkspacePage[]): void {
   if (!restored.length) return;
   pages.value = [...pages.value, ...restored];
   persist();
-  notify('Página restaurada', restored[0].title || 'Sin título');
+  const extra = restored.length - 1;
+  notify(extra ? `${restored.length} páginas restauradas` : 'Página restaurada', restored[0].title || 'Sin título', 'success', { label: 'Abrir', run: () => setActive(restored[0].id) });
 }
 function duplicatePage(page: WorkspacePage): void {
   const timestamp = Date.now();
@@ -1180,7 +1199,10 @@ async function importWorkspaceTransfer(transfer: PreparedWorkspaceTransfer): Pro
   }
   try {
     for (const asset of transfer.assets) await saveBlockImage(asset.blob, asset.id);
-    pages.value = [...normalizePages(rawPages), ...pages.value.filter((page) => isSharedPageId(page.id))];
+    const arriving = normalizePages(rawPages);
+    const arrivingIds = new Set(arriving.map((page) => page.id));
+    await trash.keep(ownPages(pages.value).filter((page) => !arrivingIds.has(page.id)));
+    pages.value = [...arriving, ...pages.value.filter((page) => isSharedPageId(page.id))];
     todayTasks.value = normalizeTodayTasks(rawTasks);
     preferences.value = normalizePreferences(rawPreferences);
     databaseViewStates.value = normalizeDatabaseViewStates(transfer.snapshot.databaseViewStates);
@@ -1201,7 +1223,7 @@ async function importWorkspaceTransfer(transfer: PreparedWorkspaceTransfer): Pro
 function onCommandSelect(item: { id: string }): void {
   if (item.id.startsWith('open:')) {
     commandOpen.value = false;
-    (item.id === 'open:settings' ? preferencesOpen : shortcutsOpen).value = true;
+    (item.id === 'open:settings' ? preferencesOpen : item.id === 'open:trash' ? trashOpen : shortcutsOpen).value = true;
     return;
   }
   if (item.id.startsWith('today:')) {
@@ -1479,6 +1501,9 @@ onBeforeUnmount(() => {
         </div>
       </template>
       <template #footer>
+        <div class="knote-side-shortcuts knote-side-shortcuts--end">
+          <Button variant="soft" color="neutral" size="sm" :prefix-icon="Trash2" aria-haspopup="dialog" @click="trashOpen = true">Papelera</Button>
+        </div>
         <div class="knote-workspace-heading knote-workspace-heading--footer">
           <Button
             v-if="!isDesktopRuntime()"
@@ -1634,6 +1659,8 @@ onBeforeUnmount(() => {
           :contacts="liveContacts" @changed="live.refresh()" @leave="leavePage(activePage)" />
       </template>
     </PageShareDialog>
+    <TrashDialog v-model="trashOpen" :groups="trash.groups.value" :loading="trash.loading.value" :failure="trash.failure.value" :busy="trash.busy.value"
+      :icon-of="trashIcon" :ago="formatRelative" @restore="restoreFromTrash" @purge="trash.purge" @retry="trash.load()" />
     <CloudConflictDialog
       v-model="conflictDialogOpen"
       :conflict="cloudConflict"
@@ -1873,6 +1900,7 @@ onBeforeUnmount(() => {
         :ancestors="activeAncestorIds"
         :account="{ name: isDesktopRuntime() ? 'Mi espacio' : accountTriggerName, status: accountStatus.label, state: accountStatus.state, initials: karmancosProfile ? karmancosInitials : 'K', picture: karmancosProfile?.picture ?? undefined, canOpen: !isDesktopRuntime() }"
         @open="(id) => onSidebarSelect({ id })"
+        @trash="trashOpen = true"
         @menu="openSidebarPageMenu"
         @add="(item) => openCreatePage('doc', item.id)"
         @home="goHome"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { House, Search, Settings, SquarePen, X } from '@lucide/vue';
+import { House, Search, Settings, SquarePen, Trash2, X } from '@lucide/vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import SidebarTree from '@/components/SidebarTree.vue';
 import Avatar from '@/components/ui/Avatar.vue';
@@ -14,7 +14,7 @@ const props = defineProps<{
   ancestors: readonly string[];
   account: { name: string; status: string; state: string; initials: string; picture?: string; canOpen: boolean };
 }>();
-const emit = defineEmits<{ open: [id: string]; menu: [item: SidebarItem, point: { x: number; y: number }]; add: [item: SidebarItem]; home: []; create: []; account: []; settings: [] }>();
+const emit = defineEmits<{ open: [id: string]; menu: [item: SidebarItem, point: { x: number; y: number }]; add: [item: SidebarItem]; home: []; create: []; account: []; settings: []; trash: [] }>();
 const model = defineModel<boolean>({ default: false });
 
 const query = ref('');
@@ -97,6 +97,7 @@ function openFirst(): void {
           @select="toggle" @open="open" @menu="(item, point) => emit('menu', item, point)" @add="emit('add', $event)"
         />
         <p v-else class="knote-pages-empty" role="status">{{ query.trim() ? 'Ninguna página se llama así.' : 'Aún no hay páginas.' }}</p>
+        <button v-if="!query.trim()" type="button" class="knote-pages-trash" @click="emit('trash')"><Icon :icon="Trash2" />Papelera</button>
       </nav>
     </div>
   </Drawer>

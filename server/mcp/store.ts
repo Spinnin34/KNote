@@ -12,6 +12,7 @@ import type { KarmancosProfile } from '../karmancos-auth.js';
 import { inOrder } from '../live-hub.js';
 import { editablePage, forgetPageSharing, knownProfile, library, pageReplaced, personId, sharingChanged, workspaceChanged } from '../live.js';
 import { getDatabase } from '../mongodb.js';
+import { moveToTrash } from '../trash.js';
 import { summarize } from './changes.js';
 import { ToolError } from './errors.js';
 import { MarkdownError } from './markdown.js';
@@ -169,7 +170,7 @@ export async function insertPages(session: Session, pages: WorkspacePage[], revi
   workspaceChanged(session.owner);
 }
 
-/** Deletes own pages. Each one can be brought back from the history. */
+/** Deletes own pages. Each one can be brought back from the history, or by the user from the trash. */
 export async function deletePages(session: Session, ids: readonly string[]): Promise<{ id: string; title: string; versionId: string }[]> {
   const db = await getDatabase();
   const { owner } = session;
@@ -180,6 +181,7 @@ export async function deletePages(session: Session, ids: readonly string[]): Pro
         const current = await pagesOf(db).findOne({ owner, pageId });
         if (!current) return;
         const versionId = await remember(db, session, current, 'delete_pages', null);
+        await moveToTrash(db, current, session.agent?.name);
         const { deletedCount } = await pagesOf(db).deleteOne({ owner, pageId, revision: current.revision });
         if (!deletedCount) { await historyOf(db).deleteOne({ _id: versionId }); continue; }
         await stopSharingPage(owner, pageId);

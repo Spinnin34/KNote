@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Collection } from 'mongodb';
 import { deviceSaved, forgetPageSharing, pageReplaced, sharingChanged } from './live.js';
 import { getDatabase } from './mongodb.js';
+import { handleTrashRoute, moveToTrash } from './trash.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId, safePage, sameJson } from './cloud-http.js';
 
 export type StoredPage = { owner: string; pageId: string; page: Record<string, unknown>; revision: number; updatedAt: number };
@@ -187,6 +188,7 @@ export async function deletePage(request: Request, pageId: string): Promise<Resp
     });
     return cloudResponse({ error: 'La página cambió en otro dispositivo.', conflictId, cloudVersion: current.page, cloudRevision: current.revision }, 409);
   }
+  await moveToTrash(db, current);
   const result = await pages.deleteOne({ owner: profile.subject, pageId, revision: current.revision });
   if (result.deletedCount === 0) {
     const latest = await pages.findOne({ owner: profile.subject, pageId });
@@ -371,6 +373,7 @@ export async function resolveConflict(request: Request, conflictId: string): Pro
       const localPage = localVersion;
       if (localPage === null && choice === 'local') {
         if (current) {
+          await moveToTrash(db, current);
           const deleted = await pages.deleteOne({ owner: profile.subject, pageId: conflict.pageId, revision: current.revision });
           if (!deleted.deletedCount) {
             const latest = await pages.findOne({ owner: profile.subject, pageId: conflict.pageId });
@@ -462,6 +465,7 @@ export async function resolveConflict(request: Request, conflictId: string): Pro
 
 export async function handleWorkspaceRoute(request: Request, path: string): Promise<Response | null> {
   const parts = path.split('/').filter(Boolean);
+  if (parts[1] === 'workspace' && parts[2] === 'trash') return handleTrashRoute(request, path);
   if (path === '/api/workspace' && request.method === 'GET') return getWorkspace(request);
   if (path === '/api/workspace/state' && request.method === 'PUT') return saveWorkspaceState(request);
   if (path === '/api/workspace/import' && request.method === 'POST') return mergeLocalWorkspace(request);

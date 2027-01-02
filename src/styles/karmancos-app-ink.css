@@ -49,6 +49,8 @@
 :is(.knote-shell, .knote-drawer-header) .knote-side-shortcuts > [data-balsa="button"] svg { color: var(--knote-icon); }
 :is(.knote-shell, .knote-drawer-header) .knote-side-shortcuts > [data-balsa="button"]:hover { background: var(--knote-hover-wash); color: var(--balsa-role-foreground); }
 :is(.knote-shell, .knote-drawer-header) .knote-side-shortcuts > [data-balsa="button"][aria-current="page"] { background: var(--knote-hover-wash-strong); color: var(--balsa-role-foreground); font-weight: 560; }
+.knote-side-shortcuts--end { width: 100%; padding: 0 0 .4rem; }
+footer:has(> .knote-side-shortcuts--end) { flex-wrap: wrap; }
 .knote-sidebar > nav { padding-top: 1.1rem !important; }
 
 /* "You are here": the row is lit and its icon takes the ink. Nothing moves under the pointer. */

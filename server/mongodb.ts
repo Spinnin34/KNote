@@ -68,6 +68,10 @@ export async function getDatabase(): Promise<Db> {
       db.collection('page_history').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection('page_history').createIndex({ owner: 1, pageId: 1, createdAt: -1 }),
       db.collection('page_history').createIndex({ owner: 1, createdAt: -1 }),
+      // Deleted pages, until they are brought back or their time runs out.
+      db.collection('trash').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      db.collection('trash').createIndex({ owner: 1, pageId: 1 }, { unique: true }),
+      db.collection('trash').createIndex({ owner: 1, deletedAt: -1 }),
       // Named moments to go back to, and the pages as they were in them.
       db.collection('checkpoints').createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       db.collection('checkpoints').createIndex({ owner: 1, createdAt: -1 }),

@@ -6,7 +6,9 @@ import * as blockImages from '@/lib/block-images';
 import type { CloudSaveResult } from './useCloudWorkspace';
 import { useWorkspacePersistence } from './useWorkspacePersistence';
 
+const trash = vi.hoisted(() => ({ pages: [] as { page: WorkspacePage; deletedAt: number }[] }));
 vi.mock('@/lib/cloud-cache', () => ({ listCloudLocalStates: async () => [] }));
+vi.mock('@/lib/trash-store', () => ({ listTrashPages: async () => trash.pages }));
 
 afterEach(() => {
   vi.useRealTimers();
@@ -103,4 +105,20 @@ it('keeps the images of a deleted page long enough to undo it, and frees them la
     await vi.advanceTimersByTimeAsync(2 * 60_000);
     expect(remove).toHaveBeenCalledOnce();
   } finally { persistence.dispose(); }
+});
+
+it('keeps the images of the pages in the trash', async () => {
+  vi.useFakeTimers();
+  const { pages, persistCloud, persistence } = createPersistence();
+  const [kept, unused] = ['aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'];
+  vi.spyOn(blockImages, 'listBlockImageIds').mockResolvedValue([kept, unused]);
+  const remove = vi.spyOn(blockImages, 'deleteBlockImage').mockResolvedValue();
+  persistCloud.mockResolvedValue('synced');
+  trash.pages = [{ page: { ...pages.value[0], banner: 'knote-asset:' + kept }, deletedAt: Date.now() }];
+  try {
+    pages.value = [];
+    persistence.persist();
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(remove.mock.calls.map(([id]) => id)).toEqual([unused]);
+  } finally { persistence.dispose(); trash.pages = []; }
 });
