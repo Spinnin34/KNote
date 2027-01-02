@@ -11,6 +11,9 @@ const cloud = vi.hoisted(() => ({
   fetch: vi.fn(),
   putPage: vi.fn(),
   resolveConflict: vi.fn(),
+  checkAssets: vi.fn(),
+  uploadAsset: vi.fn(),
+  image: vi.fn(),
   saveLocal: vi.fn<(value: CloudLocalState) => Promise<void>>(),
 }));
 
@@ -23,7 +26,10 @@ vi.mock('@/lib/cloud-workspace-api', async (importOriginal) => ({
   fetchCloudWorkspace: cloud.fetch,
   putCloudPage: cloud.putPage,
   resolveCloudConflict: cloud.resolveConflict,
+  checkCloudAssets: cloud.checkAssets,
+  uploadCloudAsset: cloud.uploadAsset,
 }));
+vi.mock('@/lib/block-images', () => ({ getBlockImage: cloud.image }));
 
 function pageFixture(id = 'doc', content = 'A'): WorkspacePage {
   return {
@@ -36,6 +42,7 @@ function openWorkspace(initial = [pageFixture()], conflicts: CloudConflict[] = [
   const snapshot: CloudSnapshot = { pages: initial, todayTasks: [], preferences: defaultPreferences, databaseViewStates: {} };
   const pages = ref(initial.map((page) => ({ ...page })));
   const preferences = ref({ ...defaultPreferences });
+  const notify = vi.fn();
   let lastLocal: CloudLocalState | undefined;
   cloud.putPage.mockReset();
   cloud.resolveConflict.mockReset();
@@ -52,12 +59,12 @@ function openWorkspace(initial = [pageFixture()], conflicts: CloudConflict[] = [
           pages.value = value.pages as WorkspacePage[];
           preferences.value = value.preferences as typeof defaultPreferences;
         },
-        notify: vi.fn(),
+        notify,
       });
       return () => null;
     },
   }));
-  return { app, workspace: holder.workspace!, pages, preferences, snapshot, cachedState: () => lastLocal };
+  return { app, workspace: holder.workspace!, pages, preferences, snapshot, notify, cachedState: () => lastLocal };
 }
 
 it('keeps the most recent local document pending while an older save finishes', async () => {
@@ -197,5 +204,26 @@ it('opens the space of the account without asking about the pages kept on the de
     expect(workspace.ready.value).toBe(true);
     expect(workspace.active.value).toBe(true);
     expect(pages.value.map((page) => page.id)).toEqual(['cloud-page']);
+  } finally { app.unmount(); }
+});
+
+it('saves the text of every page when an image is missing, and uploads it if it turns up', async () => {
+  const { app, workspace, pages, snapshot, notify } = openWorkspace([pageFixture('photo'), pageFixture('other')]);
+  const image = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  cloud.checkAssets.mockResolvedValue(new Set());
+  cloud.image.mockResolvedValue(null);
+  cloud.putPage.mockImplementation(async (_page: WorkspacePage, revision: number) => ({ revision: revision + 1 }));
+  try {
+    await workspace.connect('account', snapshot, false);
+    pages.value[0].banner = 'knote-asset:' + image;
+    pages.value[1].content = 'B';
+    await expect(workspace.flush()).resolves.toBe('synced');
+    expect(cloud.putPage.mock.calls.map(([page]) => page.id)).toEqual(['photo', 'other']);
+    expect(notify).toHaveBeenCalledOnce();
+
+    cloud.image.mockResolvedValue(new Blob(['x'], { type: 'image/png' }));
+    await workspace.flush();
+    expect(cloud.uploadAsset).toHaveBeenCalledWith(image, expect.any(Blob));
+    expect(notify).toHaveBeenCalledOnce();
   } finally { app.unmount(); }
 });

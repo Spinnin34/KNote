@@ -107,6 +107,11 @@ function assetIds(snapshot: CloudSnapshot): string[] {
   return [...new Set((snapshot.pages as WorkspacePage[]).flatMap((page) => page && typeof page === 'object' ? pageAssetIds(page) : []))];
 }
 
+/** The server will not take this as it is, however many times it is sent. Anything else affects the whole sync. */
+function isRefused(error: unknown): error is CloudRequestError {
+  return error instanceof CloudRequestError && (error.status === 400 || error.status === 413);
+}
+
 export function useCloudWorkspace(options: CloudWorkspaceOptions) {
   const { pages, todayTasks, preferences, databaseViewStates, applySnapshot, notify } = options;
   const isLivePage = options.isLivePage ?? (() => false);
@@ -122,6 +127,8 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
   let blockedPages = new Set<string>();
   let stateBlocked = false;
   let syncingPages: Map<string, WorkspacePage> | null = null;
+  // Each problem is told once, not on every save.
+  const reportedImages = new Set<string>();
 
   function updateConflicts(items: CloudConflict[]): void {
     conflicts.value = items;
@@ -144,18 +151,33 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
     return writeCloudLocalState(state);
   }
 
+  /**
+   * Uploads the images the server does not have yet. One that cannot be uploaded does not hold back the text:
+   * its page keeps pointing to it, and every sync tries again.
+   */
   async function ensureAssets(snapshot: CloudSnapshot): Promise<void> {
     const ids = assetIds(snapshot);
+    const failed = new Set<string>();
     for (let offset = 0; offset < ids.length; offset += 500) {
       const group = ids.slice(offset, offset + 500);
       const existing = await checkCloudAssets(group);
       for (const id of group) {
         if (existing.has(id)) continue;
-        const local = await getBlockImage(id);
-        if (!local) throw new Error('Falta una imagen local. No se han sincronizado las páginas que la usan.');
-        await uploadCloudAsset(id, local);
+        const local = await getBlockImage(id).catch(() => null);
+        if (!local) { failed.add(id); continue; }
+        try { await uploadCloudAsset(id, local); }
+        catch (error) { if (isRefused(error)) failed.add(id); else throw error; }
       }
     }
+    const fresh = [...failed].filter((id) => !reportedImages.has(id));
+    if (!fresh.length) return;
+    fresh.forEach((id) => reportedImages.add(id));
+    const affected = (snapshot.pages as WorkspacePage[]).filter((page) => pageAssetIds(page).some((id) => fresh.includes(id)));
+    notify(
+      fresh.length === 1 ? 'No se pudo subir una imagen' : `No se pudieron subir ${fresh.length} imágenes`,
+      `${affected.slice(0, 3).map((page) => `«${page.title || 'Sin título'}»`).join(', ')}${affected.length > 3 ? ` y ${affected.length - 3} más` : ''}: el resto del contenido se guarda igual.`,
+      'warning',
+    );
   }
 
   async function queueSync(serializedSnapshot: string): Promise<CloudSaveResult> {
