@@ -54,6 +54,9 @@ const POLL_INTERVAL = 4_000;
 const PRESENCE_INTERVAL = 90;
 const SOCKET_PRESENCE_INTERVAL = 25;
 const PRESENCE_REFRESH = 25_000;
+/** Writing on another device saves several times a second: its changes are brought together. */
+const DEVICE_DELAY = 300;
+const DEVICE_INTERVAL = 3_000;
 
 function localPage(source: WorkspacePage, ref: LivePageRef, shared: boolean): WorkspacePage {
   const [page] = normalizePages([source]);
@@ -196,6 +199,27 @@ export function useLiveCollaboration(options: LiveOptions) {
     }
   }
 
+  let deviceTimer: number | undefined;
+  let deviceBroughtAt = 0;
+  let deviceWaiting = false;
+  /** A screen nobody is looking at waits until it is seen again. */
+  function deviceChanged(): void {
+    deviceWaiting = true;
+    if (deviceTimer !== undefined || document.visibilityState === 'hidden') return;
+    deviceTimer = window.setTimeout(() => {
+      deviceTimer = undefined;
+      if (!running || !deviceWaiting || document.visibilityState === 'hidden') return;
+      deviceWaiting = false;
+      deviceBroughtAt = Date.now();
+      options.onWorkspace?.();
+    }, Math.max(DEVICE_DELAY, deviceBroughtAt + DEVICE_INTERVAL - Date.now()));
+  }
+  function forgetDevice(): void {
+    window.clearTimeout(deviceTimer);
+    deviceTimer = undefined;
+    deviceWaiting = false;
+  }
+
   function receive(event: LiveEvent): void {
     if (event.type === 'ready') {
       window.clearInterval(pollTimer);
@@ -208,7 +232,7 @@ export function useLiveCollaboration(options: LiveOptions) {
       if (greeted) options.onWorkspace?.();
       greeted = true;
     } else if (event.type === 'library') void refresh();
-    else if (event.type === 'workspace') options.onWorkspace?.();
+    else if (event.type === 'workspace') { if (event.device) deviceChanged(); else options.onWorkspace?.(); }
     else if (event.type === 'agent') options.onAgent?.(event);
     else if (event.type === 'draft') { if (localId(event) === selectedId.value) pointer.receiveDraft(event, event.client, event.time); }
     else if (event.type === 'pointer') pointer.receive(event.client, event.pointer, event.time);
@@ -430,6 +454,7 @@ export function useLiveCollaboration(options: LiveOptions) {
     if (!running || document.visibilityState === 'hidden') return;
     if (!connected.value) { window.clearTimeout(reconnectTimer); reconnectTimer = undefined; openStream(); }
     void refresh();
+    if (deviceWaiting) deviceChanged();
     for (const [id, sync] of syncs) if (sync.dirty) schedule(id);
   }
   function flush(): void {
@@ -458,6 +483,7 @@ export function useLiveCollaboration(options: LiveOptions) {
   }
   function stop(): void {
     pointer.disconnect();
+    forgetDevice();
     session += 1;
     running = false;
     greeted = false;
@@ -522,6 +548,7 @@ export function useLiveCollaboration(options: LiveOptions) {
     running = false;
     source?.close();
     pointer.disconnect();
+    forgetDevice();
     window.clearInterval(heartbeat);
     window.clearInterval(pollTimer);
     window.clearTimeout(reconnectTimer);
