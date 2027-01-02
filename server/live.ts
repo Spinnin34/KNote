@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Collection, Db } from 'mongodb';
 import { applyPagePatch, OWNER_PAGE_FIELDS, SHARED_PAGE_FIELDS, type PagePatch } from '../src/domain/live/page-patch.js';
 import type { DraftUpdate } from '../src/domain/live/board-drafts.js';
+import { LIVE_CLIENT_HEADER } from '../src/domain/live/protocol.js';
 import type { LiveCursor, LivePointer, LiveEvent, LiveInvitation, LiveLibrary, LiveMember, LivePerson, LiveSharedPage } from '../src/domain/live/protocol.js';
 import type { WorkspacePage } from '../src/domain/workspace/types.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId, safePage } from './cloud-http.js';
@@ -254,6 +255,11 @@ export async function knownProfile(subject: string): Promise<KarmancosProfile> {
 /** The person's own screens bring in what changed outside them. */
 export function workspaceChanged(owner: string): void {
   sendTo(new Set([owner]), { type: 'workspace' });
+}
+/** One of their screens saved something: the others bring it in. An older screen does not say which one it is, so nobody is told. */
+export function deviceSaved(request: Request, owner: string): void {
+  const client = request.headers.get(LIVE_CLIENT_HEADER);
+  if (client) sendTo(new Set([owner]), { type: 'workspace', device: true }, client);
 }
 
 export async function forgetPageSharing(owner: string, pageId: string): Promise<void> {

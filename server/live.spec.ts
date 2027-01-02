@@ -162,3 +162,27 @@ it('lets guests see and add the images of the shared page only', async () => {
   expect((await call('bea', `/api/assets/upload?id=${added}&owner=${owner}&page=diario`, png)).status).toBe(403);
   expect((await call('ana', `/api/assets/${added}`)).status).toBe(200);
 });
+
+it('tells the other screens of the same person what one of them saved, and nobody else', async () => {
+  const [pc, other] = [await connect('ana'), await connect('bea')];
+  const send = (path: string, method: string, body: unknown, client?: string) => handleCloudRequest(new Request(origin + path, {
+    method, headers: { origin, 'x-user': 'ana', ...(client ? { 'X-KNote-Client': client } : {}) }, body: JSON.stringify(body),
+  }));
+  const notices = () => pc.events.filter((event) => event.type === 'workspace');
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+  await send('/api/workspace/pages/plan', 'PUT', { page: page('plan'), revision: 0 }, 'phone-client-000000');
+  await vi.waitFor(() => expect(notices()).toEqual([{ type: 'workspace', device: true }]));
+  const preferences = { glass: 'soft', width: 'standard', density: 'compact' };
+  await send('/api/workspace/state', 'PUT', { state: { todayTasks: [], preferences, databaseViewStates: {} }, revision: 0 }, 'phone-client-000000');
+  await vi.waitFor(() => expect(notices()).toHaveLength(2));
+  // Its own changes, those already saved and the ones of older screens are not news.
+  await send('/api/workspace/pages/plan', 'PUT', { page: page('plan', { content: 'a' }), revision: 1 }, pc.client);
+  await send('/api/workspace/pages/plan', 'PUT', { page: page('plan', { content: 'a' }), revision: 1 }, 'phone-client-000000');
+  await send('/api/workspace/pages/plan', 'PUT', { page: page('plan', { content: 'b' }), revision: 2 });
+  await settle();
+  expect(notices()).toHaveLength(2);
+  await send('/api/workspace/pages/plan', 'DELETE', { revision: 3 }, 'phone-client-000000');
+  await vi.waitFor(() => expect(notices()).toHaveLength(3));
+  expect(other.events.some((event) => event.type === 'workspace')).toBe(false);
+});

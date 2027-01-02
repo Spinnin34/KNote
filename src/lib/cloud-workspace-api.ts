@@ -1,5 +1,7 @@
 import type { WorkspacePage } from '@/domain/workspace/types';
 import type { CloudSnapshot } from '@/lib/cloud-cache';
+import { LIVE_CLIENT_HEADER } from '@/domain/live/protocol';
+import { LIVE_CLIENT } from '@/lib/live-client';
 
 export interface CloudConflict {
   id: string;
@@ -44,7 +46,7 @@ async function requestJson<T>(path: string, init: RequestInit = {}): Promise<T> 
     ...init,
     credentials: 'same-origin',
     cache: 'no-store',
-    headers: { Accept: 'application/json', ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
+    headers: { Accept: 'application/json', [LIVE_CLIENT_HEADER]: LIVE_CLIENT, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers },
   }).catch(() => { throw new CloudRequestError('No se pudo conectar con KNote.', 0); });
   const payload = await response.json().catch(() => ({})) as Record<string, unknown>;
   if (response.status === 409 && typeof payload.conflictId === 'string') {

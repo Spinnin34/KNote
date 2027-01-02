@@ -3,6 +3,9 @@ import type { AgentEvent } from './agents';
 import type { BoardDraft } from './board-drafts';
 import type { PagePatch } from './page-patch';
 
+/** Says which screen sends a request, so that it is not told about its own changes. */
+export const LIVE_CLIENT_HEADER = 'X-KNote-Client';
+
 /** A person as others see them. The id is a public alias, never the account identifier. */
 export interface LivePerson { id: string; username: string | null; name: string; picture: string | null }
 export interface LiveMember extends LivePerson {
@@ -37,8 +40,8 @@ export interface LiveLibrary { me: LivePerson; own: LiveOwnPage[]; shared: LiveS
 export type LiveEvent =
   | { type: 'ready' }
   | { type: 'library' }
-  /** Something outside this screen, like a connected agent, changed the person's own space. */
-  | { type: 'workspace' }
+  /** Something outside this screen changed the person's own space: a connected agent, or another device of theirs. */
+  | { type: 'workspace'; device?: true }
   | AgentEvent
   | ({ type: 'change'; client: string; from: number; revision: number; patch: PagePatch } & LivePageRef)
   | ({ type: 'stale'; revision: number } & LivePageRef)

@@ -8,6 +8,7 @@ import { normalizePages } from '@/domain/workspace/normalizers';
 import type { WorkspacePage } from '@/domain/workspace/types';
 import { getBlockImage } from '@/lib/block-images';
 import { CloudRequestError } from '@/lib/cloud-workspace-api';
+import { LIVE_CLIENT } from '@/lib/live-client';
 import { useLivePointer } from '@/composables/useLivePointer';
 import { answerInvitation, fetchLiveLibrary, fetchLivePage, leaveSharedPage, sendLiveChange, sendLivePresence, uploadMissingAssets } from '@/lib/live-api';
 import { pageAssetIds } from '@/lib/page-assets';
@@ -62,7 +63,7 @@ function localPage(source: WorkspacePage, ref: LivePageRef, shared: boolean): Wo
 
 export function useLiveCollaboration(options: LiveOptions) {
   const { pages, selectedId } = options;
-  const client = crypto.randomUUID();
+  const client = LIVE_CLIENT;
   const me = shallowRef<LivePerson | null>(null);
   const invitations = ref<LiveInvitation[]>([]);
   const members = ref<Record<string, LiveMember[]>>({});

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { Collection } from 'mongodb';
-import { forgetPageSharing, pageReplaced, sharingChanged } from './live.js';
+import { deviceSaved, forgetPageSharing, pageReplaced, sharingChanged } from './live.js';
 import { getDatabase } from './mongodb.js';
 import { authenticatedProfile, cloudError, cloudResponse, isRecord, isResponse, readJson, requireSameOrigin, safeId, safePage, sameJson } from './cloud-http.js';
 
@@ -153,6 +153,7 @@ export async function savePage(request: Request, pageId: string): Promise<Respon
     if (current) void pageReplaced(profile.subject, pageId, expectedRevision + 1);
     // Pages that arrive in a shared folder, or move in or out of one, change what others can open.
     if ((current?.page.parentId ?? null) !== body.page.parentId) void sharingChanged(profile.subject);
+    deviceSaved(request, profile.subject);
     return cloudResponse({ revision: current ? expectedRevision + 1 : 1 });
   } catch (error) {
     if ((error as { code?: number }).code !== 11000) throw error;
@@ -198,6 +199,7 @@ export async function deletePage(request: Request, pageId: string): Promise<Resp
   }
   await db.collection('shares').updateOne({ owner: profile.subject, pageId, revokedAt: { $exists: false } }, { $set: { revokedAt: Date.now() } });
   await forgetPageSharing(profile.subject, pageId);
+  deviceSaved(request, profile.subject);
   return cloudResponse({ deleted: true });
 }
 
@@ -232,6 +234,7 @@ export async function saveWorkspaceState(request: Request): Promise<Response> {
         return stateConflictResponse(db.collection<ConflictDocument>('conflicts'), profile.subject, submittedState, latest);
       }
     }
+    deviceSaved(request, profile.subject);
     return cloudResponse({ revision: current ? expectedRevision + 1 : 1 });
   } catch (error) {
     if ((error as { code?: number }).code !== 11000) throw error;
@@ -290,6 +293,7 @@ export async function mergeLocalWorkspace(request: Request): Promise<Response> {
       conflictCount += 1;
     }
   }
+  if (imported) deviceSaved(request, profile.subject);
   if (!includeState) return cloudResponse({ importSummary: { imported, unchanged, conflicts: conflictCount } });
   const states = db.collection<WorkspaceState>('user_state');
   let currentState = await states.findOne({ owner: profile.subject });
@@ -328,6 +332,7 @@ export async function mergeLocalWorkspace(request: Request): Promise<Response> {
     } else currentState = await states.findOne({ owner: profile.subject });
   }
   if (!mergedState) return cloudError('El espacio cambió durante la importación. Vuelve a intentar la fusión.', 409);
+  deviceSaved(request, profile.subject);
   return cloudResponse({ ...(await workspacePayload(profile.subject)), importSummary: { imported, unchanged, conflicts: conflictCount } });
 }
 
@@ -451,6 +456,7 @@ export async function resolveConflict(request: Request, conflictId: string): Pro
     }
   }
   await conflicts.updateOne({ _id: conflictId, owner: profile.subject }, { $set: { resolvedAt: Date.now() }, $unset: { fingerprint: '' } });
+  deviceSaved(request, profile.subject);
   return cloudResponse(await workspacePayload(profile.subject));
 }
 
