@@ -508,7 +508,7 @@ const commandGroups = computed(() => [
   ] },
 ]);
 
-function notify(title: string, description: string, color: ToastItem['color'] = 'success', action?: { label: string; run: () => void }, topic = ''): void {
+function notify(title: string, description: string, color: ToastItem['color'] = 'success', action?: { label: string; run: () => void; duration?: number }, topic = ''): void {
   toastCounter += 1;
   // A newer notice about the same topic takes the place of the previous one instead of piling up.
   const prefix = 'toast-' + (topic ? topic + '-' : '');
@@ -516,9 +516,14 @@ function notify(title: string, description: string, color: ToastItem['color'] = 
   if (topic) toasts.value = toasts.value.filter((toast) => !toast.id.startsWith(prefix));
   if (action) toastActions.set(id, action.run);
   toasts.value = [...toasts.value, {
-    id, title, description, color, variant: 'surface', duration: action ? 7000 : 3200, dismissible: true,
+    id, title, description, color, variant: 'surface', duration: action ? action.duration ?? 7000 : 3200, dismissible: true,
     ...(action ? { actionLabel: action.label } : {}),
   }];
+}
+/** A part of KNote that is downloaded when it is needed did not arrive. Reloading is up to the person: they may be writing. */
+function missingCode(): void {
+  if (!navigator.onLine) notify('Estás sin conexión', 'Esa parte de KNote aún no se había descargado. Vuelve a abrirla cuando tengas conexión.', 'warning', undefined, 'version');
+  else notify('Recarga KNote para seguir', 'No se pudo abrir esa parte, seguramente porque hay una versión nueva. Lo que has escrito está guardado.', 'warning', { label: 'Recargar', run: () => window.location.reload(), duration: 600_000 }, 'version');
 }
 /** Something about what was pasted that is worth more than a glance. */
 function pasteNotice(title: string, description: string): void { notify(title, description, 'warning', { label: 'Entendido', run: () => undefined }); }
@@ -1372,6 +1377,7 @@ onMounted(() => {
   window.addEventListener('keydown', onGlobalKeydown);
   window.addEventListener('popstate', syncPageFromHistory);
   window.addEventListener('pagehide', flushPendingChanges);
+  window.addEventListener('vite:preloadError', missingCode);
   document.addEventListener('visibilitychange', flushWhenHidden);
   if (isDesktopRuntime()) {
     void getCurrentWindow().onCloseRequested(async (event) => {
@@ -1425,6 +1431,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onGlobalKeydown);
   window.removeEventListener('popstate', syncPageFromHistory);
   window.removeEventListener('pagehide', flushPendingChanges);
+  window.removeEventListener('vite:preloadError', missingCode);
   document.removeEventListener('visibilitychange', flushWhenHidden);
   removeDesktopCloseListener?.();
   disconnectPages();
