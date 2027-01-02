@@ -1,9 +1,16 @@
+import type { WorkspacePage } from '@/domain/workspace/types';
 import type { WorkspaceSnapshot } from '@/lib/desktop-vault';
+import { pageAssetIds } from '@/lib/page-assets';
 
 const TRANSFER_FORMAT = 'knote-encrypted-transfer';
 const TRANSFER_VERSION = 1;
 const KDF_ITERATIONS = 600_000;
-export const MAX_TRANSFER_FILE_BYTES = 64 * 1024 * 1024;
+/** What fits before encrypting. Writing it as text twice makes the file almost twice as big. */
+const MAX_TRANSFER_CONTENT_BYTES = 96 * 1024 * 1024;
+export const MAX_TRANSFER_FILE_BYTES = 192 * 1024 * 1024;
+/** A file with any other kind of image could not be imported. */
+const IMAGE_TYPE = /^image\/(?:png|jpeg|webp|gif|avif)$/i;
+const DOWNLOADS = 6;
 
 export interface TransferAssetInput {
   id: string;
@@ -13,6 +20,48 @@ export interface TransferAssetInput {
 export interface PreparedWorkspaceTransfer {
   snapshot: WorkspaceSnapshot;
   assets: Array<{ id: string; blob: Blob }>;
+}
+
+export class TransferTooLargeError extends Error {
+  constructor() {
+    super('Tus notas y sus imágenes ocupan demasiado para un solo archivo.');
+    this.name = 'TransferTooLargeError';
+  }
+}
+
+export interface TransferImages {
+  assets: TransferAssetInput[];
+  /** Images in use that could not be read, and the pages they are on. */
+  missing: string[];
+  missingFrom: string[];
+}
+
+/** Every image the pages use, also those this device has not downloaded yet. */
+export async function collectTransferImages(
+  pages: readonly WorkspacePage[],
+  read: (id: string) => Promise<Blob | null>,
+  progress: (done: number, total: number) => void = () => undefined,
+): Promise<TransferImages> {
+  const titles = new Map<string, Set<string>>();
+  for (const page of pages) for (const id of pageAssetIds(page)) titles.set(id, (titles.get(id) ?? new Set()).add(page.title || 'Sin título'));
+  const ids = [...titles.keys()];
+  const found = new Map<string, Blob>();
+  let next = 0;
+  let done = 0;
+  progress(0, ids.length);
+  await Promise.all(Array.from({ length: Math.min(DOWNLOADS, ids.length) }, async () => {
+    while (next < ids.length) {
+      const id = ids[next++];
+      const blob = await read(id).catch(() => null);
+      if (blob && IMAGE_TYPE.test(blob.type)) found.set(id, blob);
+      progress(++done, ids.length);
+    }
+  }));
+  const missing = ids.filter((id) => !found.has(id));
+  return {
+    assets: ids.flatMap((id) => { const blob = found.get(id); return blob ? [{ id, blob }] : []; }),
+    missing, missingFrom: [...new Set(missing.flatMap((id) => [...titles.get(id)!]))],
+  };
 }
 
 interface TransferPayload {
@@ -44,7 +93,9 @@ function fromBase64(value: unknown, maximumBytes: number): Uint8Array {
   try { binary = atob(value); }
   catch { throw new Error('El archivo de transferencia está dañado.'); }
   if (binary.length > maximumBytes) throw new Error('El archivo de transferencia contiene datos demasiado grandes.');
-  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  return bytes;
 }
 
 async function deriveTransferKey(password: string, salt: Uint8Array): Promise<CryptoKey> {
@@ -69,9 +120,7 @@ export async function createEncryptedTransfer(
 ): Promise<Blob> {
   const estimatedBytes = new TextEncoder().encode(JSON.stringify(snapshot)).byteLength
     + assets.reduce((total, asset) => total + asset.blob.size, 0);
-  if (estimatedBytes > 32 * 1024 * 1024) {
-    throw new Error('El espacio de trabajo es demasiado grande para una transferencia de 64 MB.');
-  }
+  if (estimatedBytes > MAX_TRANSFER_CONTENT_BYTES) throw new TransferTooLargeError();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const key = await deriveTransferKey(password, salt);
@@ -105,7 +154,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export async function readEncryptedTransfer(file: File, password: string): Promise<PreparedWorkspaceTransfer> {
   if (file.size <= 0 || file.size > MAX_TRANSFER_FILE_BYTES) {
-    throw new Error('El archivo debe ocupar menos de 64 MB.');
+    throw new Error('El archivo debe ocupar menos de 192 MB.');
   }
   let envelope: unknown;
   try { envelope = JSON.parse(await file.text()); }
@@ -142,7 +191,7 @@ export async function readEncryptedTransfer(file: File, password: string): Promi
   let totalAssetBytes = 0;
   for (const item of payload.assets) {
     if (!isRecord(item) || typeof item.id !== 'string' || !/^[\da-f-]{20,}$/i.test(item.id)
-      || typeof item.type !== 'string' || !/^image\/(?:png|jpeg|webp|gif|avif)$/i.test(item.type)) {
+      || typeof item.type !== 'string' || !IMAGE_TYPE.test(item.type)) {
       throw new Error('La transferencia contiene una imagen no válida.');
     }
     const bytes = fromBase64(item.data, MAX_TRANSFER_FILE_BYTES);
