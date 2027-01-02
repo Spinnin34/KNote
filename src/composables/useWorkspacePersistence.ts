@@ -53,7 +53,8 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
     assetPruneTimer = window.setTimeout(() => { void pruneUnusedBlockImages(); }, delay);
   }
 
-  async function pruneUnusedBlockImages(): Promise<void> {
+  /** `now` skips the time to undo, for when an account is closed on this device. */
+  async function pruneUnusedBlockImages({ now: immediately = false } = {}): Promise<void> {
     try {
       const stored = await listBlockImageIds();
       const referenced = new Set<string>();
@@ -84,7 +85,7 @@ export function useWorkspacePersistence(options: WorkspacePersistenceOptions) {
       const unused = new Set(stored.filter((id) => !referenced.has(id) && !isBlockImageRetained(id)));
       for (const id of [...unusedSince.keys()]) if (!unused.has(id)) unusedSince.delete(id);
       for (const id of unused) if (!unusedSince.has(id)) unusedSince.set(id, now);
-      const expired = [...unused].filter((id) => now - unusedSince.get(id)! >= IMAGE_GRACE_MS);
+      const expired = [...unused].filter((id) => immediately || now - unusedSince.get(id)! >= IMAGE_GRACE_MS);
       await Promise.all(expired.map(deleteBlockImage));
       expired.forEach((id) => unusedSince.delete(id));
       if (unusedSince.size && !disposed) schedulePrune(Math.max(0, Math.min(...unusedSince.values()) + IMAGE_GRACE_MS - Date.now()));

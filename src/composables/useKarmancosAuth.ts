@@ -191,6 +191,23 @@ async function signOut(): Promise<void> {
   }
 }
 
+/** Every tab of this browser shares the session, so closing it in one closes the account in all of them. */
+const sessionChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('knote-session') : null;
+
+function announceSignOut(keepUnsent: boolean): void {
+  sessionChannel?.postMessage({ signedOut: true, keepUnsent });
+}
+function onSignedOutElsewhere(callback: (keepUnsent: boolean) => void): void {
+  if (!sessionChannel) return;
+  sessionChannel.onmessage = ({ data }: MessageEvent<{ signedOut?: unknown; keepUnsent?: unknown } | null>) => {
+    if (data?.signedOut !== true || !profile.value) return;
+    chooseAccount = true;
+    profile.value = null;
+    status.value = configured.value ? 'signed-out' : 'unconfigured';
+    callback(data.keepUnsent !== false);
+  };
+}
+
 export function useKarmancosAuth() {
   return {
     configured: readonly(configured),
@@ -202,6 +219,8 @@ export function useKarmancosAuth() {
     initialize,
     signIn,
     signOut,
+    announceSignOut,
+    onSignedOutElsewhere,
     manageUrl: MANAGE_URL,
   };
 }

@@ -383,7 +383,8 @@ export async function resolveConflict(request: Request, conflictId: string): Pro
         await db.collection('shares').updateOne({ owner: profile.subject, pageId: conflict.pageId, revokedAt: { $exists: false } }, { $set: { revokedAt: Date.now() } });
         await forgetPageSharing(profile.subject, conflict.pageId);
       } else if (safePage(localPage)) {
-        const selectedPage = choice === 'both' ? { ...localPage, id: `c-${conflict._id}` } : localPage;
+        // With the same name nobody could tell which is which.
+        const selectedPage = choice === 'both' ? { ...localPage, id: `c-${conflict._id}`, title: `${String(localPage.title || 'Sin título')} (otra versión)` } : localPage;
         const pageId = String(selectedPage.id);
         const target = choice === 'both' ? await pages.findOne({ owner: profile.subject, pageId }) : current;
         if (!target || !sameJson(target.page, selectedPage)) {

@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest';
 import { defaultPreferences } from '@/domain/workspace/constants';
 import type { WorkspacePage } from '@/domain/workspace/types';
 import type { CloudLocalState, CloudSnapshot } from '@/lib/cloud-cache';
-import { CloudRequestError, type CloudConflict, type CloudWorkspaceResponse } from '@/lib/cloud-workspace-api';
+import { CloudConflictError, CloudRequestError, type CloudConflict, type CloudWorkspaceResponse } from '@/lib/cloud-workspace-api';
 import { useCloudWorkspace } from './useCloudWorkspace';
 
 const cloud = vi.hoisted(() => ({
@@ -14,12 +14,14 @@ const cloud = vi.hoisted(() => ({
   checkAssets: vi.fn(),
   uploadAsset: vi.fn(),
   image: vi.fn(),
+  deleteLocal: vi.fn(async () => undefined),
   saveLocal: vi.fn<(value: CloudLocalState) => Promise<void>>(),
 }));
 
 vi.mock('@/lib/cloud-cache', () => ({
   readCloudLocalState: async () => null,
   writeCloudLocalState: cloud.saveLocal,
+  deleteCloudLocalState: cloud.deleteLocal,
 }));
 vi.mock('@/lib/cloud-workspace-api', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/cloud-workspace-api')>(),
@@ -248,4 +250,63 @@ it('saves the text of every page when an image is missing, and uploads it if it 
     expect(cloud.uploadAsset).toHaveBeenCalledWith(image, expect.any(Blob));
     expect(notify).toHaveBeenCalledOnce();
   } finally { app.unmount(); }
+});
+
+it('saves both edits when two devices changed different things, without asking', async () => {
+  const { app, workspace, pages, notify, snapshot } = openWorkspace([pageFixture('doc', 'uno dos tres')]);
+  await workspace.connect('owner', snapshot, false);
+  const theirs = { ...pageFixture('doc', 'uno dos tres cuatro'), updatedAt: 2 };
+  const conflict: CloudConflict = { id: 'c1', kind: 'page', pageId: 'doc', localVersion: null, cloudVersion: theirs, createdAt: 1 };
+  cloud.putPage.mockRejectedValueOnce(new CloudConflictError('cambió', 'c1'));
+  cloud.fetch.mockResolvedValue({ snapshot: { ...snapshot, pages: [theirs] }, revisions: { doc: 2 }, stateRevision: 0, conflicts: [conflict] });
+  cloud.resolveConflict.mockImplementation(async (_id: string, _choice: string, merged: WorkspacePage) => {
+    // Something else is written while it is being saved.
+    pages.value[0].content = 'cero uno dos tres!';
+    return { snapshot: { ...snapshot, pages: [merged] }, revisions: { doc: 3 }, stateRevision: 0, conflicts: [] };
+  });
+  pages.value[0].content = 'cero uno dos tres';
+  await workspace.flush();
+  expect(cloud.resolveConflict.mock.calls[0]).toMatchObject(['c1', 'local', { content: 'cero uno dos tres cuatro' }]);
+  expect(pages.value[0].content).toContain('cuatro');
+  expect(pages.value[0].content).toContain('!');
+  expect(workspace.conflicts.value).toEqual([]);
+  expect(notify).toHaveBeenCalledWith('Cambios combinados', expect.stringContaining('«Notas»'), 'info');
+
+  // What was written meanwhile goes on top of the combined version.
+  cloud.putPage.mockResolvedValue({ revision: 4 });
+  expect(await workspace.flush()).toBe('synced');
+  expect(cloud.putPage.mock.calls.at(-1)).toMatchObject([{ content: pages.value[0].content }, 3]);
+  app.unmount();
+});
+
+it('leaves the choice to the person when one of the edits would be lost', async () => {
+  const { app, workspace, pages, snapshot } = openWorkspace([pageFixture('doc', 'uno')]);
+  await workspace.connect('owner', snapshot, false);
+  const conflict: CloudConflict = { id: 'c1', kind: 'page', pageId: 'doc', localVersion: null, cloudVersion: { ...pageFixture('doc', 'uno'), title: 'Suyo' }, createdAt: 1 };
+  cloud.putPage.mockRejectedValueOnce(new CloudConflictError('cambió', 'c1'));
+  cloud.fetch.mockResolvedValue({ snapshot, revisions: { doc: 2 }, stateRevision: 0, conflicts: [conflict] });
+  pages.value[0].title = 'Mío';
+  expect(await workspace.flush()).toBe('conflict');
+  expect(cloud.resolveConflict).not.toHaveBeenCalled();
+  expect(workspace.conflicts.value).toHaveLength(1);
+  expect(pages.value[0].title).toBe('Mío');
+  app.unmount();
+});
+
+it('removes the copy of an account when it is closed, unless something is waiting and it should stay', async () => {
+  for (const keep of [false, true]) {
+    cloud.deleteLocal.mockClear();
+    const { app, workspace, pages, snapshot } = openWorkspace();
+    await workspace.connect('owner', snapshot, false);
+    expect(await workspace.unsent()).toBe(false);
+    pages.value[0].content = 'sin subir';
+    cloud.putPage.mockRejectedValue(new CloudRequestError('caído', 503));
+    await workspace.flush();
+    expect(await workspace.unsent()).toBe(true);
+    await workspace.leave({ ...snapshot, pages: [] }, keep);
+    expect(pages.value).toEqual([]);
+    expect(workspace.owner.value).toBeNull();
+    expect(cloud.deleteLocal.mock.calls).toEqual(keep ? [] : [['owner']]);
+    app.unmount();
+  }
 });

@@ -12,6 +12,8 @@ export interface CloudLocalState {
   revisions: Record<string, number>;
   stateRevision: number;
   pending: boolean;
+  /** Images the server refuses: this device has the only copy. */
+  localImages?: string[];
   lastGuestSnapshot: string | null;
   updatedAt: number;
 }
@@ -54,11 +56,26 @@ export async function listCloudLocalStates(): Promise<CloudLocalState[]> {
   });
 }
 
-export async function writeCloudLocalState(value: CloudLocalState): Promise<void> {
+export function writeCloudLocalState(value: CloudLocalState): Promise<void> {
+  return change((store) => { store.put({ ...value, updatedAt: Date.now() }, value.owner); });
+}
+
+export function deleteCloudLocalState(owner: string): Promise<void> {
+  return change((store) => { store.delete(owner); });
+}
+
+/** Removes the copies of accounts that are no longer open here, unless they hold something the server does not have. */
+export async function forgetClosedAccounts(open: string | null): Promise<boolean> {
+  const closed = (await listCloudLocalStates()).filter((state) => state.owner !== open && !state.pending && !state.localImages?.length);
+  for (const { owner } of closed) await deleteCloudLocalState(owner);
+  return closed.length > 0;
+}
+
+async function change(edit: (store: IDBObjectStore) => void): Promise<void> {
   const db = await openDatabase();
   await new Promise<void>((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readwrite');
-    transaction.objectStore(STORE_NAME).put({ ...value, updatedAt: Date.now() }, value.owner);
+    edit(transaction.objectStore(STORE_NAME));
     transaction.oncomplete = () => resolve();
     transaction.onerror = () => reject(transaction.error || new Error('No se pudo guardar la copia local.'));
     transaction.onabort = () => reject(transaction.error || new Error('Se canceló el guardado local.'));

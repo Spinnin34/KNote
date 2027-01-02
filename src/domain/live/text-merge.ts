@@ -114,6 +114,22 @@ export function applyHunks(base: string, hunks: readonly Hunk[]): string {
   return result + base.slice(position);
 }
 
+const isWordCharacter = (character: string | undefined) => character !== undefined && /[\p{L}\p{N}_]/u.test(character);
+
+/** Whether both edits rewrite the same words. Merged letter by letter, they would say something nobody wrote. */
+export function rewritesSameWords(base: string, local: string, remote: string, markup = base.startsWith(RICH_PREFIX)): boolean {
+  if (local === remote || local === base || remote === base) return false;
+  const words = (after: string) => textHunks(base, after, markup).map(({ start, end, text }) => {
+    let [from, to] = [start, end];
+    const [first, last] = [text[0] ?? base[end], text.at(-1) ?? base[start - 1]];
+    if (isWordCharacter(first) || (end > start && isWordCharacter(base[start]))) while (isWordCharacter(base[from - 1])) from -= 1;
+    if (isWordCharacter(last) || (end > start && isWordCharacter(base[end - 1]))) while (isWordCharacter(base[to])) to += 1;
+    return { from, to };
+  });
+  const theirs = words(remote);
+  return words(local).some((mine) => theirs.some((other) => mine.from < other.to && other.from < mine.to));
+}
+
 /** Where a caret at `offset` belongs once the hunks are applied. */
 export function mapOffset(offset: number, hunks: readonly Hunk[]): number {
   let shift = 0;

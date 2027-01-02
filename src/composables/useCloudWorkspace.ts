@@ -1,4 +1,5 @@
-import { mergeList, mergePage, sameValue } from '@/domain/live/page-patch';
+import { combinePages, combineState, mergeState, type SharedState } from '@/domain/live/combine';
+import { mergePage, sameValue } from '@/domain/live/page-patch';
 import { ownPages } from '@/domain/live/shared-pages';
 import { keepFieldCaret, writeFields } from '@/domain/live/write-fields';
 import { normalizeDatabaseViewStates, normalizePages, normalizePreferences, normalizeTodayTasks } from '@/domain/workspace/normalizers';
@@ -6,7 +7,7 @@ import { onBeforeUnmount, ref, type Ref } from 'vue';
 import type { ToastItem } from '@/components/ui/ToastViewport.vue';
 import type { DatabaseViewState, TodayTask, WorkspacePage, WorkspacePreferences } from '@/domain/workspace/types';
 import { getBlockImage } from '@/lib/block-images';
-import { readCloudLocalState, writeCloudLocalState, type CloudLocalState, type CloudSnapshot } from '@/lib/cloud-cache';
+import { deleteCloudLocalState, readCloudLocalState, writeCloudLocalState, type CloudLocalState, type CloudSnapshot } from '@/lib/cloud-cache';
 import {
   checkCloudAssets, CloudConflictError, CloudRequestError, deleteCloudPage, fetchCloudWorkspace, mergeCloudWorkspace,
   putCloudPage, putCloudState, resolveCloudConflict, uploadCloudAsset,
@@ -99,6 +100,11 @@ function preservePendingChanges(
   };
 }
 
+const plainPage = (page: WorkspacePage) => cloneSnapshot({ pages: normalizePages([page]) } as CloudSnapshot).pages[0] as WorkspacePage;
+const plainState = (value: Omit<CloudSnapshot, 'pages'>): SharedState => JSON.parse(JSON.stringify({
+  todayTasks: normalizeTodayTasks(value.todayTasks), preferences: normalizePreferences(value.preferences), databaseViewStates: normalizeDatabaseViewStates(value.databaseViewStates),
+})) as SharedState;
+
 function cloudHasData(snapshot: CloudSnapshot): boolean {
   return snapshot.pages.length > 0 || snapshot.todayTasks.length > 0;
 }
@@ -154,11 +160,12 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
 
   /**
    * Uploads the images the server does not have yet. One that cannot be uploaded does not hold back the text:
-   * its page keeps pointing to it, and every sync tries again.
+   * its page keeps pointing to it, and every sync tries again. Resolves to those that only this device has.
    */
-  async function ensureAssets(snapshot: CloudSnapshot): Promise<void> {
+  async function ensureAssets(snapshot: CloudSnapshot): Promise<string[]> {
     const ids = assetIds(snapshot);
     const failed = new Set<string>();
+    const onlyHere: string[] = [];
     for (let offset = 0; offset < ids.length; offset += 500) {
       const group = ids.slice(offset, offset + 500);
       const existing = await checkCloudAssets(group);
@@ -167,11 +174,11 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
         const local = await getBlockImage(id).catch(() => null);
         if (!local) { failed.add(id); continue; }
         try { await uploadCloudAsset(id, local); }
-        catch (error) { if (isRefused(error)) failed.add(id); else throw error; }
+        catch (error) { if (!isRefused(error)) throw error; failed.add(id); onlyHere.push(id); }
       }
     }
     const fresh = [...failed].filter((id) => !reportedImages.has(id));
-    if (!fresh.length) return;
+    if (!fresh.length) return onlyHere;
     fresh.forEach((id) => reportedImages.add(id));
     const affected = (snapshot.pages as WorkspacePage[]).filter((page) => pageAssetIds(page).some((id) => fresh.includes(id)));
     notify(
@@ -179,6 +186,66 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
       `${affected.slice(0, 3).map((page) => `«${page.title || 'Sin título'}»`).join(', ')}${affected.length > 3 ? ` y ${affected.length - 3} más` : ''}: el resto del contenido se guarda igual.`,
       'warning',
     );
+    return onlyHere;
+  }
+
+  function showState(next: SharedState): void {
+    if (!sameValue(next.todayTasks, todayTasks.value)) todayTasks.value = next.todayTasks;
+    if (!sameValue(next.preferences, preferences.value)) preferences.value = { ...next.preferences };
+    if (!sameValue(next.databaseViewStates, databaseViewStates.value)) databaseViewStates.value = next.databaseViewStates;
+  }
+
+  /**
+   * Two devices that changed different things do not need anyone to choose: both edits are saved together.
+   * The rest stay blocked until the person decides. Resolves to false when the account was closed meanwhile.
+   */
+  async function combineConflicts(raised: ReadonlySet<string>, snapshot: CloudSnapshot, agreed: Map<string, WorkspacePage>, generation: number): Promise<boolean> {
+    const remote = await fetchCloudWorkspace();
+    if (generation !== workspaceGeneration || !state) return false;
+    const combined: string[] = [];
+    for (const conflict of remote.conflicts) {
+      if (!raised.has(conflict.id) || !conflict.cloudVersion) continue;
+      // An older version waiting for an answer is not part of this one.
+      if (remote.conflicts.some((other) => other !== conflict && other.kind === conflict.kind && other.pageId === conflict.pageId)) continue;
+      try {
+        if (conflict.kind === 'page' && conflict.pageId) {
+          const id = conflict.pageId;
+          const [base, sent] = [agreed.get(id), pageMap(snapshot).get(id)];
+          if (!base || !sent) continue;
+          const merged = combinePages(plainPage(base), plainPage(sent), plainPage(conflict.cloudVersion as WorkspacePage));
+          if (!merged) continue;
+          const response = await resolveCloudConflict(conflict.id, 'local', merged);
+          if (generation !== workspaceGeneration || !state) return false;
+          const here = ownPages(pages.value).find((page) => page.id === id);
+          if (here) {
+            // It may have gone on being written while it was saved.
+            const next = mergePage(plainPage(sent), plainPage(here), merged);
+            if (!sameValue(here, next)) { keepFieldCaret(); writeFields(here, next); }
+          }
+          const saved = here && sameValue(plainPage(here), merged) ? JSON.parse(JSON.stringify(here)) as WorkspacePage : merged;
+          agreed.set(id, saved);
+          snapshot.pages = (snapshot.pages as WorkspacePage[]).map((page) => page.id === id ? saved : page);
+          state.revisions[id] = response.revisions[id] ?? state.revisions[id];
+          blockedPages.delete(id);
+          combined.push(`«${merged.title || 'Sin título'}»`);
+        } else if (conflict.kind === 'state' && state.baseSnapshot) {
+          const sent = plainState(snapshot);
+          const merged = combineState(plainState(state.baseSnapshot), sent, plainState(conflict.cloudVersion as CloudSnapshot));
+          if (!merged) continue;
+          const response = await resolveCloudConflict(conflict.id, 'local', merged);
+          if (generation !== workspaceGeneration || !state) return false;
+          showState(mergeState(sent, plainState(currentSnapshot()), merged));
+          Object.assign(snapshot, sameValue(plainState(currentSnapshot()), merged) ? JSON.parse(JSON.stringify(workspaceFields(currentSnapshot()))) : merged);
+          state.stateRevision = response.stateRevision;
+          stateBlocked = false;
+        }
+      } catch (error) {
+        // It changed once more: that new conflict is shown.
+        if (!(error instanceof CloudConflictError)) throw error;
+      }
+    }
+    if (combined.length) notify('Cambios combinados', `${combined.slice(0, 3).join(', ')}${combined.length > 3 ? ` y ${combined.length - 3} más` : ''}: se guardó lo de este dispositivo y lo que había en la nube.`, 'info');
+    return true;
   }
 
   async function queueSync(serializedSnapshot: string): Promise<CloudSaveResult> {
@@ -205,8 +272,9 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
       const alreadyPending = status.value === 'pending';
       status.value = 'syncing';
       try {
-        await ensureAssets(snapshot);
+        const localImages = await ensureAssets(snapshot);
         if (generation !== workspaceGeneration || !state) return 'pending';
+        state.localImages = localImages;
         if (!state.baseSnapshot) {
           const initial = await fetchCloudWorkspace();
           if (generation !== workspaceGeneration || !state) return 'pending';
@@ -222,6 +290,8 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
         const previousPages = syncingPages = pageMap(base);
         const nextPages = pageMap(snapshot);
         let refused = false;
+        /** Conflicts that came up just now, with what is being sent from here. */
+        const raised = new Set<string>();
         for (const [pageId, page] of nextPages) {
           if (generation !== workspaceGeneration) return 'pending';
           const previous = previousPages.get(pageId);
@@ -236,7 +306,7 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
             await writeCloudLocalState(state);
           } catch (error) {
             if (generation !== workspaceGeneration) return 'pending';
-            if (error instanceof CloudConflictError) blockedPages.add(pageId);
+            if (error instanceof CloudConflictError) { blockedPages.add(pageId); raised.add(error.conflictId); }
             else if (isRefused(error)) {
               // It stays pending on this device, and the other pages go on.
               refused = true;
@@ -274,12 +344,13 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
             await writeCloudLocalState(state);
           } catch (error) {
             if (generation !== workspaceGeneration) return 'pending';
-            if (error instanceof CloudConflictError) stateBlocked = true;
+            if (error instanceof CloudConflictError) { stateBlocked = true; raised.add(error.conflictId); }
             else throw error;
           }
         }
 
         if (generation !== workspaceGeneration) return 'pending';
+        if (raised.size && !await combineConflicts(raised, snapshot, previousPages, generation)) return 'pending';
         state.baseSnapshot = {
           pages: [...previousPages.values()],
           todayTasks: stateBlocked ? base.todayTasks : snapshot.todayTasks,
@@ -422,6 +493,22 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
     status.value = 'local';
   }
 
+  /** Whether this device has something of the account that the server does not. */
+  async function unsent(): Promise<boolean> {
+    if (!owner.value || !state) return false;
+    // Another tab may have left it there.
+    const stored = await readCloudLocalState(owner.value).catch(() => null);
+    return state.pending || Boolean(stored?.pending) || conflicts.value.length > 0 || Boolean(state.localImages?.length);
+  }
+  /** Leaves the account and shows the space without one. Its copy goes too, unless there is something to send. */
+  async function leave(guest: CloudSnapshot, keepUnsent: boolean): Promise<void> {
+    const account = owner.value;
+    const keep = keepUnsent && await unsent();
+    activateGuest(guest);
+    await syncQueue.catch(() => undefined);
+    if (account && !keep) await deleteCloudLocalState(account);
+  }
+
   async function resolveConflict(id: string, choice: 'cloud' | 'local' | 'both'): Promise<boolean> {
     if (isResolving.value || !active.value || !owner.value) return false;
     const generation = workspaceGeneration;
@@ -500,7 +587,6 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
       const agreed = pageMap(state.baseSnapshot);
       const theirs = pageMap(remote.snapshot);
       const mine = new Map(ownPages(pages.value).map((page) => [page.id, page]));
-      const plain = (page: WorkspacePage) => cloneSnapshot({ pages: normalizePages([page]) } as CloudSnapshot).pages[0] as WorkspacePage;
       const arrived: WorkspacePage[] = [];
       const removed: string[] = [];
       let pending = false;
@@ -512,14 +598,14 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
         if (state.revisions[id] === revision || blockedPages.has(id) || (local && isLivePage(id))) continue;
         // It was deleted here, or created on both sides: the regular sync compares them.
         if (Boolean(base) !== Boolean(local)) continue;
-        const next = plain(page);
+        const next = plainPage(page);
         if (base && local) {
-          const [before, current] = [plain(base), plain(local)];
+          const [before, current] = [plainPage(base), plainPage(local)];
           const merged = sameValue(before, current) ? next : mergePage(before, current, next);
           pending ||= !sameValue(merged, next);
           if (!sameValue(local, merged)) { keepFieldCaret(); writeFields(local, merged); }
         } else arrived.push(next);
-        agreed.set(id, plain(page));
+        agreed.set(id, plainPage(page));
         state.revisions[id] = revision;
       }
       for (const [id, base] of [...agreed]) {
@@ -528,29 +614,17 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
         agreed.delete(id);
         delete state.revisions[id];
         // What was being written here is worth more than the deletion.
-        if (local && sameValue(plain(base), plain(local))) removed.push(id);
+        if (local && sameValue(plainPage(base), plainPage(local))) removed.push(id);
         else pending ||= Boolean(local);
       }
       if (arrived.length || removed.length) pages.value = [...pages.value.filter((page) => !removed.includes(page.id)), ...arrived.map((page) => ({ ...page }))];
 
       let fields = workspaceFields(state.baseSnapshot);
       if (remote.stateRevision !== state.stateRevision && !stateBlocked) {
-        const [before, next] = [fields, workspaceFields(remote.snapshot)].map((value) => ({
-          todayTasks: normalizeTodayTasks(value.todayTasks), preferences: normalizePreferences(value.preferences), databaseViewStates: normalizeDatabaseViewStates(value.databaseViewStates),
-        }));
-        const tasks = mergeList(before.todayTasks, todayTasks.value, next.todayTasks, (base, local, other) => (sameValue(base, local) ? other : local));
-        const look = sameValue(before.preferences, preferences.value) ? next.preferences : preferences.value;
-        const views = { ...next.databaseViewStates };
-        for (const id of new Set([...Object.keys(before.databaseViewStates), ...Object.keys(databaseViewStates.value)])) {
-          const local = databaseViewStates.value[id];
-          if (sameValue(before.databaseViewStates[id], local)) continue;
-          if (local) views[id] = local;
-          else delete views[id];
-        }
-        if (!sameValue(tasks, todayTasks.value)) todayTasks.value = tasks;
-        if (!sameValue(look, preferences.value)) preferences.value = { ...look };
-        if (!sameValue(views, databaseViewStates.value)) databaseViewStates.value = views;
-        pending ||= !sameValue(tasks, next.todayTasks) || !sameValue(look, next.preferences) || !sameValue(views, next.databaseViewStates);
+        const next = plainState(remote.snapshot);
+        const merged = mergeState(plainState(fields as CloudSnapshot), { todayTasks: todayTasks.value, preferences: preferences.value, databaseViewStates: databaseViewStates.value }, next);
+        showState(merged);
+        pending ||= !sameValue(merged, next);
         fields = cloneSnapshot({ pages: [], ...next } as CloudSnapshot);
         state.stateRevision = remote.stateRevision;
       }
@@ -587,7 +661,7 @@ export function useCloudWorkspace(options: CloudWorkspaceOptions) {
 
   return {
     status, active, ready, owner, conflicts, isResolving,
-    connect, pull, activateGuest, resolveConflict, pageVersion, acceptPageVersion,
+    connect, pull, activateGuest, unsent, leave, resolveConflict, pageVersion, acceptPageVersion,
     settled: () => syncQueue.catch(() => undefined),
     flush: (serializedSnapshot = JSON.stringify(currentSnapshot())) => queueSync(serializedSnapshot),
   };

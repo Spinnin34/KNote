@@ -44,6 +44,7 @@ import PageEntryDialog from '@/components/workspace/PageEntryDialog.vue';
 import DeleteEntryDialog from '@/components/workspace/DeleteEntryDialog.vue';
 import DatabaseWorkspace from '@/components/workspace/DatabaseWorkspace.vue';
 import TrashDialog from '@/components/workspace/TrashDialog.vue';
+import SignOutDialog from '@/components/workspace/SignOutDialog.vue';
 import CloudConflictDialog from '@/components/workspace/CloudConflictDialog.vue';
 import SaveCloud, { type SaveCloudState } from '@/components/workspace/SaveCloud.vue';
 import PageShareDialog from '@/components/workspace/PageShareDialog.vue';
@@ -58,6 +59,7 @@ import PageAccess from '@/components/live/PageAccess.vue';
 import { liveContextKey, liveEntryAttributes } from '@/domain/live/context';
 import type { LiveInvitation, LivePerson } from '@/domain/live/protocol';
 import { useTouchNavigation } from '@/composables/useTouchNavigation';
+import { sameValue } from '@/domain/live/page-patch';
 import { isSharedPageId, ownPages, personColor, sharedPageRef } from '@/domain/live/shared-pages';
 import type { MenuItem, MenuSelection } from '@/components/ui/menu';
 import type { NavigationLink } from '@/components/ui/navigation';
@@ -92,7 +94,7 @@ import { pageToResume, saveLastPage } from '@/lib/last-page';
 import { connectPages } from '@/lib/open-link';
 import { makeId } from '@/domain/workspace/ids';
 import { STARTERS, buildStarter, readStarterDone, saveStarterDone, type StarterId } from '@/domain/workspace/starters';
-import type { CloudSnapshot } from '@/lib/cloud-cache';
+import { forgetClosedAccounts, type CloudSnapshot } from '@/lib/cloud-cache';
 
 const BlockEditor = defineAsyncComponent({ loader: () => import('@/components/BlockEditor.vue'), delay: 120, timeout: 15000 });
 const PdfExportDialog = defineAsyncComponent(() => import('@/components/workspace/PdfExportDialog.vue'));
@@ -220,6 +222,8 @@ const {
   initialize: initializeKarmancosAuth,
   signIn: signInWithKarmancos,
   signOut: signOutFromKarmancos,
+  announceSignOut,
+  onSignedOutElsewhere,
   manageUrl: karmancosManageUrl,
 } = useKarmancosAuth();
 const persistenceEnabled = ref(isDesktopRuntime());
@@ -252,17 +256,53 @@ const appPreferencesStyle = computed(() => ({
   '--knote-glass-alpha': preferences.value.glass === 'soft' ? '50%' : preferences.value.glass === 'deep' ? '84%' : '68%',
   '--knote-glass-blur': preferences.value.glass === 'soft' ? '12px' : preferences.value.glass === 'deep' ? '30px' : '20px',
 }));
-async function signOutAndCloseAccount(close: () => void): Promise<void> {
-  await live.drain();
-  await signOutFromKarmancos();
-  if (!karmancosAuthError.value) {
-    live.stop();
-    agentActivity.clear();
-    cloudWorkspace.activateGuest(readGuestSnapshot());
+const signOutDialogOpen = ref(false);
+const signingOut = ref(false);
+async function signOutAndCloseAccount(): Promise<void> {
+  if (signingOut.value) return;
+  signingOut.value = true;
+  try {
+    flushPendingChanges();
+    await live.drain();
+    // With a bad connection the person decides, instead of waiting without an end.
+    await Promise.race([cloudWorkspace.flush().catch(() => undefined), new Promise((resolve) => { window.setTimeout(resolve, 15_000); })]);
+    if (await cloudWorkspace.unsent()) signOutDialogOpen.value = true;
+    else await finishSignOut(false);
+  } finally { signingOut.value = false; }
+}
+async function finishSignOut(keepUnsent: boolean): Promise<void> {
+  signingOut.value = true;
+  try {
+    await signOutFromKarmancos();
+    signOutDialogOpen.value = false;
+    if (karmancosAuthError.value) return;
+    announceSignOut(keepUnsent);
+    accountModalOpen.value = false;
+    await leaveAccount(keepUnsent);
+  } finally { signingOut.value = false; }
+}
+/** The notes of the account stay in the account: nothing of them remains in this browser. */
+async function leaveAccount(keepUnsent: boolean): Promise<void> {
+  live.stop();
+  agentActivity.clear();
+  entryInspectorOpen.value = false;
+  // Undoing something in the account would bring its pages here.
+  toasts.value = [];
+  const guest = readGuestSnapshot();
+  try {
+    await cloudWorkspace.leave(guest, keepUnsent);
     persistenceEnabled.value = true;
     persist();
-    close();
-  }
+    await nextTick();
+    await pruneUnusedBlockImages({ now: true });
+    notify('Sesión cerrada', keepUnsent ? 'Lo que falta por subir se queda en este navegador hasta que vuelvas a entrar.'
+      : `Las notas de tu cuenta ya no están en este navegador.${ownPages(guest.pages as WorkspacePage[]).length ? ' Las que escribiste sin cuenta siguen aquí.' : ''}`, 'info');
+  } catch { notify('No se pudo limpiar este navegador', 'Borra los datos de KNote desde los ajustes del navegador si otras personas lo usan.', 'warning'); }
+}
+/** The session may have ended somewhere else, such as in Karmancos ID. */
+async function forgetOtherAccounts(): Promise<void> {
+  if (!karmancosProfile.value && karmancosAuthStatus.value !== 'ready') return;
+  if (await forgetClosedAccounts(karmancosProfile.value?.subject ?? null).catch(() => false)) await pruneUnusedBlockImages({ now: true });
 }
 const sortedPages = computed(() => [...pages.value].sort((left, right) => right.updatedAt - left.updatedAt));
 // Navigation keeps creation order (or the order chosen by dragging) instead of jumping on every edit.
@@ -653,6 +693,13 @@ if (!isPublicRoute) {
   watch(() => !appReady.value, setStartupSplash, { immediate: true, flush: 'post' });
 }
 const cloudConflict = computed(() => cloudWorkspace.conflicts.value[0] ?? null);
+/** Someone with the same account may see a conflict of another device: then the page here has nothing of it. */
+const conflictPage = computed(() => {
+  const conflict = cloudConflict.value;
+  if (conflict?.kind !== 'page' || !conflict.pageId) return null;
+  const [page, agreed] = [pages.value.find((item) => item.id === conflict.pageId), cloudWorkspace.pageVersion(conflict.pageId)?.page];
+  return page && agreed && !sameValue(page, agreed) ? page : null;
+});
 watch(() => cloudWorkspace.conflicts.value.length, (count) => {
   conflictDialogOpen.value = count > 0;
 });
@@ -1418,6 +1465,8 @@ onMounted(() => {
     } else {
       cloudWorkspace.activateGuest(readGuestSnapshot());
     }
+    onSignedOutElsewhere((keepUnsent) => { void leaveAccount(keepUnsent); });
+    void forgetOtherAccounts();
     if (cloudWorkspace.ready.value) {
       openStartPage();
       persistenceEnabled.value = true;
@@ -1632,7 +1681,9 @@ onBeforeUnmount(() => {
           size="sm"
           :prefix-icon="LogOut"
           class="knote-account-modal-action"
-          @click="signOutAndCloseAccount(close)"
+          :loading="signingOut"
+          :disabled="signingOut"
+          @click="signOutAndCloseAccount"
         >Cerrar sesión</Button>
         <template v-else>
           <Button
@@ -1670,9 +1721,12 @@ onBeforeUnmount(() => {
     </PageShareDialog>
     <TrashDialog v-model="trashOpen" :groups="trash.groups.value" :loading="trash.loading.value" :failure="trash.failure.value" :busy="trash.busy.value"
       :icon-of="trashIcon" :ago="formatRelative" @restore="restoreFromTrash" @purge="trash.purge" @retry="trash.load()" />
+    <SignOutDialog v-model="signOutDialogOpen" :busy="signingOut" @leave="finishSignOut" />
     <CloudConflictDialog
       v-model="conflictDialogOpen"
       :conflict="cloudConflict"
+      :current="conflictPage"
+      :ago="formatRelative"
       :total="cloudWorkspace.conflicts.value.length"
       :busy="cloudWorkspace.isResolving.value"
       @choose="resolveCloudChoice"

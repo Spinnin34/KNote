@@ -31,6 +31,10 @@ Configura en `.env.local` para desarrollo y en `/home/container/.env` para produ
 
 Registra en Karmancos ID la URL de retorno exacta y el origen web de cada entorno: `https://knote.karmancos.space/auth/callback` con `https://knote.karmancos.space` en producción; `http://localhost:5173/auth/callback` con `http://localhost:5173` durante desarrollo local. La cuenta conectada muestra su foto, nombre de usuario, nombre y apellidos dentro de **Mi espacio · Personal**. Al pulsar el perfil se abre `https://id.karmancos.space/cuenta#personal`, donde cada persona gestiona sus datos; al volver, **Actualizar** trae los cambios a KNote. En la web, al iniciar sesión, KNote sincroniza páginas, tareas, preferencias y vistas con MongoDB Atlas. Los cambios se guardan primero en una cola local y se reintentan si se pierde la conexión. Al encontrar datos tanto en este dispositivo como en la cuenta, puedes fusionarlos o usar la nube; los datos locales se conservan.
 
+Al cerrar sesión, las notas de la cuenta y sus imágenes se borran de ese navegador, también en las demás pestañas. Si algo no se ha subido, KNote pregunta si dejarlo ahí hasta la próxima vez. Lo que se escribió sin cuenta se queda. Cuando la sesión se cierra desde Karmancos ID o caduca, la copia se borra la próxima vez que se abre KNote, salvo que tenga cambios sin subir.
+
+Si dos dispositivos cambian partes distintas de una página, KNote guarda las dos. Solo pregunta cuando cambiaron lo mismo, y entonces enseña las diferencias.
+
 El botón **Iniciar sesión** abre una ventana pequeña y KNote sigue abierto detrás. Al terminar, la ventana avisa por `BroadcastChannel` y se cierra; si el navegador la bloquea, el acceso continúa en la página completa.
 
 Para que al cerrar sesión en Karmancos ID también se cierre en KNote, registra `https://knote.karmancos.space/auth/backchannel-logout` como dirección de aviso en la aplicación KNote de la consola de Karmancos ID. KNote comprueba la firma del aviso y guarda en MongoDB (`session_revocations`) desde cuándo dejan de valer las sesiones de esa persona.
